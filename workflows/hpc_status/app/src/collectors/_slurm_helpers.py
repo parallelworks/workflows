@@ -96,7 +96,7 @@ def path_prefix(extra_path=()) -> str:
     ]
     if not dirs:
         return ""
-    return 'export PATH="$PATH":' + shlex.quote(":" + ":".join(dirs)) + "; "
+    return 'export PATH="$PATH"' + shlex.quote(":" + ":".join(dirs)) + "; "
 
 
 # Exit statuses of ``timeout``: 124 when it stopped the command, 137 when

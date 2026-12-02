@@ -146,6 +146,14 @@ class TestLoginShellWrapperLookup:
         )
         assert result.stdout.strip() == "own"
 
+    def test_appended_path_has_no_empty_entry(self):
+        # An empty PATH entry means the current directory.
+        result = subprocess.run(
+            ["sh", "-c", sh.path_prefix(("/opt/a", "/opt/b c")) + 'echo "$PATH"'],
+            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"},
+        )
+        assert result.stdout.strip() == "/usr/bin:/bin:/opt/a:/opt/b c"
+
     def test_unusable_directories_are_ignored(self):
         assert sh.path_prefix(()) == ""
         assert sh.path_prefix(("relative", "/a:b", "/x\ny")) == ""

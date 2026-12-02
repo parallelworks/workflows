@@ -88,33 +88,53 @@ else
         exit 1
     fi
 
-    # Prefer running a SIF directly; some nodes cannot mount it (no squashfs
-    # kernel/FUSE support), in which case unpack it once into a sandbox directory
+    # Sets ${container_ref} and ${container_args}, probing on this node, the one
+    # that runs the service. In order: the SIF as it is; a sandbox directory
+    # already unpacked from it; the SIF in a user namespace, which mounts it
+    # with FUSE where the kernel has no squashfs (a hardened image blacklists
+    # the module); and last a sandbox unpacked now, which takes minutes and
+    # more than twice the image's size on disk.
     resolve_ref() {
-        local sif=$1 sandbox=$2
+        local sif=$1 sandbox=$2 private d probe
+        private="${HOME}/pw/software/containers/${sandbox##*/}"
+        container_ref=""
+        container_args=()
         if "${singularity_bin}" exec "${sif}" /bin/true > /dev/null 2>&1; then
-            echo "${sif}"
+            container_ref="${sif}"
             return 0
         fi
-        echo "::notice::Cannot mount ${sif} on this node; using a sandbox directory" >&2
+        for d in "${sandbox}" "${private}"; do
+            if [ -d "${d}/usr" ]; then
+                echo "::notice::Cannot mount ${sif} on this node; using the sandbox directory ${d}"
+                container_ref="${d}"
+                return 0
+            fi
+        done
+        # A runtime without FUSE support answers --userns by unpacking the
+        # image into a temporary sandbox on every start: not taken, and
+        # stopped by the timeout before it fills /tmp
+        if probe=$(timeout 60 "${singularity_bin}" exec --userns --writable-tmpfs "${sif}" /bin/true 2>&1) \
+           && ! grep -qi 'temporary sandbox' <<< "${probe}"; then
+            echo "::notice::The kernel cannot mount ${sif} on this node; running it in a user namespace, mounted with FUSE"
+            container_ref="${sif}"
+            container_args=(--userns)
+            return 0
+        fi
+        echo "::notice::Cannot mount ${sif} on this node; unpacking it into a sandbox directory"
         export SINGULARITY_TMPDIR=${HOME}/.singularity_tmp
         export SINGULARITY_CACHEDIR=${HOME}/.singularity_cache
         mkdir -p "${SINGULARITY_TMPDIR}" "${SINGULARITY_CACHEDIR}"
-        if [ ! -d "${sandbox}/usr" ]; then
-            # A shared containers directory is usually owned by whoever staged
-            # the image, so the sandbox may have to be unpacked somewhere private
-            if ! mkdir -p "${sandbox}" 2>/dev/null || [ ! -w "${sandbox}" ]; then
-                sandbox="${HOME}/pw/software/containers/${sandbox##*/}"
-                echo "::notice::Image directory is not writable; unpacking into ${sandbox}" >&2
-                mkdir -p "${sandbox}"
-            fi
-            if [ ! -d "${sandbox}/usr" ]; then
-                "${singularity_bin}" build --fakeroot --force --sandbox "${sandbox}" "${sif}" >&2 || return 1
-            fi
+        # A shared containers directory is usually owned by whoever staged
+        # the image, so the sandbox may have to be unpacked somewhere private
+        if ! mkdir -p "${sandbox}" 2>/dev/null || [ ! -w "${sandbox}" ]; then
+            sandbox="${private}"
+            echo "::notice::Image directory is not writable; unpacking into ${sandbox}"
+            mkdir -p "${sandbox}"
         fi
-        echo "${sandbox}"
+        "${singularity_bin}" build --fakeroot --force --sandbox "${sandbox}" "${sif}" || return 1
+        container_ref="${sandbox}"
     }
-    container_ref=$(resolve_ref "${container_sif}" "${sandbox_dir}")
+    resolve_ref "${container_sif}" "${sandbox_dir}"
     if [ -z "${container_ref}" ]; then
         echo "::error title=Error::cannot run or unpack ${container_sif}"
         exit 1
@@ -133,7 +153,7 @@ else
     # Triton's driver stub and SGLang's kernel builds. The tiktoken directory
     # may be a read-only shared one, so harmony's cache goes to /tmp.
     mkdir -p "${PWD}/container_tmp"
-    common=(--nv --writable-tmpfs
+    common=("${container_args[@]}" --nv --writable-tmpfs
             --bind "${model_dir}:${model_dir}"
             --bind "${app_dir}:${app_dir}"
             --bind "${PWD}/container_tmp:/tmp"

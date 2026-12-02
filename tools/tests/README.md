@@ -90,6 +90,7 @@ Optional, stripped before launch.
 | `ready_job` | cluster | the job whose completion is the verdict, for a workflow whose run stays open while it serves (`start_gt_scheduler`'s `wait_for_scheduler`): pass = it completes while the run is still running; teardown = `pw workflows runs cancel`, then the leftover checks once the run is final (`cleanup` reads `leftover:run:<status>` when it never gets there) | none |
 | `endpoint_name` | both | the exact endpoint name, for a workflow that keeps a fixed one (`hpc_status`'s `hpc-status`): it replaces `*-<run-slug>` in the pass check, the teardown and the leftover check | none |
 | `secrets` | both | `{"<input path>": "<ENVIRONMENT VARIABLE>"}`: the value of each variable goes into that input (dotted path, e.g. `api_key` or `service.token`) at launch, so a `password` input never sits in the test file (`probe`'s dashboards key). The test is skipped when a variable is unset; `--emit` leaves these inputs as they are in the file | none |
+| `saved_inputs` | both | the name of one of the YAML's `configurations`: its inputs are the base and the test's own inputs are merged over them, group by group, so the test holds only what the configuration leaves open (the resource, the scheduler) and cannot drift from it (`llm-server`'s engine presets). The runner reads the YAML itself, since `pw workflows run --saved-inputs` only loads them for a workflow saved on the platform; needs PyYAML. `--emit` prints the merged inputs | none |
 
 ## Pass criteria
 

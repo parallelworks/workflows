@@ -1,0 +1,18 @@
+{
+  "_test": {
+    "saved_inputs": "SGLang-granite-4.2-8b-fp8",
+    "timeout_s": 5400,
+    "warm_marker": [
+      "${HOME}/pw/software/containers/sglang-inkling-2-mini.sif",
+      "${HOME}/pw/models/granite-4.2-8b-fp8/config.json"
+    ],
+    "leftover_patterns": [
+      "sglang.launch_server",
+      "pw endpoints"
+    ]
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  }
+}

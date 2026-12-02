@@ -253,6 +253,12 @@
   `cancel.sh` that scancels the recorded job ids — on cancel the submitter killed the
   process group and `cancel.sh` scancelled the running 10-node job (clever-blowfish).
   Handler jobs with `if: ${{ !success() }}` remain the hook for the *error* path.
+- **A step cancelled by `early-cancel` does not fail its job** (verified 2026-11-23,
+  `workflows/llm-server`, run precise-magpie): when `prepare_model` failed, the waiter's
+  `Wait for endpoint` step was cancelled, its second step was skipped, the
+  `cancel-jobs` step after it still ran, and the job read `completed`; the run ended
+  in `error` because of the job that failed. Do not read a `completed` waiter as "the
+  endpoint answered": the evidence is the run's status and the `SKIP_CLEANUP` file.
 - **A step's own `cleanup:` runs after a user cancel and after `early-cancel`**
   (verified 2026-11-10 on workspace jobs that each hold one long step open; the log
   lists it as `POST <step name>`), unlike the job-level list and the handler jobs of
@@ -389,6 +395,15 @@
   run completed 20 min late). A retried attempt whose `timeout` is shorter than queue +
   `ResumeTimeout` + walltime is cancelled before such a requeue gets to run
   (`workflows/openfoam-naca/yamls/general-restart.yaml`, `restart.attempt_timeout`).
+- **A cloud cluster whose deployment failed still reads `provisioning` in `pw cluster ls`**
+  (observed 2026-11-23, an AWS GPU cluster): the controller's instance type had no
+  capacity in its availability zone (`InsufficientInstanceCapacity`), the deployment
+  ended `failed` after 13 minutes and the listing never changed, so a wait on `active`
+  never returns. `pw cluster view <cluster>` shows `Deployment: #N failed` and the
+  provider's error under the step that failed. `pw cluster start` only follows a
+  cluster that is on its way up, and a dry-run that names it answers `Compute resource
+  is stopped or disconnected`; another zone or instance type is the owner's change to
+  make in the cluster's definition.
 - **The test runner counts every queued job of the user after a scheduled test**
   (`squeue -h -u $USER`), not only the test's own: an interactive `srun bash` running
   meanwhile makes the row read `cleanup=leftover:squeue` (2026-10-16). Check with
@@ -489,6 +504,31 @@
   cancel arrived the same way and the runner's leftover check found nothing (run
   smashing-guppy, where the budget also cut an attempt *after* it had solved, and the
   next attempt only extracted the results again).
+
+- **A cloud node that cannot be created leaves the job in `CF` for the whole
+  `ResumeTimeout`, and the run waits with it** (2026-12-02, an AWS GPU cluster, 20
+  minutes per attempt): `squeue` shows `CF`, `sinfo` the node as `mix#`, and nothing
+  in the run says why. The reason is on the platform: `pw cluster nodes <cluster>`
+  lists the node as `failed`, and `pw cluster view <cluster> -o json` carries the
+  provider's message under `provisionStatus[].error` (`InsufficientInstanceCapacity`
+  there, for over two hours, for both sizes tried in that zone; of the zones the message
+  recommended, three had none either). When it is capacity, probe with a placeholder job
+  (`sbatch --wrap "sleep 1500"`) instead of a whole run, and read the node's status
+  ten seconds later.
+- **`pw cluster definition set` changes the partitions of a running cluster only while
+  its queue is empty and its nodes are idle** (2026-12-02): `Cannot update cluster while
+  there are jobs running` counts a pending or held job too, so cancel the run first.
+  After a failed node creation SLURM still believes the node is powering up:
+  `sudo scontrol update nodename=<node> state=power_down_force` returns it to `idle~` so
+  the next job triggers a new attempt. A new job goes to a powered-down node rather than
+  to one that is still booting for another job, so with a single instance to be had,
+  drain the others (`state=drain`, then `state=resume`) until the tests are through.
+  Keep the output of `pw cluster definition get` to restore from, and compare it after.
+- **The compute nodes of a cloud cluster refuse `ssh` from the login node** on the
+  hardened image (`Permission denied (publickey)`, 2026-12-02), and may run a newer
+  image than the controller (singularity-ce 4.5.1 against 4.4.2, `/tmp` mounted
+  `noexec`). Look at one through a job that holds it: `srun --jobid=<id> --overlap
+  bash -c '...'`.
 
 ## Endpoints and the service
 
@@ -836,6 +876,17 @@
   serves longer than the wait turns into a false `leftover:proc:pw endpoints run`. Run the
   tests of one resource sequentially (one `run-workflow-test.py` invocation takes several
   test files and runs them in order).
+
+- **A GPU test on a server other accounts use can run their job out of memory**
+  (2026-11-23, an existing GPU server): a fine-tune of another account held 23.3 of
+  24.6 GB of the one large GPU, and an inference engine started by a test allocates on
+  device 0 by default. Before a GPU test on a shared machine, look at who holds the
+  GPUs (`nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv`,
+  then `ps -o user= -p <pid>`), and ask before sharing one. The failure paths are
+  GPU-free and still run: a model path that does not exist ends the start script before
+  the engine starts, a model id that cannot be downloaded ends `prepare_model`
+  (`workflows/llm-server/tests/general/a30-missing-model.json`, `a30-bad-model-id.json`).
+
 - **Testing the `emed` variants on `cluster.einsteinmed.edu`** (2026-11-24; the tests
   under `tests/emed/`): `pw://einsteinloginnode` (managed) and the user's
   `einsteindefault` (existing) share the home and both SLURM clusters, so they count as
@@ -974,6 +1025,85 @@
   (`workflows/physicsnemo/app/train-template.sh`). Hardened images like this one also
   disable squashfs: run SIFs with `--userns` (FUSE mount) there
   ([software/physicsnemo.md](software/physicsnemo.md)).
+- **The platform chat sends about 33K tokens with every message, before the user's own**
+  (2026-12-02, `workflows/llm-server`): instructions and tool definitions. A model served
+  with a 32K window answers `hello` with `request (32834 tokens) exceeds the available
+  context size (32768 tokens)`, and a small request through `/api/openai/v1` never shows
+  it. Size the window of anything meant for the chat well above that (64K at least), and
+  test it with a request of that size and shape: a long system message, some sixty tools,
+  `stream: true`. The proxy waited 50 s for the first token of such a request without
+  cutting the stream.
+- **`python3` on an HPC login node can be 3.6, and `pip install huggingface_hub` then
+  succeeds with a version that cannot download** (2026-12-02, `workflows/llm-server`,
+  Blueback and Carpenter): pip resolves to 0.4.0 from 2022, whose `huggingface-cli`
+  dies on `No module named 'dataclasses'` and has no `download` command anyway (that
+  needs python 3.8). The venv it leaves in the shared install directory then breaks
+  every later run too, since an `-x` test finds the script. Take a CLI only after
+  `<cli> download --help` succeeds, and keep a `curl` path: the file list from
+  `https://huggingface.co/api/models/<id>/tree/main?recursive=1`, each file from
+  `/resolve/main/<path>` with `-C -`, skipped when its size already matches (a complete
+  file answers a resume with 416). A python 3.6 userland to test in:
+  `apptainer exec docker://registry.access.redhat.com/ubi8/python-36 bash <script>`.
+  Presets that use a staged model never run the download, so only the first preset
+  that names a new model finds this.
+- **A binary built on Ubuntu 22.04 does not run on RHEL 8 or SLES 15, and no library
+  beside it changes that** (2026-12-02, `workflows/llm-server`, Unsloth's llama.cpp
+  build): `objdump -T <file> | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1` gives its
+  floor (2.34 there; RHEL 8 has 2.28, SLES 15 before SP6 2.31), and it wants OpenSSL 3
+  as well. Run it inside an image that has them: an engine image already staged does
+  (`singularity exec --nv --bind <dir> --env LD_LIBRARY_PATH=<dir> vllm.sif <binary>`),
+  a bare `ubuntu:22.04` does not (no `libgomp.so.1`). A RHEL 8 userland to try the
+  failure in: `apptainer exec docker://rockylinux:8 <binary>`. Probe on the node that
+  serves, and check the systems a preset names against their OS before writing it (the
+  HPCMP systems summary lists the OS and GPU of every node type).
+- **A shared install directory is only shared if the directories are** (2026-12-02,
+  `workflows/llm-server`): `chmod g+r,o+r` on the files a run downloads leaves them
+  unreachable under a umask of 077, the default on DoD systems, because `mkdir -p` made
+  the directories 0700; pip's `--target` trees and Hugging Face caches beside them are
+  private the same way. Test it without a second account: run the controller by hand
+  under `umask 077` with the install directory outside `$HOME`, then `find <dir> \(
+  -type d ! -perm -o=x \) -o \( -type f ! -perm -o=r \)` must print nothing.
+- **A prebuilt binary can need a newer libstdc++ than the node has, and a cloud image
+  has no `gcc` module to borrow one from** (2026-12-02, `workflows/llm-server`, Unsloth's
+  llama.cpp build on Rocky 9.8): `llama-server` wants `GLIBCXX_3.4.30`, Rocky 9 ships
+  3.4.29. conda-forge's `libstdcxx-ng` is relocatable (built against glibc 2.17): the
+  static `micromamba` binary from its GitHub releases creates an environment with it in
+  2 s, and `libstdc++.so.6` plus `libgcc_s.so.1` copied beside the binary are found
+  through `LD_LIBRARY_PATH`. Run micromamba with `--no-rc`, `--override-channels` and
+  `HOME` set to a scratch directory, or it writes `~/.conda/environments.txt`; keep its
+  scratch off `/tmp` where that is `noexec`. Check the binary with `ldd`, not only the
+  plugin it loads.
+- **A model repository can republish its files under the same names** (2026-12-02,
+  `unsloth/Inkling-2-Mini-GGUF`): the GGUFs at its root changed layout three days after
+  release, the previous ones moved to `Old_Support/`, and the pinned build then stopped
+  with `unknown model architecture: 'inkling2_loop'` on every fresh download while systems
+  with the files already staged kept working. A test that only ever ran warm does not see
+  this: run the cold path again before a release, and read the repository's commit list
+  (`/api/models/<id>/commits/main`) when a load that used to work fails.
+- **What fits an engine is not what fits a GPU** (2026-12-02, `workflows/llm-server`, an
+  A30 with 24 GB): vLLM 0.15 serves gpt-oss-20b's MXFP4 checkpoint in 16 GB, SGLang
+  expands the same experts to bf16 and runs out of memory, and it refuses Inkling 2
+  Mini's NVFP4 experts outright (`requires an SM100, SM103 or SM107 GPU`). Size a preset
+  from a load on the smallest GPU it claims, per engine, and read the engine's own figure
+  (vLLM `Maximum concurrency for N tokens per request`: 1.03x on an L4 at 0.85, so one
+  request of the full window and nothing more; SGLang `max_total_num_tokens`).
+- **Unpacking a sandbox is the last resort on a node without squashfs, not the first**
+  (2026-12-02, `workflows/llm-server`, an AWS GPU cluster): the fallback of
+  [software/singularity-sif-containers.md](software/singularity-sif-containers.md) took
+  3.5 minutes and 20 GB for an 8 GB image and 5 minutes and 34 GB for a 13 GB one, on a
+  161 GB disk that also holds the models. `exec --userns` mounts the SIF with FUSE in a
+  second or two (`import vllm` 8.6 s against 2.5 s from the sandbox on the first read).
+  Probe it with the flags of the real launch (`--writable-tmpfs`), reject a runtime that
+  answers `--userns` by `Converting SIF file to temporary sandbox`, and bound the probe
+  with `timeout`. On that cluster's compute nodes it is the only way: they have no
+  subuid range (`could not use fakeroot: no mapping entry found in /etc/subuid`), so a
+  sandbox can only be unpacked on the login node, and a first run sent straight to the
+  scheduler had nothing to run from. singularity-ce 4.5.1 there ends every `--userns`
+  run with `fusermount3: bad mount point ...`, with exit code 0: ignore it.
+- **`pw ssh <resource> 'nohup cmd &'` does not return** until the command ends: the
+  background job holds the session's streams. Detach it fully,
+  `(setsid nohup cmd > log 2>&1 < /dev/null &)`, and poll the log from a second call
+  (2026-12-02).
 - **A hand-made SVG figure must fit its labels in the viewer's font, not in the local
   render** (2026-10-08, `workflows/doe-openfoam/thumbnails/doe-wiring.svg`): headless Firefox
   on a cloud cluster drew `font-family="Helvetica, Arial, sans-serif"` narrower than a browser

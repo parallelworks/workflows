@@ -1,0 +1,4 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-11-23T18:05:56Z,cold,pass,ok,299c898,162207a,555f2f1,27e0778,27e0778,llm-server-alvaro,alvaro,light-aardvark,238,
+2026-12-02T12:16:56Z,warm,pass,ok,d81845f,162207a,880e249,d101b74,d101b74,llm-server-alvaro,alvaro,living-thrush,22,
+2026-12-02T15:15:45Z,warm,pass,ok,093738e,162207a,880e249,56682e4,56682e4,llm-server-alvaro,alvaro,national-redbird,37,

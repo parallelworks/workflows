@@ -296,6 +296,38 @@ sweep is around two.
 Raise it for a large fleet you own; leave it low for shared systems, where
 the polite bound matters more than the wall clock.
 
+**Scheduler query pacing.** The sweep runs every `cluster_monitor_interval`
+seconds, but scheduler queries (`squeue`, `sinfo`, `scontrol`, `sacctmgr`,
+`sshare`, `sreport`, `saccount_params`, `sfairshare` and a centre's
+`show_queues` / `show_usage`) go to each cluster on their own schedule.
+Sweeps in between reuse the last answer, and the cluster record says so in
+`cluster_metadata.scheduler_query` (`fresh`, `held` or `backoff`, with
+`data_at` and `next_at`).
+
+```yaml
+rate_limiting:
+  per_cluster:
+    min_interval: 60                 # clusters PW provisions
+    shared_system_min_interval: 900  # "existing" clusters a site operates
+    max_backoff: 3600
+```
+
+A scheduler query that times out, or a queue query that fails, doubles that
+cluster's wait (1800 s, then 3600 s for a shared system) until one succeeds.
+Each query also runs under `timeout` on the cluster, set 10 s below
+`ssh_timeout`, so a query stuck behind an unresponsive controller ends on the
+login node when the dashboard stops waiting for it. The QoS list is reused for
+an hour.
+
+The capability probe also looks in `/p/app/BCT/bin`, where HPCMP centres
+install `show_queues`, `show_usage` and `show_storage`. Some systems put that
+directory on PATH only in login shells, and without it the monitor fell back
+to raw Slurm commands on a system that provides its own wrappers.
+
+Keep `shared_system_min_interval` at 900 or above for systems you do not
+operate. The controller on a shared system serves every user's jobs, and its
+administrators see each query under your account.
+
 ```yaml
 rate_limits:
   refresh_cooldown: 30        # Minimum seconds between manual refreshes

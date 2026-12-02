@@ -18,6 +18,7 @@ storage_data), so the UI keeps working without changes.
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -70,14 +71,52 @@ PROBE_COMMANDS = (
 )
 
 
+# HPCMP centres install show_queues / show_usage / show_storage in the
+# Baseline Configuration directory. Some systems add it to PATH only in a
+# login shell, so a plain ``pw ssh`` missed the wrappers and the collector
+# fell back to raw Slurm. Appending the directory finds them without a
+# login shell, whose profile can run accounting reports of its own.
+SITE_TOOL_DIRS = ("/p/app/BCT/bin",)
+
+
+def site_path_prefix() -> str:
+    """Shell prefix that appends SITE_TOOL_DIRS to PATH (never prepends)."""
+    return 'export PATH="$PATH:' + ":".join(SITE_TOOL_DIRS) + '"; '
+
+
+# Exit statuses of ``timeout``: 124 when it stopped the command, 137 when
+# the command ignored that and the -k grace period killed it.
+REMOTE_TIMEOUT_CODES = (124, 137)
+
+
+def bounded_remote(script: str, seconds: int) -> str:
+    """Wrap a remote shell snippet so the cluster stops it after ``seconds``.
+
+    The local subprocess timeout ends only our ``pw ssh`` client. Slurm
+    commands already waiting on a busy controller would keep running on
+    the login node, and the next sweep would add more behind them.
+    ``timeout`` signals its whole process group, so every command in the
+    snippet ends with it. Systems without ``timeout`` run the snippet
+    unbounded, as before.
+    """
+    inner = shlex.quote(site_path_prefix() + script)
+    limit = max(1, int(seconds))
+    return (
+        "if command -v timeout >/dev/null 2>&1; then "
+        f"timeout -k 5 {limit} sh -c {inner}; "
+        f"else sh -c {inner}; fi"
+    )
+
+
 def build_capability_probe() -> str:
     """Build a single shell snippet that prints '<cmd>=1' or '<cmd>=0' lines.
 
     Designed to be one ``pw ssh <uri> '<snippet>'`` call so we hit the
-    cluster once.
+    cluster once. SITE_TOOL_DIRS are searched too, so a centre's wrappers
+    are found where a non-login shell's PATH leaves them out.
     """
     cmds = " ".join(PROBE_COMMANDS)
-    return (
+    return site_path_prefix() + (
         f"for c in {cmds}; do "
         'if command -v "$c" >/dev/null 2>&1; then echo "$c=1"; '
         'else echo "$c=0"; fi; done'

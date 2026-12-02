@@ -305,9 +305,22 @@ class ClusterMonitorWorker(threading.Thread):
         pw_context: Optional[str] = None,
         alert_dispatcher=None,
         max_concurrent_ssh: int = 3,
+        scheduler_interval: Optional[int] = None,
+        shared_scheduler_interval: Optional[int] = None,
+        scheduler_max_backoff: Optional[int] = None,
     ):
         super().__init__(name="cluster-monitor-worker")
         self.max_concurrent_ssh = max_concurrent_ssh
+        # Per-cluster scheduler pacing; None keeps the collector default.
+        self._scheduler_pacing = {
+            k: v
+            for k, v in (
+                ("scheduler_interval", scheduler_interval),
+                ("shared_scheduler_interval", shared_scheduler_interval),
+                ("scheduler_max_backoff", scheduler_max_backoff),
+            )
+            if v is not None
+        }
         self.store = store
         self.alert_dispatcher = alert_dispatcher
         self.interval = max(60, interval_seconds)
@@ -361,6 +374,13 @@ class ClusterMonitorWorker(threading.Thread):
         self._collector = PWClusterCollector(
             pw_context=self.pw_context,
             max_concurrent=self.max_concurrent_ssh,
+            **self._scheduler_pacing,
+        )
+        _log(
+            "[cluster-monitor] Scheduler queries at most every "
+            f"{self._collector.scheduler_interval}s on provisioned clusters, "
+            f"{self._collector.shared_scheduler_interval}s on site systems; "
+            f"backoff up to {self._collector.scheduler_max_backoff}s"
         )
         _log(
             f"[cluster-monitor] Sweeping up to {self.max_concurrent_ssh} "

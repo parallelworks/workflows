@@ -6,6 +6,7 @@ This is the core data collector that works across all deployments.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import subprocess
@@ -20,6 +21,18 @@ from .base import BaseCollector, CollectorError
 
 # How long to trust a cached capability probe before re-probing.
 _CAPABILITY_TTL = timedelta(minutes=10)
+
+# QoS definitions change when an administrator edits them, not between
+# sweeps, so the Slurm queue query reuses them for this long.
+_QOS_TTL_SECONDS = 3600
+
+# Scheduler query pacing defaults (seconds). Clusters PW provisions are
+# queried every sweep; systems a site operates ("existing" clusters) are
+# shared by many users, so they get a much longer floor. A failed or
+# timed-out query doubles the wait, up to the cap.
+DEFAULT_SCHEDULER_INTERVAL = 60
+DEFAULT_SHARED_SCHEDULER_INTERVAL = 900
+DEFAULT_SCHEDULER_MAX_BACKOFF = 3600
 
 
 def _log(msg: str) -> None:
@@ -41,6 +54,10 @@ class PWClusterCollector(BaseCollector):
         ssh_timeout: int = 60,
         pw_context: Optional[str] = None,
         max_concurrent: int = 3,
+        scheduler_interval: int = DEFAULT_SCHEDULER_INTERVAL,
+        shared_scheduler_interval: int = DEFAULT_SHARED_SCHEDULER_INTERVAL,
+        scheduler_max_backoff: int = DEFAULT_SCHEDULER_MAX_BACKOFF,
+        clock=time.time,
     ):
         self.max_retries = max_retries
         self.retry_delay = retry_delay
@@ -75,6 +92,27 @@ class PWClusterCollector(BaseCollector):
             str,
             Tuple[Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]], Dict[str, Any]], datetime],
         ] = {}
+        # Scheduler query pacing. Every sweep used to send the full set of
+        # scheduler queries to every cluster, and kept sending them while a
+        # controller was not answering. Each cluster now has its own floor
+        # between scheduler queries and its own backoff after a failure;
+        # sweeps in between reuse the last good answer.
+        self.scheduler_interval = max(0, int(scheduler_interval))
+        self.shared_scheduler_interval = max(0, int(shared_scheduler_interval))
+        self.scheduler_max_backoff = max(
+            self.shared_scheduler_interval,
+            self.scheduler_interval,
+            int(scheduler_max_backoff),
+        )
+        self._clock = clock
+        self._sched_lock = threading.Lock()
+        # cluster_uri -> {"next_at", "failures", "usage", "queues", "at", "reason"}
+        self._sched_state: Dict[str, Dict[str, Any]] = {}
+        # cluster_uri -> reason; set by _run_scheduler when a query times
+        # out or the controller does not answer during this cluster's turn.
+        self._sched_trouble: Dict[str, str] = {}
+        # cluster_uri -> (sacctmgr show qos output, epoch seconds)
+        self._qos_cache: Dict[str, Tuple[str, float]] = {}
 
     # ACTIVATE writes the workspace's own key here. Unlike the key a
     # workflow run injects, it outlives the run — which is what a detached
@@ -504,8 +542,9 @@ class PWClusterCollector(BaseCollector):
         latency_ms, login_hostname = self.probe_login(cluster["uri"])
         caps = self._get_capabilities(cluster["uri"])
 
-        usage_data = self._get_cluster_usage(cluster["uri"], caps, cluster_name)
-        queue_data = self._get_cluster_queues(cluster["uri"], caps)
+        usage_data, queue_data, scheduler_meta = self._collect_scheduler_data(
+            cluster, caps, cluster_name
+        )
 
         gpu_data = None
         system_info = None
@@ -545,6 +584,9 @@ class PWClusterCollector(BaseCollector):
                 "capabilities": caps,
                 "latency_ms": latency_ms,
                 "hostname": login_hostname,
+                # fresh | held | backoff, with the age of the scheduler data
+                # and when the next scheduler query is allowed.
+                "scheduler_query": scheduler_meta,
             },
             "usage_data": usage_data or {},
             "queue_data": queue_data or {},
@@ -552,6 +594,160 @@ class PWClusterCollector(BaseCollector):
             "system_info": system_info or {},
             "storage_data": storage_data or {},
         }
+
+    # ------------------------------------------------------------------
+    # Scheduler query pacing
+    # ------------------------------------------------------------------
+
+    def _scheduler_interval_for(self, cluster: Dict[str, str]) -> int:
+        """Floor between scheduler queries for this cluster, in seconds."""
+        if (cluster.get("type") or "").lower() == "existing":
+            return self.shared_scheduler_interval
+        return self.scheduler_interval
+
+    def _scheduler_due(self, cluster_uri: str) -> bool:
+        with self._sched_lock:
+            state = self._sched_state.get(cluster_uri)
+        return state is None or self._clock() >= state["next_at"]
+
+    def _flag_scheduler_trouble(self, cluster_uri: str, reason: str) -> None:
+        with self._sched_lock:
+            self._sched_trouble.setdefault(cluster_uri, reason)
+
+    @staticmethod
+    def _iso(epoch: Optional[float]) -> Optional[str]:
+        if epoch is None:
+            return None
+        return datetime.utcfromtimestamp(epoch).isoformat() + "Z"
+
+    def _collect_scheduler_data(
+        self,
+        cluster: Dict[str, str],
+        caps: Dict[str, bool],
+        cluster_name: str,
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], Dict[str, Any]]:
+        """Usage and queue data, queried only when this cluster is due.
+
+        Between queries, and while backing off after a failure, the last
+        good answer is returned and marked as held.
+        """
+        uri = cluster["uri"]
+        interval = self._scheduler_interval_for(cluster)
+
+        if not self._scheduler_due(uri):
+            with self._sched_lock:
+                state = dict(self._sched_state[uri])
+            status = "backoff" if state["failures"] else "held"
+            # Copies: callers decorate these dicts, and the held answer is
+            # served again on the next sweep.
+            return copy.deepcopy(state["usage"]), copy.deepcopy(state["queues"]), {
+                "status": status,
+                "data_at": self._iso(state["at"]),
+                "next_at": self._iso(state["next_at"]),
+                "failures": state["failures"],
+                "reason": state.get("reason"),
+            }
+
+        if not (
+            sh.scheduler_from_capabilities(caps) or caps.get("saccount_params")
+        ):
+            # Nothing scheduler-shaped to query, or the capability probe
+            # failed. Record nothing, so a failed probe is retried on the
+            # next sweep instead of waiting out a full interval.
+            return None, None, {"status": "none"}
+
+        with self._sched_lock:
+            self._sched_trouble.pop(uri, None)
+        usage_data = self._get_cluster_usage(uri, caps, cluster_name)
+        queue_data = self._get_cluster_queues(uri, caps)
+        now = self._clock()
+
+        with self._sched_lock:
+            trouble = self._sched_trouble.pop(uri, None)
+            previous = self._sched_state.get(uri) or {}
+            if trouble:
+                failures = int(previous.get("failures", 0)) + 1
+                wait = min(
+                    self.scheduler_max_backoff,
+                    max(interval, 60) * (2 ** failures),
+                )
+                state = {
+                    "next_at": now + wait,
+                    "failures": failures,
+                    # Keep whatever answered this time; fall back to the
+                    # last good answer for the parts that did not.
+                    "usage": usage_data or previous.get("usage"),
+                    "queues": queue_data or previous.get("queues"),
+                    "at": previous.get("at"),
+                    "reason": trouble,
+                }
+                status = "backoff"
+            else:
+                state = {
+                    "next_at": now + interval,
+                    "failures": 0,
+                    "usage": usage_data,
+                    "queues": queue_data,
+                    "at": now,
+                    "reason": None,
+                }
+                status = "fresh"
+            self._sched_state[uri] = state
+
+        if trouble:
+            _log(
+                f"[pw_cluster] {cluster_name}: {trouble}; no scheduler queries "
+                f"for {int(state['next_at'] - now)}s (failure {state['failures']})"
+            )
+        return state["usage"], state["queues"], {
+            "status": status,
+            "data_at": self._iso(state["at"]),
+            "next_at": self._iso(state["next_at"]),
+            "failures": state["failures"],
+            "reason": state["reason"],
+        }
+
+    def _run_scheduler(
+        self,
+        cluster_uri: str,
+        script: str,
+        *,
+        label: str,
+        primary: bool = False,
+        check: bool = False,
+    ) -> subprocess.CompletedProcess:
+        """Run a scheduler query on a cluster, bounded on both ends.
+
+        The cluster stops the query a little before our local timeout, so
+        nothing is left waiting on the controller after we give up. A
+        timeout on either side, or a failed primary (queue) query, flags
+        the cluster for backoff.
+        """
+        remote_limit = max(5, int(self.ssh_timeout) - 10)
+        cmd = self._pw("ssh", cluster_uri, sh.bounded_remote(script, remote_limit))
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=self.ssh_timeout,
+            )
+        except subprocess.TimeoutExpired:
+            self._flag_scheduler_trouble(cluster_uri, f"{label} timed out")
+            raise
+        if result.returncode in sh.REMOTE_TIMEOUT_CODES:
+            self._flag_scheduler_trouble(
+                cluster_uri, f"{label} timed out on the cluster"
+            )
+        elif primary and result.returncode != 0:
+            self._flag_scheduler_trouble(
+                cluster_uri, f"{label} failed (rc={result.returncode})"
+            )
+        if check and result.returncode != 0:
+            raise subprocess.CalledProcessError(
+                result.returncode, cmd, result.stdout, result.stderr
+            )
+        return result
 
     def _get_capabilities(self, cluster_uri: str) -> Dict[str, bool]:
         """Detect available collection commands on a cluster (cached)."""
@@ -603,22 +799,23 @@ class PWClusterCollector(BaseCollector):
         return "authentication has expired" in lowered or "pw auth" in lowered
 
     def _get_saccount_params(
-        self, cluster_uri: str, cluster_name: str
+        self, cluster_uri: str, cluster_name: str, allow_stale: bool = False
     ) -> Optional[Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]], Dict[str, Any]]]:
         """Fetch and parse ``saccount_params`` once per refresh cycle.
 
         Cached briefly so the usage path and storage path share one SSH call.
+        ``allow_stale`` returns any cached answer: the storage path uses it
+        so that saccount_params runs only when the scheduler pacing lets
+        the usage path query the cluster.
         """
         cached = self._saccount_cache.get(cluster_uri)
-        if cached and datetime.utcnow() - cached[1] < timedelta(seconds=30):
+        if cached and (
+            allow_stale or datetime.utcnow() - cached[1] < timedelta(seconds=30)
+        ):
             return cached[0]
         try:
-            cmd = self._pw("ssh", cluster_uri, "saccount_params")
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=self.ssh_timeout,
+            result = self._run_scheduler(
+                cluster_uri, "saccount_params", label="saccount_params"
             )
             if result.returncode != 0:
                 _log(
@@ -701,12 +898,8 @@ class PWClusterCollector(BaseCollector):
         if not caps.get("sfairshare"):
             return
         try:
-            cmd = self._pw("ssh", cluster_uri, "sfairshare -C 2>/dev/null")
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=self.ssh_timeout,
+            result = self._run_scheduler(
+                cluster_uri, "sfairshare -C 2>/dev/null", label="sfairshare"
             )
             if result.returncode != 0:
                 return
@@ -746,20 +939,14 @@ class PWClusterCollector(BaseCollector):
             return
         try:
             sep = "---QOS---"
-            cmd = self._pw(
-                "ssh",
+            result = self._run_scheduler(
                 cluster_uri,
                 "sacctmgr --parsable2 show association user=$(whoami) "
                 "format=Account,User,QOS,Fairshare,MaxJobs,GrpJobs 2>/dev/null; "
                 f"echo {sep}; "
                 "sacctmgr --parsable2 show qos "
                 "format=Name,MaxWall,MaxJobs,GrpJobs,MaxTRES,Priority 2>/dev/null",
-            )
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=self.ssh_timeout,
+                label="sacctmgr",
             )
             if result.returncode != 0:
                 return
@@ -818,18 +1005,12 @@ class PWClusterCollector(BaseCollector):
             return
         fy_start = sh.fiscal_year_start()
         try:
-            cmd = self._pw(
-                "ssh",
+            result = self._run_scheduler(
                 cluster_uri,
                 f"sreport cluster AccountUtilizationByUser "
                 f"start={fy_start} account={accounts} "
                 "-t Hours -P --noheader 2>/dev/null",
-            )
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=self.ssh_timeout,
+                label="sreport",
             )
             if result.returncode != 0:
                 return
@@ -847,13 +1028,8 @@ class PWClusterCollector(BaseCollector):
     ) -> Optional[Dict[str, Any]]:
         """Original HPCMP ``show_usage`` path."""
         try:
-            cmd = self._pw("ssh", cluster_uri, "show_usage")
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=self.ssh_timeout,
+            result = self._run_scheduler(
+                cluster_uri, "show_usage", label="show_usage", check=True
             )
             data = self._parse_usage_output(result.stdout)
             data["source"] = "show_usage"
@@ -877,18 +1053,12 @@ class PWClusterCollector(BaseCollector):
         enrich each row with FY-to-date core-hours.
         """
         try:
-            cmd = self._pw(
-                "ssh",
+            result = self._run_scheduler(
                 cluster_uri,
                 # parsable2 emits unpadded '|'-separated rows we can parse cheaply
                 "sshare --parsable2 --noheader --format=Account,User,RawUsage -U "
                 "2>/dev/null; echo ---WHOAMI---; whoami",
-            )
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=self.ssh_timeout,
+                label="sshare",
             )
             if result.returncode != 0:
                 return None
@@ -935,13 +1105,12 @@ class PWClusterCollector(BaseCollector):
     ) -> Optional[Dict[str, Any]]:
         """Original HPCMP ``show_queues`` path."""
         try:
-            cmd = self._pw("ssh", cluster_uri, "show_queues")
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
+            result = self._run_scheduler(
+                cluster_uri,
+                "show_queues",
+                label="show_queues",
+                primary=True,
                 check=True,
-                timeout=self.ssh_timeout,
             )
             return self._parse_queue_output(result.stdout)
         except subprocess.CalledProcessError as e:
@@ -961,7 +1130,8 @@ class PWClusterCollector(BaseCollector):
 
         Combines ``sacctmgr show qos`` (limits), ``scontrol -o show nodes``
         (node inventory and state), and ``squeue`` (running/pending jobs)
-        into one call so we make a single SSH round-trip.
+        into one call so we make a single SSH round-trip. The QoS list is
+        reused for _QOS_TTL_SECONDS rather than fetched on every query.
         """
         try:
             sep_qos = "---QOS---"
@@ -969,14 +1139,24 @@ class PWClusterCollector(BaseCollector):
             sep_jobs = "---JOBS---"
             sep_parts = "---PARTS---"
             sep_sinfo = "---SINFO---"
-            cmd = self._pw(
-                "ssh",
-                cluster_uri,
-                f"echo {sep_qos}; "
-                "sacctmgr --parsable2 --noheader show qos "
-                "format=Name,Priority,State,MaxWall,MaxJobs,GrpJobs,MaxTRES "
-                "2>/dev/null; "
-                f"echo {sep_nodes}; "
+
+            now = self._clock()
+            with self._sched_lock:
+                cached_qos = self._qos_cache.get(cluster_uri)
+            qos_fresh = bool(cached_qos and now - cached_qos[1] < _QOS_TTL_SECONDS)
+            qos_cmd = (
+                ""
+                if qos_fresh
+                else (
+                    f"echo {sep_qos}; "
+                    "sacctmgr --parsable2 --noheader show qos "
+                    "format=Name,Priority,State,MaxWall,MaxJobs,GrpJobs,MaxTRES "
+                    "2>/dev/null; "
+                )
+            )
+            script = (
+                qos_cmd
+                + f"echo {sep_nodes}; "
                 "scontrol -o show nodes 2>/dev/null; "
                 f"echo {sep_parts}; "
                 "scontrol -o show partition 2>/dev/null; "
@@ -989,13 +1169,10 @@ class PWClusterCollector(BaseCollector):
                 'sinfo -h --noheader -o "%C" 2>/dev/null; '
                 f"echo {sep_jobs}; "
                 "squeue --all --array --noheader "
-                '--format="%i|%u|%a|%P|%q|%T|%D|%C|%j" 2>/dev/null',
+                '--format="%i|%u|%a|%P|%q|%T|%D|%C|%j" 2>/dev/null'
             )
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=self.ssh_timeout,
+            result = self._run_scheduler(
+                cluster_uri, script, label="Slurm queue query", primary=True
             )
             if result.returncode != 0:
                 _log(
@@ -1005,7 +1182,13 @@ class PWClusterCollector(BaseCollector):
                 return None
 
             stdout = result.stdout or ""
-            qos_part = self._slice(stdout, sep_qos, sep_nodes)
+            if qos_fresh:
+                qos_part = cached_qos[0]
+            else:
+                qos_part = self._slice(stdout, sep_qos, sep_nodes)
+                if qos_part:
+                    with self._sched_lock:
+                        self._qos_cache[cluster_uri] = (qos_part, now)
             nodes_part = self._slice(stdout, sep_nodes, sep_parts)
             parts_part = self._slice(stdout, sep_parts, sep_sinfo)
             sinfo_part = self._slice(stdout, sep_sinfo, sep_jobs)
@@ -1418,7 +1601,9 @@ class PWClusterCollector(BaseCollector):
 
         if caps.get("saccount_params"):
             cluster_name = cluster_uri.split("/")[-1]
-            parsed = self._get_saccount_params(cluster_uri, cluster_name)
+            parsed = self._get_saccount_params(
+                cluster_uri, cluster_name, allow_stale=True
+            )
             if parsed is not None:
                 _systems, storage_dirs, _home = parsed
                 if storage_dirs:

@@ -30,7 +30,13 @@ class RateLimitConfig:
     max_concurrent_ssh: int = 3
     ssh_timeout: int = 30
     retry_backoff: List[int] = field(default_factory=lambda: [5, 15, 60])
+    # Minimum seconds between scheduler queries to one cluster PW
+    # provisions, and to one system a site operates ("existing" clusters,
+    # shared by many users). A failed or timed-out query doubles the wait,
+    # up to scheduler_max_backoff.
     min_interval: int = 60
+    shared_system_min_interval: int = 900
+    scheduler_max_backoff: int = 3600
     max_commands_per_poll: int = 5
     failure_threshold: int = 3
     pause_duration: int = 300
@@ -159,6 +165,10 @@ class Config:
             ssh_timeout=rl_data.get("ssh_timeout", 30),
             retry_backoff=rl_data.get("retry_backoff", [5, 15, 60]),
             min_interval=per_cluster.get("min_interval", 60),
+            shared_system_min_interval=per_cluster.get(
+                "shared_system_min_interval", 900
+            ),
+            scheduler_max_backoff=per_cluster.get("max_backoff", 3600),
             max_commands_per_poll=per_cluster.get("max_commands_per_poll", 5),
             failure_threshold=rl_data.get("circuit_breaker", {}).get(
                 "failure_threshold", 3
@@ -293,6 +303,13 @@ class Config:
             "rate_limiting": {
                 "max_concurrent_ssh": self.rate_limiting.max_concurrent_ssh,
                 "ssh_timeout": self.rate_limiting.ssh_timeout,
+                "per_cluster": {
+                    "min_interval": self.rate_limiting.min_interval,
+                    "shared_system_min_interval": (
+                        self.rate_limiting.shared_system_min_interval
+                    ),
+                    "max_backoff": self.rate_limiting.scheduler_max_backoff,
+                },
             },
             "alerts": {
                 "enabled": self.alerts.enabled,

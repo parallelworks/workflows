@@ -35,7 +35,7 @@ The NOAA form leaves the install and model cache directories empty, and an empty
 
 ## Engine notes
 
-*SGLang:* compiled kernels are kept in `cache/sglang` under the install directory and shared by every run and account. The first start on a GPU type compiles them; later starts reuse them. Serving Inkling 2 Mini on an H100 NVL, a cold start took 531 s and a warm one 112 s. Quantized experts run only where SGLang has kernels for them: on a 24 GB A30 it expands the MXFP4 experts of gpt-oss-20b to bf16 and runs out of memory (vLLM serves the same checkpoint in 16 GB), and it refuses Inkling 2 Mini with `NVFP4 expert computation requires an SM100, SM103 or SM107 GPU`. A bf16 checkpoint such as Qwen3-8B runs on either.
+*SGLang:* compiled kernels are kept in `cache/sglang` under the install directory and shared by every run and account. The first start on a GPU type compiles them; later starts reuse them. Serving Inkling 2 Mini on an H100 NVL, a cold start took 531 s and a warm one 112 s. Quantized experts run only where SGLang has kernels for them: on a 24 GB A30 it expands the MXFP4 experts of gpt-oss-20b to bf16 and runs out of memory (vLLM serves the same checkpoint in 16 GB), and it refuses Inkling 2 Mini with `NVFP4 expert computation requires an SM100, SM103 or SM107 GPU`. A bf16 checkpoint such as IBM's Granite 4.2 8B runs on either; its parsers are `granite_thinking_parser` and `granite_toolcall_parser`, which read the 4.2 format (Granite 3.3 loads, but its tool calls come back as text).
 
 *vLLM:* arguments go on the command line unquoted, so JSON values such as `--speculative-config '{...}'` do not survive; use dotted keys (`--speculative-config.method dspark`).
 
@@ -50,7 +50,7 @@ The saved configurations (`configurations:`) of the general yaml are one per eng
 | Configuration | Engine | Model | Notes |
 |---|---|---|---|
 | `vLLM-gpt-oss-20b` | vLLM | `openai/gpt-oss-20b` | the model's 131K-token window; GPU memory utilization 0.90 |
-| `SGLang-Qwen3-8B` | SGLang | `Qwen/Qwen3-8B` | 24K-token window (the KV cache beside 15 GB of weights holds 28.5K tokens on an L4), reasoning and tool-call parsers set |
+| `SGLang-granite-4.2-8b` | SGLang | `ibm-granite/granite-4.2-8b` | 16K-token window (the KV cache beside 16.4 GB of weights holds 18.1K tokens on an L4), reasoning and tool-call parsers set |
 | `llama.cpp-Inkling-2-Mini` | llama.cpp | `unsloth/Inkling-2-Mini-GGUF`, UD-Q4_K_XL | image input, 32K-token window, 18 GB of GPU memory |
 
 Pick one on the form, or by name from the CLI for a workflow saved on the platform:

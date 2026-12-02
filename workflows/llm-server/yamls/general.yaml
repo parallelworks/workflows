@@ -609,19 +609,19 @@ configurations:
   # A bf16 checkpoint: SGLang expands the MXFP4 experts of gpt-oss-20b to bf16,
   # which no longer fits 24 GB, and runs the NVFP4 experts of Inkling 2 Mini
   # only on the GPU generations it has kernels for (not an A30)
-  SGLang-Qwen3-8B:
+  SGLang-granite-4.2-8b:
     inputs:
       engine: sglang
       model:
         source: huggingface
-        hf_model_id: Qwen/Qwen3-8B
+        hf_model_id: ibm-granite/granite-4.2-8b
       sglang:
         num_gpus: "1"
         mem_fraction: "0.88"
-        # The KV cache left beside 15.3 GB of weights holds 28.5K tokens on an
-        # L4 and 37.9K on an A30: a window every 24 GB GPU can fill
-        context_length: "24576"
-        extra_args: "--max-running-requests 8 --reasoning-parser qwen3 --tool-call-parser qwen"
+        # The KV cache left beside 16.4 GB of weights holds 18.1K tokens on an
+        # L4 and 26.5K on an A30: a window every 24 GB GPU can fill
+        context_length: "16384"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
 
   llama.cpp-Inkling-2-Mini:
     inputs:

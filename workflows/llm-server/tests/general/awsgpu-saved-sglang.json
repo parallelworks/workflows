@@ -1,10 +1,10 @@
 {
   "_test": {
-    "saved_inputs": "SGLang-Qwen3-8B",
+    "saved_inputs": "SGLang-granite-4.2-8b",
     "timeout_s": 5400,
     "warm_marker": [
       "${HOME}/pw/software/containers/sglang-inkling-2-mini.sif",
-      "${HOME}/pw/models/Qwen3-8B/config.json"
+      "${HOME}/pw/models/granite-4.2-8b/config.json"
     ],
     "leftover_patterns": [
       "sglang.launch_server",

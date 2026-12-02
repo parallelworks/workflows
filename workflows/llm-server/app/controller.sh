@@ -92,6 +92,112 @@ pick_writable_dir() {
 } >> ./inputs.sh
 
 # ---------------------------------------------------------------------------
+# Apptainer, oras and the SIF images: vllm and sglang run from one, and so does
+# llama-server on a node too old to run its binary
+# ---------------------------------------------------------------------------
+# Sets ${singularity_bin} and ${oras_bin}, installing what is missing
+prepare_container_tools() {
+    if ! command -v singularity >/dev/null 2>&1 && ! command -v apptainer >/dev/null 2>&1; then
+        module load apptainer 2>/dev/null || module load singularity 2>/dev/null || true
+    fi
+    if ! command -v singularity >/dev/null 2>&1 && ! command -v apptainer >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+        if command -v dnf >/dev/null 2>&1; then
+            sudo dnf install -y epel-release || true
+            sudo dnf install -y apptainer
+        elif command -v yum >/dev/null 2>&1; then
+            sudo yum install -y epel-release || true
+            sudo yum install -y apptainer
+        elif command -v apt-get >/dev/null 2>&1; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get update -y
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apptainer
+        fi
+    fi
+    singularity_bin=$(command -v singularity || command -v apptainer)
+    [ -n "${singularity_bin}" ] || fail "Error" "singularity/apptainer not found and could not be installed"
+    "${singularity_bin}" --version
+
+    oras_bin=""
+    for d in "${shared_root}" "${private_root}"; do
+        if [ -x "${d}/tools/oras/oras" ]; then
+            oras_bin="${d}/tools/oras/oras"
+            break
+        fi
+    done
+    if [ -z "${oras_bin}" ]; then
+        pick_writable_dir tools/oras \
+            || fail "Error" "neither ${shared_root} nor ${private_root} is writable; nowhere to install oras"
+        echo "::group::oras Install"
+        VER=1.2.0
+        case "$(uname -m)" in
+            x86_64) ARCH=amd64 ;;
+            aarch64) ARCH=arm64 ;;
+            *) fail "Error" "unsupported architecture $(uname -m)" ;;
+        esac
+        curl -fsSL --connect-timeout 15 --max-time 300 -o oras.tar.gz \
+            "https://github.com/oras-project/oras/releases/download/v${VER}/oras_${VER}_linux_${ARCH}.tar.gz" \
+            || fail "Error" "could not download oras v${VER}"
+        tar -xzf oras.tar.gz -C "${dir}" oras || fail "Error" "could not unpack oras into ${dir}"
+        rm -f oras.tar.gz
+        chmod -R a+rX "${dir}"
+        oras_bin="${dir}/oras"
+        echo "::endgroup::"
+    fi
+    share "${oras_bin%/*}"
+}
+
+# A container URI <registry>/<name>:<tag> maps to <name>.sif under
+# containers/, so images staged by hand (or by rag-vllm, which uses the same
+# layout) are found and reused; delete the file to force a re-pull after
+# changing the tag
+sif_name_for() {
+    local name="${1##*/}"
+    echo "${name%%:*}.sif"
+}
+# Sets ${sif} for a container URI: the staged copy when one is readable,
+# otherwise the path to pull it to
+resolve_sif() {
+    local name d
+    name=$(sif_name_for "$1")
+    for d in "${shared_root}" "${private_root}"; do
+        if [ -r "${d}/containers/${name}" ]; then
+            sif="${d}/containers/${name}"
+            return 0
+        fi
+    done
+    pick_writable_dir containers || return 1
+    sif="${dir}/${name}"
+}
+pull_sif() {
+    local uri=$1 target=$2 pull_dir pulled_sif
+    [ -f "${target}" ] && return 0
+    echo "::group::SIF Download ${uri}"
+    pull_dir=$(mktemp -d -p "${target%/*}")
+    # Anonymously first, as tools/oras/libs.sh does: the packages are public,
+    # and a stale ghcr login in ~/.docker/config.json makes the registry answer
+    # "denied" for one. ghcr.io also intermittently answers "toomanyrequests"
+    # to anonymous pulls; a short retry rides out the rate limit.
+    local attempt pulled="" anon_config
+    anon_config=$(mktemp)
+    echo '{}' > "${anon_config}"
+    for attempt in 1 2 3; do
+        if "${oras_bin}" pull --registry-config "${anon_config}" "${uri}" -o "${pull_dir}" \
+           || "${oras_bin}" pull "${uri}" -o "${pull_dir}"; then
+            pulled=yes
+            break
+        fi
+        [ "${attempt}" -lt 3 ] && sleep $((attempt * 5))
+    done
+    rm -f "${anon_config}"
+    [ -n "${pulled}" ] || fail "Error" "oras pull failed for ${uri} after ${attempt} attempts"
+    pulled_sif=$(find "${pull_dir}" -name '*.sif' -type f | head -1)
+    [ -s "${pulled_sif}" ] || fail "Error" "no SIF file found in ${uri}"
+    mv "${pulled_sif}" "${target}"
+    rm -rf "${pull_dir}"
+    chmod a+r "${target}"
+    echo "::endgroup::"
+}
+
+# ---------------------------------------------------------------------------
 # llama.cpp: install llama-server and stage the GGUF files
 # ---------------------------------------------------------------------------
 if [ "${engine}" = "llamacpp" ]; then
@@ -211,12 +317,42 @@ PY
             rm -rf "${mamba:?}"
         fi
 
+        # What is still unresolved now comes from the system itself: the build
+        # needs glibc 2.34 and OpenSSL 3, which RHEL 8 and SLES 15 before SP6
+        # lack. Nothing placed beside the binary changes that, so there it
+        # runs in a container (below) and the install is complete as it is.
         missing="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" "${install_dir}/llama-server" 2>&1 | grep 'not found' | sort -u)"
-        [ -z "${missing}" ] || fail "llama.cpp" "Unresolved libraries for the CUDA backend: ${missing}"
-        chmod -R g+rX,o+rX "${target}" 2> /dev/null
+        [ -z "${missing}" ] || echo "::warning title=llama.cpp::llama-server cannot run on $(hostname) as it is: ${missing}"
         echo "${install_dir}" > "${target}/.ready"
+        share "${target}"
+        chmod -R g+rX,o+rX "${target}" 2> /dev/null
     fi
-    "${install_dir}/llama-server" --version 2>&1 | tail -2
+
+    # The image llama-server runs in where a node cannot run it directly, or
+    # where the form asks for it: any engine image already staged has the C
+    # library and OpenMP runtime it needs, and the vLLM one is pulled when the
+    # login node itself cannot run the binary and none is there. The start
+    # script decides on the node that serves.
+    llamacpp_container_sif=""
+    for root in "${roots[@]}"; do
+        for candidate in "${root}"/containers/vllm.sif "${root}"/containers/vllm*.sif "${root}"/containers/sglang*.sif; do
+            [ -r "${candidate}" ] && llamacpp_container_sif="${candidate}" && break 2
+        done
+    done
+    if LD_LIBRARY_PATH="${install_dir}" "${install_dir}/llama-server" --version > /dev/null 2>&1; then
+        LD_LIBRARY_PATH="${install_dir}" "${install_dir}/llama-server" --version 2>&1 | tail -2
+    else
+        echo "::notice title=llama.cpp::llama-server does not run on $(hostname) (its C library is $(getconf GNU_LIBC_VERSION 2> /dev/null)); it will run in a container"
+        llamacpp_container=true
+    fi
+    if [ "${llamacpp_container}" = "true" ] && [ -z "${llamacpp_container_sif}" ]; then
+        prepare_container_tools
+        resolve_sif "${llamacpp_container_uri:-ghcr.io/parallelworks/vllm:v1.0}" \
+            || fail "llama.cpp" "nowhere to store the image llama-server runs in"
+        pull_sif "${llamacpp_container_uri:-ghcr.io/parallelworks/vllm:v1.0}" "${sif}"
+        share "${sif}"
+        llamacpp_container_sif="${sif}"
+    fi
 
     # Stage the GGUF files. A store that already holds every file is used as
     # is, even read-only; otherwise they are downloaded to the first writable one.
@@ -286,11 +422,17 @@ PY
             rm -f "${dir:?}/${f:?}.part"
             chmod g+r,o+r "${dir}/${f}" 2> /dev/null
         done
+        # The directories too: under a umask of 077 the files above are
+        # readable and the path to them is not
+        share "${dir}"
+        chmod g+rX,o+rX "${dir}" "${model_root}" 2> /dev/null
     fi
     dir="${model_root}/${repo_name}"
     {
         echo "export llamacpp_exec=\"${install_dir}/llama-server\""
         echo "export llamacpp_lib_dir=\"${install_dir}\""
+        echo "export llamacpp_container=\"${llamacpp_container}\""
+        echo "export llamacpp_container_sif=\"${llamacpp_container_sif}\""
         echo "export llamacpp_model_path=\"${dir}/${llamacpp_gguf_file}\""
         if [ "${llamacpp_vision}" = "true" ]; then
             echo "export llamacpp_mmproj_path=\"${dir}/${llamacpp_mmproj_file}\""
@@ -304,107 +446,9 @@ PY
 fi
 
 # ---------------------------------------------------------------------------
-# vllm and sglang: Apptainer, the SIF image, and the caches they reuse
+# vllm and sglang: the SIF image and the caches they reuse
 # ---------------------------------------------------------------------------
-if ! command -v singularity >/dev/null 2>&1 && ! command -v apptainer >/dev/null 2>&1; then
-    module load apptainer 2>/dev/null || module load singularity 2>/dev/null || true
-fi
-if ! command -v singularity >/dev/null 2>&1 && ! command -v apptainer >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    if command -v dnf >/dev/null 2>&1; then
-        sudo dnf install -y epel-release || true
-        sudo dnf install -y apptainer
-    elif command -v yum >/dev/null 2>&1; then
-        sudo yum install -y epel-release || true
-        sudo yum install -y apptainer
-    elif command -v apt-get >/dev/null 2>&1; then
-        sudo DEBIAN_FRONTEND=noninteractive apt-get update -y
-        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y apptainer
-    fi
-fi
-singularity_bin=$(command -v singularity || command -v apptainer)
-[ -n "${singularity_bin}" ] || fail "Error" "singularity/apptainer not found and could not be installed"
-"${singularity_bin}" --version
-
-oras_bin=""
-for d in "${shared_root}" "${private_root}"; do
-    if [ -x "${d}/tools/oras/oras" ]; then
-        oras_bin="${d}/tools/oras/oras"
-        break
-    fi
-done
-if [ -z "${oras_bin}" ]; then
-    pick_writable_dir tools/oras \
-        || fail "Error" "neither ${shared_root} nor ${private_root} is writable; nowhere to install oras"
-    echo "::group::oras Install"
-    VER=1.2.0
-    case "$(uname -m)" in
-        x86_64) ARCH=amd64 ;;
-        aarch64) ARCH=arm64 ;;
-        *) fail "Error" "unsupported architecture $(uname -m)" ;;
-    esac
-    curl -fsSL --connect-timeout 15 --max-time 300 -o oras.tar.gz \
-        "https://github.com/oras-project/oras/releases/download/v${VER}/oras_${VER}_linux_${ARCH}.tar.gz" \
-        || fail "Error" "could not download oras v${VER}"
-    tar -xzf oras.tar.gz -C "${dir}" oras || fail "Error" "could not unpack oras into ${dir}"
-    rm -f oras.tar.gz
-    chmod -R a+rX "${dir}"
-    oras_bin="${dir}/oras"
-    echo "::endgroup::"
-fi
-share "${oras_bin%/*}"
-
-# A container URI <registry>/<name>:<tag> maps to <name>.sif under
-# containers/, so images staged by hand (or by rag-vllm, which uses the same
-# layout) are found and reused; delete the file to force a re-pull after
-# changing the tag
-sif_name_for() {
-    local name="${1##*/}"
-    echo "${name%%:*}.sif"
-}
-# Sets ${sif} for a container URI: the staged copy when one is readable,
-# otherwise the path to pull it to
-resolve_sif() {
-    local name d
-    name=$(sif_name_for "$1")
-    for d in "${shared_root}" "${private_root}"; do
-        if [ -r "${d}/containers/${name}" ]; then
-            sif="${d}/containers/${name}"
-            return 0
-        fi
-    done
-    pick_writable_dir containers || return 1
-    sif="${dir}/${name}"
-}
-pull_sif() {
-    local uri=$1 target=$2 pull_dir pulled_sif
-    [ -f "${target}" ] && return 0
-    echo "::group::SIF Download ${uri}"
-    pull_dir=$(mktemp -d -p "${target%/*}")
-    # Anonymously first, as tools/oras/libs.sh does: the packages are public,
-    # and a stale ghcr login in ~/.docker/config.json makes the registry answer
-    # "denied" for one. ghcr.io also intermittently answers "toomanyrequests"
-    # to anonymous pulls; a short retry rides out the rate limit.
-    local attempt pulled="" anon_config
-    anon_config=$(mktemp)
-    echo '{}' > "${anon_config}"
-    for attempt in 1 2 3; do
-        if "${oras_bin}" pull --registry-config "${anon_config}" "${uri}" -o "${pull_dir}" \
-           || "${oras_bin}" pull "${uri}" -o "${pull_dir}"; then
-            pulled=yes
-            break
-        fi
-        [ "${attempt}" -lt 3 ] && sleep $((attempt * 5))
-    done
-    rm -f "${anon_config}"
-    [ -n "${pulled}" ] || fail "Error" "oras pull failed for ${uri} after ${attempt} attempts"
-    pulled_sif=$(find "${pull_dir}" -name '*.sif' -type f | head -1)
-    [ -s "${pulled_sif}" ] || fail "Error" "no SIF file found in ${uri}"
-    mv "${pulled_sif}" "${target}"
-    rm -rf "${pull_dir}"
-    chmod a+r "${target}"
-    echo "::endgroup::"
-}
-
+prepare_container_tools
 case "${engine}" in
     vllm) container_uri="${vllm_container_uri}" ;;
     sglang) container_uri="${sglang_container_uri}" ;;

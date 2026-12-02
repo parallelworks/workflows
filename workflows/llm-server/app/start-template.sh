@@ -9,6 +9,65 @@ svc_log="${PWD}/${engine}-${PW_JOB_ID}.out"
 launcher="${PWD}/launch-${engine}-${PW_JOB_ID}.sh"
 app_dir=${PW_PARENT_JOB_DIR}/workflows/llm-server/app
 
+# Sets ${singularity_bin}, from the PATH or the site's module
+find_singularity() {
+    if ! command -v singularity >/dev/null 2>&1 && ! command -v apptainer >/dev/null 2>&1; then
+        module load apptainer 2>/dev/null || module load singularity 2>/dev/null || true
+    fi
+    singularity_bin=$(command -v singularity || command -v apptainer)
+    if [ -z "${singularity_bin}" ]; then
+        echo "::error title=Error::singularity/apptainer not found on the execution node"
+        exit 1
+    fi
+}
+
+# Sets ${container_ref} and ${container_args}, probing on this node, the one
+# that runs the service. In order: the SIF as it is; a sandbox directory
+# already unpacked from it; the SIF in a user namespace, which mounts it
+# with FUSE where the kernel has no squashfs (a hardened image blacklists
+# the module); and last a sandbox unpacked now, which takes minutes and
+# more than twice the image's size on disk.
+resolve_ref() {
+    local sif=$1 sandbox=$2 private d probe
+    private="${HOME}/pw/software/containers/${sandbox##*/}"
+    container_ref=""
+    container_args=()
+    if "${singularity_bin}" exec "${sif}" /bin/true > /dev/null 2>&1; then
+        container_ref="${sif}"
+        return 0
+    fi
+    for d in "${sandbox}" "${private}"; do
+        if [ -d "${d}/usr" ]; then
+            echo "::notice::Cannot mount ${sif} on this node; using the sandbox directory ${d}"
+            container_ref="${d}"
+            return 0
+        fi
+    done
+    # A runtime without FUSE support answers --userns by unpacking the
+    # image into a temporary sandbox on every start: not taken, and
+    # stopped by the timeout before it fills /tmp
+    if probe=$(timeout 60 "${singularity_bin}" exec --userns --writable-tmpfs "${sif}" /bin/true 2>&1) \
+       && ! grep -qi 'temporary sandbox' <<< "${probe}"; then
+        echo "::notice::The kernel cannot mount ${sif} on this node; running it in a user namespace, mounted with FUSE"
+        container_ref="${sif}"
+        container_args=(--userns)
+        return 0
+    fi
+    echo "::notice::Cannot mount ${sif} on this node; unpacking it into a sandbox directory"
+    export SINGULARITY_TMPDIR=${HOME}/.singularity_tmp
+    export SINGULARITY_CACHEDIR=${HOME}/.singularity_cache
+    mkdir -p "${SINGULARITY_TMPDIR}" "${SINGULARITY_CACHEDIR}"
+    # A shared containers directory is usually owned by whoever staged
+    # the image, so the sandbox may have to be unpacked somewhere private
+    if ! mkdir -p "${sandbox}" 2>/dev/null || [ ! -w "${sandbox}" ]; then
+        sandbox="${private}"
+        echo "::notice::Image directory is not writable; unpacking into ${sandbox}"
+        mkdir -p "${sandbox}"
+    fi
+    "${singularity_bin}" build --fakeroot --force --sandbox "${sandbox}" "${sif}" || return 1
+    container_ref="${sandbox}"
+}
+
 echo "::group::Preparing ${engine}"
 
 if [ "${engine}" = "llamacpp" ]; then
@@ -17,7 +76,33 @@ if [ "${engine}" = "llamacpp" ]; then
         export CUDA_DEVICE_ORDER=PCI_BUS_ID
         export CUDA_VISIBLE_DEVICES="${llamacpp_gpu_ids}"
     fi
-    devices="$("${llamacpp_exec}" --list-devices 2>&1)"
+    # The prebuilt binary needs glibc 2.34 and OpenSSL 3. A node without them
+    # (RHEL 8, SLES 15 before SP6) runs it in the engine image the controller
+    # named, which has both; --nv adds the driver, and the CUDA runtime and
+    # libstdc++ come from beside the binary as they do outside.
+    run_in=()
+    if [ "${llamacpp_container}" = "true" ] || ! "${llamacpp_exec}" --version > /dev/null 2>&1; then
+        if [ ! -f "${llamacpp_container_sif}" ]; then
+            echo "::error title=Error::llama-server cannot run on $(hostname) as it is ($("${llamacpp_exec}" --version 2>&1 | head -1)) and no container image is staged to run it in"
+            exit 1
+        fi
+        find_singularity
+        resolve_ref "${llamacpp_container_sif}" "${llamacpp_container_sif%.sif}-sandbox"
+        if [ -z "${container_ref}" ]; then
+            echo "::error title=Error::cannot run or unpack ${llamacpp_container_sif}"
+            exit 1
+        fi
+        echo "::notice::Running llama-server in ${container_ref}"
+        run_in=("${singularity_bin}" exec "${container_args[@]}" --nv
+                --bind "${llamacpp_lib_dir}:${llamacpp_lib_dir}"
+                --bind "$(dirname "${llamacpp_model_path}"):$(dirname "${llamacpp_model_path}")"
+                --env LD_LIBRARY_PATH="${llamacpp_lib_dir}")
+        if [ -n "${llamacpp_gpu_ids}" ]; then
+            run_in+=(--env CUDA_DEVICE_ORDER=PCI_BUS_ID --env CUDA_VISIBLE_DEVICES="${llamacpp_gpu_ids}")
+        fi
+        run_in+=("${container_ref}")
+    fi
+    devices="$("${run_in[@]}" "${llamacpp_exec}" --list-devices 2>&1)"
     echo "${devices}"
     if ! echo "${devices}" | grep -q 'CUDA0'; then
         echo "::error title=No GPU::llama-server sees no CUDA device on $(hostname). On a cluster, submit to the scheduler with a GPU request."
@@ -32,21 +117,16 @@ if [ "${engine}" = "llamacpp" ]; then
     if [ -n "${llamacpp_draft_path}" ]; then
         args+=(--model-draft "${llamacpp_draft_path}" --spec-type draft-dspark --spec-draft-n-max 3 --n-gpu-layers-draft 99)
     fi
+    run_prefix=""
+    [ ${#run_in[@]} -eq 0 ] || run_prefix="$(printf '%q ' "${run_in[@]}")"
     cat > "${launcher}" <<LAUNCHEOF
 #!/bin/bash
-exec ${llamacpp_exec} $(printf '%q ' "${args[@]}") ${llamacpp_extra_args}
+exec ${run_prefix}${llamacpp_exec} $(printf '%q ' "${args[@]}") ${llamacpp_extra_args}
 LAUNCHEOF
     # llama-server answers /health with 503 while the model loads
     gate_url="localhost:${endpoint_port}/health"
 else
-    if ! command -v singularity >/dev/null 2>&1 && ! command -v apptainer >/dev/null 2>&1; then
-        module load apptainer 2>/dev/null || module load singularity 2>/dev/null || true
-    fi
-    singularity_bin=$(command -v singularity || command -v apptainer)
-    if [ -z "${singularity_bin}" ]; then
-        echo "::error title=Error::singularity/apptainer not found on the execution node"
-        exit 1
-    fi
+    find_singularity
     if [ ! -f "${container_sif}" ]; then
         echo "::error title=Error::Missing container image ${container_sif}"
         exit 1
@@ -88,52 +168,6 @@ else
         exit 1
     fi
 
-    # Sets ${container_ref} and ${container_args}, probing on this node, the one
-    # that runs the service. In order: the SIF as it is; a sandbox directory
-    # already unpacked from it; the SIF in a user namespace, which mounts it
-    # with FUSE where the kernel has no squashfs (a hardened image blacklists
-    # the module); and last a sandbox unpacked now, which takes minutes and
-    # more than twice the image's size on disk.
-    resolve_ref() {
-        local sif=$1 sandbox=$2 private d probe
-        private="${HOME}/pw/software/containers/${sandbox##*/}"
-        container_ref=""
-        container_args=()
-        if "${singularity_bin}" exec "${sif}" /bin/true > /dev/null 2>&1; then
-            container_ref="${sif}"
-            return 0
-        fi
-        for d in "${sandbox}" "${private}"; do
-            if [ -d "${d}/usr" ]; then
-                echo "::notice::Cannot mount ${sif} on this node; using the sandbox directory ${d}"
-                container_ref="${d}"
-                return 0
-            fi
-        done
-        # A runtime without FUSE support answers --userns by unpacking the
-        # image into a temporary sandbox on every start: not taken, and
-        # stopped by the timeout before it fills /tmp
-        if probe=$(timeout 60 "${singularity_bin}" exec --userns --writable-tmpfs "${sif}" /bin/true 2>&1) \
-           && ! grep -qi 'temporary sandbox' <<< "${probe}"; then
-            echo "::notice::The kernel cannot mount ${sif} on this node; running it in a user namespace, mounted with FUSE"
-            container_ref="${sif}"
-            container_args=(--userns)
-            return 0
-        fi
-        echo "::notice::Cannot mount ${sif} on this node; unpacking it into a sandbox directory"
-        export SINGULARITY_TMPDIR=${HOME}/.singularity_tmp
-        export SINGULARITY_CACHEDIR=${HOME}/.singularity_cache
-        mkdir -p "${SINGULARITY_TMPDIR}" "${SINGULARITY_CACHEDIR}"
-        # A shared containers directory is usually owned by whoever staged
-        # the image, so the sandbox may have to be unpacked somewhere private
-        if ! mkdir -p "${sandbox}" 2>/dev/null || [ ! -w "${sandbox}" ]; then
-            sandbox="${private}"
-            echo "::notice::Image directory is not writable; unpacking into ${sandbox}"
-            mkdir -p "${sandbox}"
-        fi
-        "${singularity_bin}" build --fakeroot --force --sandbox "${sandbox}" "${sif}" || return 1
-        container_ref="${sandbox}"
-    }
     resolve_ref "${container_sif}" "${sandbox_dir}"
     if [ -z "${container_ref}" ]; then
         echo "::error title=Error::cannot run or unpack ${container_sif}"

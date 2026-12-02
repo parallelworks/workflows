@@ -71,6 +71,7 @@ jobs:
           llamacpp_ctx_size="${{ inputs.llamacpp.ctx_size }}"
           llamacpp_extra_args="${{ inputs.llamacpp.extra_args }}"
           llamacpp_gpu_ids="${{ inputs.llamacpp.gpu_ids }}"
+          llamacpp_container="${{ inputs.llamacpp.container }}"
           llamacpp_release_url="${{ inputs.llamacpp.release_url }}"
           llamacpp_models_dir="${{ inputs.llamacpp.models_dir }}"
           EOF
@@ -543,6 +544,16 @@ jobs:
             type: string
             optional: true
             tooltip: CUDA_VISIBLE_DEVICES for the server, e.g. 0.
+          container:
+            label: Run llama-server in a container
+            description: Done on its own where the node's system libraries are older than the build needs (RHEL 8, SLES 15).
+            type: boolean
+            default: false
+            tooltip: |
+              The prebuilt llama-server needs glibc 2.34 and OpenSSL 3. Where a node
+              lacks them it runs in an engine image under containers/ in the install
+              directory (the vLLM one, pulled when none is staged), with the GPU
+              driver passed through.
           release_url:
             label: llama.cpp build
             type: string

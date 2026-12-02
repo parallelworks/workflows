@@ -491,6 +491,31 @@
   smashing-guppy, where the budget also cut an attempt *after* it had solved, and the
   next attempt only extracted the results again).
 
+- **A cloud node that cannot be created leaves the job in `CF` for the whole
+  `ResumeTimeout`, and the run waits with it** (2026-12-02, an AWS GPU cluster, 20
+  minutes per attempt): `squeue` shows `CF`, `sinfo` the node as `mix#`, and nothing
+  in the run says why. The reason is on the platform: `pw cluster nodes <cluster>`
+  lists the node as `failed`, and `pw cluster view <cluster> -o json` carries the
+  provider's message under `provisionStatus[].error` (`InsufficientInstanceCapacity`
+  there, for over two hours, for both sizes tried in that zone; of the zones the message
+  recommended, three had none either). When it is capacity, probe with a placeholder job
+  (`sbatch --wrap "sleep 1500"`) instead of a whole run, and read the node's status
+  ten seconds later.
+- **`pw cluster definition set` changes the partitions of a running cluster only while
+  its queue is empty and its nodes are idle** (2026-12-02): `Cannot update cluster while
+  there are jobs running` counts a pending or held job too, so cancel the run first.
+  After a failed node creation SLURM still believes the node is powering up:
+  `sudo scontrol update nodename=<node> state=power_down_force` returns it to `idle~` so
+  the next job triggers a new attempt. A new job goes to a powered-down node rather than
+  to one that is still booting for another job, so with a single instance to be had,
+  drain the others (`state=drain`, then `state=resume`) until the tests are through.
+  Keep the output of `pw cluster definition get` to restore from, and compare it after.
+- **The compute nodes of a cloud cluster refuse `ssh` from the login node** on the
+  hardened image (`Permission denied (publickey)`, 2026-12-02), and may run a newer
+  image than the controller (singularity-ce 4.5.1 against 4.4.2, `/tmp` mounted
+  `noexec`). Look at one through a job that holds it: `srun --jobid=<id> --overlap
+  bash -c '...'`.
+
 ## Endpoints and the service
 
 - **The service listens on the port `pw endpoints run` assigned** (`{port}` / `$PORT`,
@@ -970,7 +995,11 @@
   second or two (`import vllm` 8.6 s against 2.5 s from the sandbox on the first read).
   Probe it with the flags of the real launch (`--writable-tmpfs`), reject a runtime that
   answers `--userns` by `Converting SIF file to temporary sandbox`, and bound the probe
-  with `timeout`.
+  with `timeout`. On that cluster's compute nodes it is the only way: they have no
+  subuid range (`could not use fakeroot: no mapping entry found in /etc/subuid`), so a
+  sandbox can only be unpacked on the login node, and a first run sent straight to the
+  scheduler had nothing to run from. singularity-ce 4.5.1 there ends every `--userns`
+  run with `fusermount3: bad mount point ...`, with exit code 0: ignore it.
 - **`pw ssh <resource> 'nohup cmd &'` does not return** until the command ends: the
   background job holds the session's streams. Detach it fully,
   `(setsid nohup cmd > log 2>&1 < /dev/null &)`, and poll the log from a second call

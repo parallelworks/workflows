@@ -1,3 +1,4 @@
 date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
 2026-12-02T09:33:24Z,partial,fail,ok,e08fe68,162207a,555f2f1,80a0ea7-dirty,80a0ea7,llm-server-alvaro,alvaro,tidy-jaguar,550,"run error, expected completed: script_submitter > Exit Workflow with Error (error, 0s)"
 2026-12-02T09:47:04Z,partial,pass,ok,ad6602a,162207a,880e249,c3157f8-dirty,c3157f8,llm-server-alvaro,alvaro,excited-shepherd,253,
+2026-12-02T10:09:06Z,warm,pass,ok,f03e7f5,162207a,880e249,6300eab,6300eab,llm-server-alvaro,alvaro,promoted-camel,129,

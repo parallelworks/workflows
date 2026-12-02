@@ -298,8 +298,8 @@ the polite bound matters more than the wall clock.
 
 **Scheduler query pacing.** The sweep runs every `cluster_monitor_interval`
 seconds, but scheduler queries (`squeue`, `sinfo`, `scontrol`, `sacctmgr`,
-`sshare`, `sreport`, `saccount_params`, `sfairshare` and a centre's
-`show_queues` / `show_usage`) go to each cluster on their own schedule.
+`sshare`, `sreport`, and site wrappers such as `saccount_params` or
+`show_queues`) go to each cluster on their own schedule.
 Sweeps in between reuse the last answer, and the cluster record says so in
 `cluster_metadata.scheduler_query` (`fresh`, `held` or `backoff`, with
 `data_at` and `next_at`).
@@ -319,10 +319,13 @@ Each query also runs under `timeout` on the cluster, set 10 s below
 login node when the dashboard stops waiting for it. The QoS list is reused for
 an hour.
 
-The capability probe also looks in `/p/app/BCT/bin`, where HPCMP centres
-install `show_queues`, `show_usage` and `show_storage`. Some systems put that
-directory on PATH only in login shells, and without it the monitor fell back
-to raw Slurm commands on a system that provides its own wrappers.
+When the capability probe finds no site wrapper on a cluster, the monitor
+asks a login shell once a day where the wrappers are (`command -v` only) and
+appends their directories to PATH for later probes and queries. Some sites
+put their wrappers on PATH only in login shells; without the lookup the
+monitor would fall back to raw scheduler commands on a system that provides
+its own wrappers. If the login shell does not answer, the lookup is retried after an
+hour.
 
 Keep `shared_system_min_interval` at 900 or above for systems you do not
 operate. The controller on a shared system serves every user's jobs, and its

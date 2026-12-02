@@ -71,17 +71,32 @@ PROBE_COMMANDS = (
 )
 
 
-# HPCMP centres install show_queues / show_usage / show_storage in the
-# Baseline Configuration directory. Some systems add it to PATH only in a
-# login shell, so a plain ``pw ssh`` missed the wrappers and the collector
-# fell back to raw Slurm. Appending the directory finds them without a
-# login shell, whose profile can run accounting reports of its own.
-SITE_TOOL_DIRS = ("/p/app/BCT/bin",)
+# Site wrappers a cluster may provide in place of raw scheduler queries.
+# When a cluster has them, the collector uses them.
+WRAPPER_COMMANDS = (
+    "show_usage",
+    "show_queues",
+    "show_storage",
+    "saccount_params",
+    "sfairshare",
+)
 
 
-def site_path_prefix() -> str:
-    """Shell prefix that appends SITE_TOOL_DIRS to PATH (never prepends)."""
-    return 'export PATH="$PATH:' + ":".join(SITE_TOOL_DIRS) + '"; '
+def path_prefix(extra_path=()) -> str:
+    """Shell prefix that appends ``extra_path`` to PATH (never prepends).
+
+    Only absolute directories without ``:`` are used. Returns "" when
+    there is nothing to add, so snippets stay unchanged on clusters
+    whose own PATH already has everything.
+    """
+    dirs = [
+        d for d in (extra_path or ())
+        if isinstance(d, str) and d.startswith("/")
+        and ":" not in d and "\n" not in d
+    ]
+    if not dirs:
+        return ""
+    return 'export PATH="$PATH":' + shlex.quote(":" + ":".join(dirs)) + "; "
 
 
 # Exit statuses of ``timeout``: 124 when it stopped the command, 137 when
@@ -89,7 +104,16 @@ def site_path_prefix() -> str:
 REMOTE_TIMEOUT_CODES = (124, 137)
 
 
-def bounded_remote(script: str, seconds: int) -> str:
+def _bounded(command: str, seconds: int) -> str:
+    limit = max(1, int(seconds))
+    return (
+        "if command -v timeout >/dev/null 2>&1; then "
+        f"timeout -k 5 {limit} {command}; "
+        f"else {command}; fi"
+    )
+
+
+def bounded_remote(script: str, seconds: int, extra_path=()) -> str:
     """Wrap a remote shell snippet so the cluster stops it after ``seconds``.
 
     The local subprocess timeout ends only our ``pw ssh`` client. Slurm
@@ -97,30 +121,80 @@ def bounded_remote(script: str, seconds: int) -> str:
     the login node, and the next sweep would add more behind them.
     ``timeout`` signals its whole process group, so every command in the
     snippet ends with it. Systems without ``timeout`` run the snippet
-    unbounded, as before.
+    unbounded, as before. ``extra_path`` is appended to PATH first.
     """
-    inner = shlex.quote(site_path_prefix() + script)
-    limit = max(1, int(seconds))
-    return (
-        "if command -v timeout >/dev/null 2>&1; then "
-        f"timeout -k 5 {limit} sh -c {inner}; "
-        f"else sh -c {inner}; fi"
-    )
+    inner = shlex.quote(path_prefix(extra_path) + script)
+    return _bounded(f"sh -c {inner}", seconds)
 
 
-def build_capability_probe() -> str:
+def build_capability_probe(extra_path=()) -> str:
     """Build a single shell snippet that prints '<cmd>=1' or '<cmd>=0' lines.
 
     Designed to be one ``pw ssh <uri> '<snippet>'`` call so we hit the
-    cluster once. SITE_TOOL_DIRS are searched too, so a centre's wrappers
-    are found where a non-login shell's PATH leaves them out.
+    cluster once. ``extra_path`` (from ``build_login_resolve``) is
+    appended to PATH first.
     """
     cmds = " ".join(PROBE_COMMANDS)
-    return site_path_prefix() + (
+    return path_prefix(extra_path) + (
         f"for c in {cmds}; do "
         'if command -v "$c" >/dev/null 2>&1; then echo "$c=1"; '
         'else echo "$c=0"; fi; done'
     )
+
+
+# ---------------------------------------------------------------------------
+# Login-shell wrapper lookup
+# ---------------------------------------------------------------------------
+
+# Some sites put their wrappers on PATH only in a login shell, so the
+# non-login probe misses them and the collector falls back to raw
+# scheduler queries. When the probe finds no wrapper, the collector asks a
+# login shell where the wrappers are, once a day, and appends those
+# directories to PATH for later probes and queries. The lookup runs only
+# ``command -v``. Login profiles can print banners or reports, so the
+# answer follows a marker line and anything before it is ignored.
+LOGIN_RESOLVE_MARKER = "__hpc_status_wrapper_paths__"
+
+
+def build_login_resolve(seconds: int) -> str:
+    """Shell snippet that prints the marker, then ``cmd=/abs/path`` lines."""
+    cmds = " ".join(WRAPPER_COMMANDS)
+    inner = (
+        f"echo {LOGIN_RESOLVE_MARKER}; for c in {cmds}; do "
+        'p=$(command -v "$c" 2>/dev/null) && echo "$c=$p"; done; true'
+    )
+    login = f"bash -lc {shlex.quote(inner)} </dev/null"
+    return _bounded(login, seconds)
+
+
+def parse_login_resolve(output: str) -> Optional[Dict[str, str]]:
+    """Parse ``build_login_resolve`` output into {wrapper: absolute path}.
+
+    Returns None when the marker is missing (the login shell did not run
+    the lookup), and an empty dict when it ran and found no wrapper.
+    """
+    lines = (output or "").splitlines()
+    try:
+        start = max(i for i, line in enumerate(lines)
+                    if line.strip() == LOGIN_RESOLVE_MARKER)
+    except ValueError:
+        return None
+    found: Dict[str, str] = {}
+    for line in lines[start + 1:]:
+        name, sep, path = line.strip().partition("=")
+        if sep and name in WRAPPER_COMMANDS and path.startswith("/"):
+            found[name] = path
+    return found
+
+
+def wrapper_dirs(found: Dict[str, str]) -> Tuple[str, ...]:
+    """Directories holding the wrappers ``parse_login_resolve`` found."""
+    dirs: List[str] = []
+    for path in (found or {}).values():
+        directory = path.rsplit("/", 1)[0] or "/"
+        if directory not in dirs:
+            dirs.append(directory)
+    return tuple(dirs)
 
 
 def parse_capability_probe(output: str) -> Dict[str, bool]:

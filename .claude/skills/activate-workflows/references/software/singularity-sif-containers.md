@@ -108,6 +108,15 @@ fi
 
 - The probe covers every failure mode at once (kernel squashfs, squashfuse, setuid,
   userns) — no need to diagnose which one is missing.
+- **Before unpacking, try the same SIF in a user namespace** where the image is large
+  (`workflows/llm-server/app/start-template.sh`, `resolve_ref`, verified 2026-12-02 on an
+  AWS GPU cluster with singularity-ce 4.4.2, whose image blacklists squashfs): `exec
+  --userns` mounts it with the runtime's bundled `squashfuse_ll` ("Mounting image with
+  FUSE"), with `--nv` and `--writable-tmpfs` working, and saves the minutes and the disk
+  of the unpack (3.5 minutes and 20 GB for an 8 GB image). Order: the SIF, a sandbox that
+  already exists, `--userns`, a new sandbox. A runtime without FUSE support answers
+  `--userns` by unpacking a temporary sandbox on every start ("Converting SIF file to
+  temporary sandbox"): reject that answer and bound the probe with `timeout`.
 - The fallback build is **offline-safe** (local unpack) and idempotent via the
   directory guard. Keep the sandbox at a distinct path (`containers/<name>-sandbox`)
   so it can't be confused with a legacy extracted sandbox at `containers/<name>`.

@@ -1,0 +1,23 @@
+{
+  "_test": {
+    "saved_inputs": "SGLang-Qwen3-8B",
+    "timeout_s": 5400,
+    "warm_marker": [
+      "${HOME}/pw/software/containers/sglang-inkling-2-mini.sif",
+      "${HOME}/pw/models/Qwen3-8B/config.json"
+    ],
+    "leftover_patterns": [
+      "sglang.launch_server",
+      "pw endpoints"
+    ]
+  },
+  "resource": "pw://alvaro/awsgpu",
+  "cluster": {
+    "scheduler": true,
+    "slurm": {
+      "is_enabled": true,
+      "partition": "gpu",
+      "time": "01:00:00"
+    }
+  }
+}

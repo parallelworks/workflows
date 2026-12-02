@@ -938,6 +938,43 @@
   (`workflows/physicsnemo/app/train-template.sh`). Hardened images like this one also
   disable squashfs: run SIFs with `--userns` (FUSE mount) there
   ([software/physicsnemo.md](software/physicsnemo.md)).
+- **A prebuilt binary can need a newer libstdc++ than the node has, and a cloud image
+  has no `gcc` module to borrow one from** (2026-12-02, `workflows/llm-server`, Unsloth's
+  llama.cpp build on Rocky 9.8): `llama-server` wants `GLIBCXX_3.4.30`, Rocky 9 ships
+  3.4.29. conda-forge's `libstdcxx-ng` is relocatable (built against glibc 2.17): the
+  static `micromamba` binary from its GitHub releases creates an environment with it in
+  2 s, and `libstdc++.so.6` plus `libgcc_s.so.1` copied beside the binary are found
+  through `LD_LIBRARY_PATH`. Run micromamba with `--no-rc`, `--override-channels` and
+  `HOME` set to a scratch directory, or it writes `~/.conda/environments.txt`; keep its
+  scratch off `/tmp` where that is `noexec`. Check the binary with `ldd`, not only the
+  plugin it loads.
+- **A model repository can republish its files under the same names** (2026-12-02,
+  `unsloth/Inkling-2-Mini-GGUF`): the GGUFs at its root changed layout three days after
+  release, the previous ones moved to `Old_Support/`, and the pinned build then stopped
+  with `unknown model architecture: 'inkling2_loop'` on every fresh download while systems
+  with the files already staged kept working. A test that only ever ran warm does not see
+  this: run the cold path again before a release, and read the repository's commit list
+  (`/api/models/<id>/commits/main`) when a load that used to work fails.
+- **What fits an engine is not what fits a GPU** (2026-12-02, `workflows/llm-server`, an
+  A30 with 24 GB): vLLM 0.15 serves gpt-oss-20b's MXFP4 checkpoint in 16 GB, SGLang
+  expands the same experts to bf16 and runs out of memory, and it refuses Inkling 2
+  Mini's NVFP4 experts outright (`requires an SM100, SM103 or SM107 GPU`). Size a preset
+  from a load on the smallest GPU it claims, per engine, and read the engine's own figure
+  (vLLM `Maximum concurrency for N tokens per request`: 1.03x on an L4 at 0.85, so one
+  request of the full window and nothing more; SGLang `max_total_num_tokens`).
+- **Unpacking a sandbox is the last resort on a node without squashfs, not the first**
+  (2026-12-02, `workflows/llm-server`, an AWS GPU cluster): the fallback of
+  [software/singularity-sif-containers.md](software/singularity-sif-containers.md) took
+  3.5 minutes and 20 GB for an 8 GB image and 5 minutes and 34 GB for a 13 GB one, on a
+  161 GB disk that also holds the models. `exec --userns` mounts the SIF with FUSE in a
+  second or two (`import vllm` 8.6 s against 2.5 s from the sandbox on the first read).
+  Probe it with the flags of the real launch (`--writable-tmpfs`), reject a runtime that
+  answers `--userns` by `Converting SIF file to temporary sandbox`, and bound the probe
+  with `timeout`.
+- **`pw ssh <resource> 'nohup cmd &'` does not return** until the command ends: the
+  background job holds the session's streams. Detach it fully,
+  `(setsid nohup cmd > log 2>&1 < /dev/null &)`, and poll the log from a second call
+  (2026-12-02).
 - **A hand-made SVG figure must fit its labels in the viewer's font, not in the local
   render** (2026-10-08, `workflows/doe-openfoam/thumbnails/doe-wiring.svg`): headless Firefox
   on a cloud cluster drew `font-family="Helvetica, Arial, sans-serif"` narrower than a browser

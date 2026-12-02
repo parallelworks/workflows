@@ -8,7 +8,8 @@
 # HSP (activate.hpc.mil) deployment variant.
 #
 # SIF images are pulled once from ghcr.io as ORAS artifacts; nodes that cannot
-# mount squashfs images get a sandbox directory unpacked from them on demand.
+# mount squashfs images run them in a user namespace (a FUSE mount) or, where
+# that is not possible either, from a sandbox directory unpacked on demand.
 # The run completes once the endpoint registers and the service lives on;
 # tear it down with `pw endpoints delete <name>`.
 

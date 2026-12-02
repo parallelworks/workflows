@@ -1,0 +1,23 @@
+{
+  "_test": {
+    "saved_inputs": "vLLM-gpt-oss-20b",
+    "timeout_s": 3600,
+    "warm_marker": [
+      "${HOME}/pw/software/containers/vllm.sif",
+      "${HOME}/pw/models/gpt-oss-20b/config.json"
+    ],
+    "leftover_patterns": [
+      "vllm.entrypoints",
+      "pw endpoints"
+    ]
+  },
+  "resource": "pw://alvaro/awsgpu",
+  "cluster": {
+    "scheduler": true,
+    "slurm": {
+      "is_enabled": true,
+      "partition": "gpu",
+      "time": "01:00:00"
+    }
+  }
+}

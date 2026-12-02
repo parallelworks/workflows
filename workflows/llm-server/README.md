@@ -35,22 +35,40 @@ The NOAA form leaves the install and model cache directories empty, and an empty
 
 ## Engine notes
 
-*SGLang:* compiled kernels are kept in `cache/sglang` under the install directory and shared by every run and account. The first start on a GPU type compiles them; later starts reuse them. Serving Inkling 2 Mini on an H100 NVL, a cold start took 531 s and a warm one 112 s.
+*SGLang:* compiled kernels are kept in `cache/sglang` under the install directory and shared by every run and account. The first start on a GPU type compiles them; later starts reuse them. Serving Inkling 2 Mini on an H100 NVL, a cold start took 531 s and a warm one 112 s. Quantized experts run only where SGLang has kernels for them: on a 24 GB A30 it expands the MXFP4 experts of gpt-oss-20b to bf16 and runs out of memory (vLLM serves the same checkpoint in 16 GB), and it refuses Inkling 2 Mini with `NVFP4 expert computation requires an SM100, SM103 or SM107 GPU`. A bf16 checkpoint such as Qwen3-8B runs on either.
 
 *vLLM:* arguments go on the command line unquoted, so JSON values such as `--speculative-config '{...}'` do not survive; use dotted keys (`--speculative-config.method dspark`).
 
-*llama.cpp:* `--jinja` in the extra arguments is required for tool calling. The context size sets the KV cache allocation; 0 uses the model's trained maximum.
+*llama.cpp:* `--jinja` in the extra arguments is required for tool calling. The context size sets the KV cache allocation; 0 uses the model's trained maximum. The server takes every GPU it sees: on a login node with unequal GPUs, name the one to use under GPU IDs. The build and the GGUF files of Inkling 2 Mini have to match: Unsloth republished the files once (2026-11-23), after which an older build stopped with `unknown model architecture`; the default build reads both layouts. What the prebuilt binary lacks on the system is placed beside it at install: the CUDA runtime from NVIDIA's PyPI wheels, and a newer libstdc++ from a `gcc` module or, where there is none (the Rocky 9 image of a cloud cluster), from conda-forge.
 
-## Presets
+*SIF images:* where the kernel cannot mount one (no squashfs module, as on the hardened Rocky 9 image of the cloud clusters) the start script runs it in a user namespace, which mounts it with FUSE. Only where that is not possible either does it unpack a sandbox directory beside the image, once: 3.5 minutes and 20 GB for the vLLM image on an AWS g6.8xlarge, 5 minutes and 34 GB for the SGLang one. A sandbox that is already there is used before the user namespace.
 
-The presets (`configurations:`) of the HSP and NOAA yamls are the vLLM presets of `rag-vllm`, one per system and model, with `runtype: vllm` read as `engine: vllm` and the RAG settings dropped. The HSP yaml adds Inkling 2 Mini on Makau with each engine; the comment above those presets records the measured startup and prompt speeds. The general yaml has none, like `rag-vllm`'s.
+## Saved configurations
+
+The saved configurations (`configurations:`) of the general yaml are one per engine, each with a model that fits a single 24 GB GPU. They set the engine and the model and leave the cluster and the scheduler to the form:
+
+| Configuration | Engine | Model | Notes |
+|---|---|---|---|
+| `vLLM-gpt-oss-20b` | vLLM | `openai/gpt-oss-20b` | the model's 131K-token window; GPU memory utilization 0.90 |
+| `SGLang-Qwen3-8B` | SGLang | `Qwen/Qwen3-8B` | 24K-token window (the KV cache beside 15 GB of weights holds 28.5K tokens on an L4), reasoning and tool-call parsers set |
+| `llama.cpp-Inkling-2-Mini` | llama.cpp | `unsloth/Inkling-2-Mini-GGUF`, UD-Q4_K_XL | image input, 32K-token window, 18 GB of GPU memory |
+
+Pick one on the form, or by name from the CLI for a workflow saved on the platform:
+
+```bash
+pw workflows run <saved workflow> --saved-inputs vLLM-gpt-oss-20b --input resource=pw://<user>/<cluster>
+```
+
+The configurations of the HSP and NOAA yamls are the vLLM presets of `rag-vllm`, one per system and model, with `runtype: vllm` read as `engine: vllm` and the RAG settings dropped. The HSP yaml adds Inkling 2 Mini on Makau with each engine; the comment above those presets records the measured startup and prompt speeds.
 
 ## Tests
 
 `tests/<variant>/` holds the recorded end-to-end tests (`tools/tests/README.md`): each engine on a small model, the scheduler path, a fixed endpoint name, and two failure paths that must end the run in error (a model path that does not exist, a model id that cannot be downloaded).
 
+The `*-saved-*` tests of the general variant launch its saved configurations (`_test.saved_inputs`), so they add only the resource and the scheduler settings: each configuration on a lab server with an A30, and on an AWS cluster with L4 nodes both on its controller and through SLURM.
+
 ```bash
-python3 tools/tests/run-workflow-test.py workflows/llm-server/tests/general/awsgpu-vllm.json
+python3 tools/tests/run-workflow-test.py workflows/llm-server/tests/general/awsgpu-saved-vllm.json
 ```
 
 ## Relation to rag-vllm and llamacpp

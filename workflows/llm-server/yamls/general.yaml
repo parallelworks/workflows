@@ -7,7 +7,8 @@
 #   llamacpp  GGUF files, with a prebuilt llama-server binary
 #
 # SIF images are pulled once from ghcr.io as ORAS artifacts; nodes that cannot
-# mount squashfs images get a sandbox directory unpacked from them on demand.
+# mount squashfs images run them in a user namespace (a FUSE mount) or, where
+# that is not possible either, from a sandbox directory unpacked on demand.
 # The run completes once the endpoint registers and the service lives on;
 # tear it down with `pw endpoints delete <name>`.
 
@@ -583,3 +584,53 @@ jobs:
             type: string
             default: ${HOME}/pw/software
             tooltip: Images go to containers/, tools and caches beside them. Shared with rag-vllm, so images it staged are reused.
+
+# One saved configuration per engine, each serving a model that fits a single
+# 24 GB GPU (A30, L4, A10G, RTX 3090/4090). They leave the cluster and the
+# scheduler to the form, so the same configuration runs on a login node or
+# through SLURM/PBS.
+configurations:
+  vLLM-gpt-oss-20b:
+    inputs:
+      engine: vllm
+      model:
+        source: huggingface
+        hf_model_id: openai/gpt-oss-20b
+      vllm:
+        num_gpus: "1"
+        # At 0.85 an L4 (22.5 GiB) has KV cache for 1.03 requests of the
+        # model's 131K-token window, with nothing to spare
+        gpu_memory: "0.90"
+        max_model_len: auto
+        dtype: bfloat16
+        attention_backend: TRITON_ATTN
+        extra_args: "--trust_remote_code --async-scheduling --enable-auto-tool-choice --tool-call-parser openai"
+
+  # A bf16 checkpoint: SGLang expands the MXFP4 experts of gpt-oss-20b to bf16,
+  # which no longer fits 24 GB, and runs the NVFP4 experts of Inkling 2 Mini
+  # only on the GPU generations it has kernels for (not an A30)
+  SGLang-Qwen3-8B:
+    inputs:
+      engine: sglang
+      model:
+        source: huggingface
+        hf_model_id: Qwen/Qwen3-8B
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        # The KV cache left beside 15.3 GB of weights holds 28.5K tokens on an
+        # L4 and 37.9K on an A30: a window every 24 GB GPU can fill
+        context_length: "24576"
+        extra_args: "--max-running-requests 8 --reasoning-parser qwen3 --tool-call-parser qwen"
+
+  llama.cpp-Inkling-2-Mini:
+    inputs:
+      engine: llamacpp
+      llamacpp:
+        hf_repo: unsloth/Inkling-2-Mini-GGUF
+        gguf_file: Inkling-2-Mini-UD-Q4_K_XL.gguf
+        vision: true
+        mmproj_file: mmproj-F16.gguf
+        speculative: false
+        ctx_size: 32768
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --ubatch-size 256 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0

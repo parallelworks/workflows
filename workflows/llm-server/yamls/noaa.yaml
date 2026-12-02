@@ -443,7 +443,7 @@ jobs:
           max_model_len:
             type: string
             label: Max context length
-            description: Tokens, or auto for the model's default. Lower values use less memory.
+            description: Tokens, or auto for the model's default. Lower values use less memory; the platform chat needs more than 33K.
             default: "auto"
           dtype:
             type: dropdown
@@ -517,7 +517,7 @@ jobs:
           context_length:
             type: string
             label: Context length
-            description: Tokens, or auto for the model's default.
+            description: Tokens, or auto for the model's default. The platform chat needs more than 33K.
             default: "auto"
           extra_args:
             type: string
@@ -580,19 +580,22 @@ jobs:
             ignore: ${{ .hidden }}
           ctx_size:
             label: Context size
+            description: Tokens. The platform chat sends about 33K with every message, so it needs a larger window than that.
             type: number
             step: 1
-            default: 32768
-            tooltip: Context window in tokens; 0 uses the model's trained maximum. The KV cache grows with the window.
+            default: 131072
+            tooltip: 0 uses the model's trained maximum. The KV cache grows with the window, by about 17 MB per 1000 tokens for Inkling 2 Mini with the default arguments.
           extra_args:
             label: Extra llama-server arguments
             type: string
-            default: --jinja --parallel 1 --flash-attn on --fit off -ngl all --ubatch-size 256 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+            default: --jinja --parallel 1 --flash-attn on --fit off -ngl all --ubatch-size 1024 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
             tooltip: |
               --jinja applies the model's chat template and is required for tool calling.
               --parallel 1 gives one request the whole context. The default places every
-              layer on the GPU (--fit off -ngl all) with a smaller micro-batch and a q8_0
-              KV cache, which fits UD-Q4_K_XL, the projector, and 32K context in 24 GB.
+              layer on the GPU (--fit off -ngl all) with a q8_0 KV cache, which fits
+              UD-Q4_K_XL, the projector, and a 128K context in 24 GB (20 GB used). The
+              micro-batch sets how fast a long prompt is read: 1024 reads the chat's
+              first message in about half a minute on an A30.
           gpu_ids:
             label: GPU IDs
             description: Leave empty under a scheduler, which assigns the GPU.

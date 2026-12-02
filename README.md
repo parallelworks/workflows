@@ -98,6 +98,8 @@ How this repo was assembled, and where anything older lives, is recorded in
 - [workflows/wait_for_endpoint/](workflows/wait_for_endpoint/) — waits until an
   endpoint is listed and its URL answers, then releases the submitter; the health
   check every endpoint workflow owns
+- [workflows/update_pw_cli/](workflows/update_pw_cli/) — upgrades the `pw` CLI at
+  `~/pw/pw` on the login node; the first preprocessing step of every `emed` variant
 
 The sampler, the optimizer step, the case runner and the study page
 ([doe](workflows/doe/), [dakota](workflows/dakota/),
@@ -122,7 +124,11 @@ until convergence — behind a file contract that `dakota-openfoam` fills with r
 [`if-conditions/`](tutorials/if-conditions/)
 is a short standalone lesson on the `if:` status functions (`success()`, `failure()`,
 `cancelled()`, `always()` and their negations) on steps and on jobs, with what replaces
-the keywords ACTIVATE removed.
+the keywords ACTIVATE removed. [`environment-workflows/`](tutorials/environment-workflows/)
+requests nodes in one workflow, from scheduler settings saved in an environment, and
+runs on them from another while a worker holds them;
+[`environment-workflows-hsp/`](tutorials/environment-workflows-hsp/) is its HSP edition,
+with a DSRC node type (Nautilus `mla`) saved as the environment.
 
 ## Variants
 

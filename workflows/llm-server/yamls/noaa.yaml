@@ -692,3 +692,53 @@ configurations:
         gpu_memory: '0.85'
         max_model_len: auto
         num_gpus: '1'
+
+  # Inkling 2 Mini with the other two engines, on one H100 NVL (94 GB) of
+  # u1-h100: the GPU of Makau's h100_nvl nodes, where these settings were
+  # measured (hsp.yaml, Makau-Inkling-2-Mini-SGLang and -llama.cpp). Ursa runs
+  # Rocky 9, so llama-server runs as it is. Neither has run on Ursa yet.
+  ursa-Inkling-2-Mini-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        slurm:
+          is_enabled: true
+          nodes: 1
+          # Tokenizer and sampling threads
+          ntasks: 8
+          partition: u1-h100
+          qos: gpu
+          time: '02:00:00'
+      model:
+        source: huggingface
+        hf_model_id: thinkingmachines/Inkling-2-Mini
+      service:
+        parent_install_dir: /contrib/pw
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "1048576"
+        extra_args: "--max-running-requests 8 --reasoning-parser inkling --tool-call-parser inkling2 --enable-multimodal --speculative-algorithm DSPARK"
+
+  ursa-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        slurm:
+          is_enabled: true
+          nodes: 1
+          ntasks: 8
+          partition: u1-h100
+          qos: gpu
+          time: '02:00:00'
+      llamacpp:
+        # Full-precision quant, projector and the full window: llama.cpp
+        # projects 57 of 95.8 GB with the default build
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        speculative: false
+        ctx_size: 1048576
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+      service:
+        parent_install_dir: /contrib/pw

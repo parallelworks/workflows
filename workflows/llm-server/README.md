@@ -83,6 +83,8 @@ The configurations of the HSP and NOAA yamls start from the vLLM presets of `rag
 
 The Makau presets were measured there (the comment above them records startup and prompt speeds). The others are sized from loads on an A30 and an L4, the GPU generations of the A100/A40 and of the L40, and have not run on their systems. SGLang serves Granite outside Makau because its kernels for the quantized experts of gpt-oss and Inkling 2 Mini exist only for Hopper and Blackwell GPUs.
 
+The NOAA yaml has Ursa: its vLLM preset, and Inkling 2 Mini with SGLang and with llama.cpp on one H100 NVL of `u1-h100`. That is the GPU of Makau's `h100_nvl` nodes, so both take Makau's settings (a 1M window); they have not run on Ursa.
+
 ## Tests
 
 `tests/<variant>/` holds the recorded end-to-end tests (`tools/tests/README.md`): each engine on a small model, the scheduler path, a fixed endpoint name, and two failure paths that must end the run in error (a model path that does not exist, a model id that cannot be downloaded).

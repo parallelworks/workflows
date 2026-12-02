@@ -63,6 +63,10 @@ The optional "_test" object is stripped before launch:
                        that input (dotted path, e.g. api_key or service.token) at launch, so a
                        password input never sits in the test file; the test is skipped when a
                        variable is unset (both lanes)
+    saved_inputs       name of one of the YAML's `configurations`: its inputs are the base and the
+                       test's own inputs are merged over them, group by group, so the test holds
+                       only what the configuration leaves open (the resource, the scheduler) and
+                       can never drift from it (both lanes; needs PyYAML)
 
 Failing runs keep their platform record and get their `pw workflows runs errors`
 output (plus the namespace events on the k8s lane) saved under
@@ -104,6 +108,7 @@ COMPUTE_RESOURCES_RE = re.compile(r"^\s*type:\s*compute-resources\s*$", re.M)
 WORKSPACE = {"workspace", "user-workspace"}
 DEFAULTS = {"timeout_s": 1800, "endpoint": True, "warm_marker": "", "setup": "", "resource": "",
             "scheduler": None, "expect": "completed", "endpoint_name": "", "secrets": {}, "ready_job": "",
+            "saved_inputs": "",
             "leftover_patterns": ["pw endpoints"], "leftover_commands": {},
             "leftover_kinds": ["deployments", "services", "pods", "persistentvolumeclaims", "secrets"]}
 
@@ -132,6 +137,29 @@ def parse_json(text):
     return json.loads(text[min(starts):end + 1])
 
 
+def saved_inputs(yaml_path, name):
+    """The inputs of the YAML's saved configuration `name` (its top-level
+    `configurations.<name>.inputs`), what `pw workflows run --saved-inputs` loads
+    for a workflow saved on the platform."""
+    try:
+        import yaml
+    except ImportError:
+        raise SystemExit("_test.saved_inputs needs PyYAML: python3 -m pip install pyyaml")
+    configurations = (yaml.safe_load(yaml_path.read_text()) or {}).get("configurations") or {}
+    if name not in configurations:
+        raise SystemExit(f"{yaml_path}: no saved configuration {name!r}; "
+                         f"it has: {', '.join(configurations) or 'none'}")
+    return (configurations[name] or {}).get("inputs") or {}
+
+
+def merge(base, over):
+    merged = dict(base)
+    for key, value in over.items():
+        both = isinstance(value, dict) and isinstance(merged.get(key), dict)
+        merged[key] = merge(merged[key], value) if both else value
+    return merged
+
+
 class Test:
     def __init__(self, path):
         self.path = Path(path).resolve()
@@ -154,6 +182,8 @@ class Test:
             raise SystemExit(f"{self.id}: no YAML at {self.yaml}")
         data = json.loads(self.path.read_text())
         self.meta = {**DEFAULTS, **data.pop("_test", {})}
+        if self.meta["saved_inputs"]:
+            data = merge(saved_inputs(self.yaml, self.meta["saved_inputs"]), data)
         self.inputs = data
         ready_job = self.meta["ready_job"]
         if ready_job and not re.search(rf"^\s+{re.escape(ready_job)}:\s*$", self.yaml.read_text(), re.M):

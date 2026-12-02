@@ -7,6 +7,8 @@
 #   CACHE_DIR    model cache directory; empty means <INSTALL_DIR>/models
 #   INSTALL_DIR  parent install directory; empty means ${HOME}/pw/software
 #   HF_TOKEN     optional, for gated models
+#   HF_DOWNLOADER  curl skips the Hugging Face CLI, which is what a login node
+#                  with a python3 older than 3.8 does anyway (for testing)
 # controller.sh resolves an empty CACHE_DIR by the same rule, and
 # start-template.sh looks in the same two caches.
 
@@ -76,56 +78,135 @@ TARGET_DIR="${CACHE_DIR}/${NAME}"
 export HF_HOME="${CACHE_DIR}/cache"
 usable_dir "${HF_HOME}" || export HF_HOME="${PRIVATE_CACHE_DIR}/cache"
 
+# A CLI is only taken when it can download: python 3.6, the python3 of RHEL 8
+# and SLES 15, installs a huggingface_hub from 2022 that has no download
+# command and does not even import
+cli_works() { [ -x "$1" ] && "$1" download --help > /dev/null 2>&1; }
+
 HF_BIN=""
-for d in "${INSTALL_DIR}/.hfcli" "${HOME}/pw/software/.hfcli"; do
-    for b in "${d}/bin/hf" "${d}/bin/huggingface-cli"; do
-        if [ -x "${b}" ]; then
-            HF_BIN="${b}"
-            break 2
-        fi
+if [ "${HF_DOWNLOADER}" != "curl" ]; then
+    for d in "${INSTALL_DIR}/.hfcli" "${HOME}/pw/software/.hfcli"; do
+        for b in "${d}/bin/hf" "${d}/bin/huggingface-cli"; do
+            if cli_works "${b}"; then
+                HF_BIN="${b}"
+                break 2
+            fi
+        done
     done
-done
-if [ -z "${HF_BIN}" ]; then
-    VENV="${INSTALL_DIR}/.hfcli"
-    usable_dir "${VENV}" || VENV="${HOME}/pw/software/.hfcli"
-    if ! python3 -m venv "${VENV}"; then
-        echo "::error title=Error::python3 -m venv failed; install python3/python3-venv on the cluster"
-        exit 1
+    # A huggingface_hub that downloads needs python 3.8
+    if [ -z "${HF_BIN}" ] && python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null; then
+        VENV="${INSTALL_DIR}/.hfcli"
+        usable_dir "${VENV}" || VENV="${HOME}/pw/software/.hfcli"
+        if python3 -m venv "${VENV}"; then
+            "${VENV}/bin/pip" install --quiet --upgrade 'huggingface_hub[hf_transfer]'
+            share "${VENV}"
+            for b in "${VENV}/bin/hf" "${VENV}/bin/huggingface-cli"; do
+                cli_works "${b}" && HF_BIN="${b}" && break
+            done
+        else
+            echo "::warning::python3 -m venv failed on $(hostname)"
+        fi
     fi
-    "${VENV}/bin/pip" install --quiet --upgrade 'huggingface_hub[hf_transfer]'
-    share "${VENV}"
-    HF_BIN="${VENV}/bin/hf"
-    [ -x "${HF_BIN}" ] || HF_BIN="${VENV}/bin/huggingface-cli"
 fi
 
-{ set +x; } 2>/dev/null
-if [ -n "${hf_token}" ] && [ "${hf_token}" != "undefined" ]; then
-    export HF_TOKEN="${hf_token}"
-fi
-set -x
-# hf download is incremental: it resumes a partial download in place
-# and only fetches files that are missing or changed
-export HF_HUB_ENABLE_HF_TRANSFER=1
-for attempt in 1 2 3; do
-    if "${HF_BIN}" download "${MODEL_ID}" --local-dir "${TARGET_DIR}" \
-        --exclude "original/*" --exclude "metal/*" --exclude "*.bin" \
-        --exclude "*.gguf" --exclude "*.onnx" --exclude "consolidated*.pth"; then
-        break
+# curl with the token, which goes through its stdin with the trace off so it
+# reaches neither the step log nor a command line
+hub_curl() {
+    local rc
+    { set +x; } 2>/dev/null
+    if [ -n "${hf_token}" ] && [ "${hf_token}" != "undefined" ]; then
+        printf 'header = "Authorization: Bearer %s"\n' "${hf_token}" | curl --config - "$@"
+    else
+        curl "$@"
     fi
-    if [ "${attempt}" = 3 ]; then
-        # A partial download stays, to be resumed; a directory nothing reached does not
+    rc=$?
+    set -x
+    return ${rc}
+}
+# The files hf download would take, as "<size><tab><path>" lines read from the
+# Hub's listing in $1; $2 is weights (everything but what the CLI call below
+# excludes) or bin (the *.bin files alone)
+list_files() {
+    python3 -c '
+import fnmatch, json, sys
+skip = ["original/*", "metal/*", "*.bin", "*.gguf", "*.onnx", "consolidated*.pth"]
+for entry in json.load(open(sys.argv[1])):
+    path = entry.get("path", "")
+    if entry.get("type") != "file":
+        continue
+    if sys.argv[2] == "bin":
+        wanted = fnmatch.fnmatch(path, "*.bin")
+    else:
+        wanted = not any(fnmatch.fnmatch(path, pattern) for pattern in skip)
+    if wanted:
+        print("%d\t%s" % ((entry.get("lfs") or {}).get("size", entry.get("size", 0)), path))
+' "$1" "$2"
+}
+# The download without the CLI, for a login node whose python3 is too old for
+# it: each file is skipped when it is complete and resumed where an earlier
+# attempt stopped
+curl_download() {
+    local what=$1 listing files size path have rc=0
+    listing=$(mktemp)
+    files=$(mktemp)
+    if ! hub_curl -fsSL --retry 3 --connect-timeout 15 -o "${listing}" \
+            "https://huggingface.co/api/models/${MODEL_ID}/tree/main?recursive=1" \
+       || ! list_files "${listing}" "${what}" > "${files}"; then
+        rm -f "${listing}" "${files}"
+        return 1
+    fi
+    [ -s "${files}" ] || [ "${what}" = "bin" ] || rc=1
+    while IFS=$'\t' read -r size path; do
+        have=$(stat -c %s "${TARGET_DIR}/${path}" 2>/dev/null)
+        [ "${have}" = "${size}" ] && continue
+        [ -n "${have}" ] && [ "${have}" -gt "${size}" ] && rm -f "${TARGET_DIR:?}/${path:?}"
+        mkdir -p "$(dirname "${TARGET_DIR}/${path}")"
+        echo "$(date) ${path} (${size} bytes)"
+        hub_curl -fsSL --retry 3 --connect-timeout 15 -C - -o "${TARGET_DIR}/${path}" \
+            "https://huggingface.co/${MODEL_ID}/resolve/main/${path}" || { rc=1; break; }
+    done < "${files}"
+    rm -f "${listing}" "${files}"
+    return ${rc}
+}
+
+if [ -n "${HF_BIN}" ]; then
+    { set +x; } 2>/dev/null
+    if [ -n "${hf_token}" ] && [ "${hf_token}" != "undefined" ]; then
+        export HF_TOKEN="${hf_token}"
+    fi
+    set -x
+    # hf download is incremental: it resumes a partial download in place
+    # and only fetches files that are missing or changed
+    export HF_HUB_ENABLE_HF_TRANSFER=1
+    for attempt in 1 2 3; do
+        if "${HF_BIN}" download "${MODEL_ID}" --local-dir "${TARGET_DIR}" \
+            --exclude "original/*" --exclude "metal/*" --exclude "*.bin" \
+            --exclude "*.gguf" --exclude "*.onnx" --exclude "consolidated*.pth"; then
+            break
+        fi
+        if [ "${attempt}" = 3 ]; then
+            # A partial download stays, to be resumed; a directory nothing reached does not
+            rmdir "${TARGET_DIR}" 2>/dev/null
+            echo "::error title=Error::model download failed after 3 attempts"
+            exit 1
+        fi
+        # hf_transfer can be flaky on some networks; retry without it
+        unset HF_HUB_ENABLE_HF_TRANSFER
+        sleep $((attempt * 5))
+    done
+
+    # Some models only ship bin weights
+    if ! ls "${TARGET_DIR}"/*.safetensors >/dev/null 2>&1; then
+        "${HF_BIN}" download "${MODEL_ID}" --local-dir "${TARGET_DIR}" --include "*.bin"
+    fi
+else
+    echo "::notice title=Model::No Hugging Face CLI that can download on $(hostname) ($(python3 -V 2>&1)); downloading ${MODEL_ID} with curl"
+    if ! curl_download weights; then
         rmdir "${TARGET_DIR}" 2>/dev/null
-        echo "::error title=Error::model download failed after 3 attempts"
+        echo "::error title=Error::model download failed"
         exit 1
     fi
-    # hf_transfer can be flaky on some networks; retry without it
-    unset HF_HUB_ENABLE_HF_TRANSFER
-    sleep $((attempt * 5))
-done
-
-# Some models only ship bin weights
-if ! ls "${TARGET_DIR}"/*.safetensors >/dev/null 2>&1; then
-    "${HF_BIN}" download "${MODEL_ID}" --local-dir "${TARGET_DIR}" --include "*.bin"
+    ls "${TARGET_DIR}"/*.safetensors >/dev/null 2>&1 || curl_download bin
 fi
 
 if ! validate_model "${TARGET_DIR}"; then

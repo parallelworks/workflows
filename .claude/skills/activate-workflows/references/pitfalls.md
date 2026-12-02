@@ -971,6 +971,19 @@
   test it with a request of that size and shape: a long system message, some sixty tools,
   `stream: true`. The proxy waited 50 s for the first token of such a request without
   cutting the stream.
+- **`python3` on an HPC login node can be 3.6, and `pip install huggingface_hub` then
+  succeeds with a version that cannot download** (2026-12-02, `workflows/llm-server`,
+  Blueback and Carpenter): pip resolves to 0.4.0 from 2022, whose `huggingface-cli`
+  dies on `No module named 'dataclasses'` and has no `download` command anyway (that
+  needs python 3.8). The venv it leaves in the shared install directory then breaks
+  every later run too, since an `-x` test finds the script. Take a CLI only after
+  `<cli> download --help` succeeds, and keep a `curl` path: the file list from
+  `https://huggingface.co/api/models/<id>/tree/main?recursive=1`, each file from
+  `/resolve/main/<path>` with `-C -`, skipped when its size already matches (a complete
+  file answers a resume with 416). A python 3.6 userland to test in:
+  `apptainer exec docker://registry.access.redhat.com/ubi8/python-36 bash <script>`.
+  Presets that use a staged model never run the download, so only the first preset
+  that names a new model finds this.
 - **A binary built on Ubuntu 22.04 does not run on RHEL 8 or SLES 15, and no library
   beside it changes that** (2026-12-02, `workflows/llm-server`, Unsloth's llama.cpp
   build): `objdump -T <file> | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1` gives its

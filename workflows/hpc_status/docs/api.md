@@ -480,7 +480,7 @@ warming-up envelope described under `/api/cluster-usage`.
   "storage_data": {
     "narwhal": [
       {
-        "filesystem": "/p/home",
+        "filesystem": "/home",
         "used_gb": 412.5,
         "quota_gb": 1024.0,
         "percent_used": 40.3,

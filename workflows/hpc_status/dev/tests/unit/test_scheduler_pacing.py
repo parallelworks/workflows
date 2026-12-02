@@ -76,36 +76,180 @@ class TestBoundedRemote:
         assert run_locally(sh.bounded_remote("exit 3", 10)).returncode == 3
 
 
-class TestSiteWrappersOffPath:
-    def test_the_probe_finds_wrappers_outside_a_login_path(self, tmp_path, monkeypatch):
-        tool = tmp_path / "show_queues"
-        tool.write_text("#!/bin/sh\necho queues\n")
-        tool.chmod(0o755)
-        monkeypatch.setattr(sh, "SITE_TOOL_DIRS", (str(tmp_path),))
-        result = subprocess.run(
+def stub_tool(directory, name="show_queues", output="queues"):
+    directory.mkdir(parents=True, exist_ok=True)
+    tool = directory / name
+    tool.write_text(f"#!/bin/sh\necho {output}\n")
+    tool.chmod(0o755)
+    return tool
+
+
+@pytest.fixture
+def login_only_home(tmp_path):
+    """A HOME whose login profile prints a banner and adds a wrapper dir."""
+    home = tmp_path / "home"
+    home.mkdir()
+    tools = tmp_path / "site tools"
+    stub_tool(tools)
+    stub_tool(tools, "show_usage", "usage")
+    (home / ".bash_profile").write_text(
+        "echo 'Welcome. show_queues=/not/this/one'\n"
+        f"export PATH=\"$PATH:{tools}\"\n"
+    )
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home)}
+    return env, tools
+
+
+class TestLoginShellWrapperLookup:
+    def test_a_login_only_wrapper_is_found_past_the_banner(self, login_only_home):
+        env, tools = login_only_home
+        plain = subprocess.run(
             ["sh", "-c", sh.build_capability_probe()],
-            capture_output=True,
-            text=True,
-            env={"PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, env=env,
         )
-        caps = sh.parse_capability_probe(result.stdout)
-        assert caps["show_queues"] is True
+        assert sh.parse_capability_probe(plain.stdout)["show_queues"] is False
 
-    def test_queries_run_with_the_same_path(self, tmp_path, monkeypatch):
-        tool = tmp_path / "show_queues"
-        tool.write_text("#!/bin/sh\necho queues\n")
-        tool.chmod(0o755)
-        monkeypatch.setattr(sh, "SITE_TOOL_DIRS", (str(tmp_path),))
         result = subprocess.run(
-            ["sh", "-c", sh.bounded_remote("show_queues", 10)],
-            capture_output=True,
-            text=True,
-            env={"PATH": "/usr/bin:/bin"},
+            ["sh", "-c", sh.build_login_resolve(10)],
+            capture_output=True, text=True, env=env,
         )
-        assert result.stdout.strip() == "queues"
+        assert result.returncode == 0
+        assert "Welcome" in result.stdout
+        found = sh.parse_login_resolve(result.stdout)
+        assert found == {
+            "show_queues": f"{tools}/show_queues",
+            "show_usage": f"{tools}/show_usage",
+        }
+        assert sh.wrapper_dirs(found) == (str(tools),)
 
-    def test_site_directories_are_appended_never_prepended(self):
-        assert sh.site_path_prefix().startswith('export PATH="$PATH:')
+    def test_probe_and_queries_use_the_found_directories(self, login_only_home):
+        env, tools = login_only_home
+        probe = subprocess.run(
+            ["sh", "-c", sh.build_capability_probe((str(tools),))],
+            capture_output=True, text=True, env=env,
+        )
+        assert sh.parse_capability_probe(probe.stdout)["show_queues"] is True
+        query = subprocess.run(
+            ["sh", "-c", sh.bounded_remote("show_queues", 10, (str(tools),))],
+            capture_output=True, text=True, env=env,
+        )
+        assert query.stdout.strip() == "queues"
+
+    def test_directories_are_appended_never_prepended(self, tmp_path):
+        first, later = tmp_path / "first", tmp_path / "later"
+        stub_tool(first, output="own")
+        stub_tool(later, output="appended")
+        result = subprocess.run(
+            ["sh", "-c", sh.bounded_remote("show_queues", 10, (str(later),))],
+            capture_output=True, text=True,
+            env={"PATH": f"{first}:/usr/bin:/bin"},
+        )
+        assert result.stdout.strip() == "own"
+
+    def test_appended_path_has_no_empty_entry(self):
+        # An empty PATH entry means the current directory.
+        result = subprocess.run(
+            ["sh", "-c", sh.path_prefix(("/opt/a", "/opt/b c")) + 'echo "$PATH"'],
+            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"},
+        )
+        assert result.stdout.strip() == "/usr/bin:/bin:/opt/a:/opt/b c"
+
+    def test_unusable_directories_are_ignored(self):
+        assert sh.path_prefix(()) == ""
+        assert sh.path_prefix(("relative", "/a:b", "/x\ny")) == ""
+        assert sh.bounded_remote("true", 5) == sh.bounded_remote("true", 5, ())
+
+    def test_parser_needs_the_marker(self):
+        assert sh.parse_login_resolve("show_queues=/opt/bin/show_queues") is None
+        assert sh.parse_login_resolve(sh.LOGIN_RESOLVE_MARKER + "\n") == {}
+        output = "\n".join([
+            "banner show_usage=/banner/show_usage",
+            sh.LOGIN_RESOLVE_MARKER,
+            "show_usage=/opt/site/bin/show_usage",
+            "show_queues=show_queues",       # alias or function, no path
+            "squeue=/usr/bin/squeue",        # not a wrapper
+        ])
+        assert sh.parse_login_resolve(output) == {
+            "show_usage": "/opt/site/bin/show_usage"
+        }
+
+    def test_the_lookup_runs_no_scheduler_command(self):
+        snippet = sh.build_login_resolve(10)
+        for command in ("squeue", "sinfo", "scontrol", "sacctmgr", "sshare", "sreport"):
+            assert command not in snippet
+
+
+class TestWrapperLookupCache:
+    PROBE_NONE = "\n".join(
+        f"{c}={1 if c in ('squeue', 'sinfo', 'scontrol', 'sacctmgr') else 0}"
+        for c in sh.PROBE_COMMANDS
+    )
+
+    def run_probe(self, collector, uri, resolve_output, resolve_rc=0):
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            snippet = cmd[-1]
+            calls.append(snippet)
+            if "bash -lc" in snippet:
+                return subprocess.CompletedProcess(cmd, resolve_rc, resolve_output, "")
+            return subprocess.CompletedProcess(cmd, 0, self.PROBE_NONE, "")
+
+        with patch("subprocess.run", side_effect=fake_run):
+            collector._capability_cache.clear()
+            caps = collector._get_capabilities(uri)
+        return caps, calls
+
+    def test_lookup_is_daily_and_its_directories_are_used(self):
+        clock = Clock()
+        c = make_collector(clock)
+        found = sh.LOGIN_RESOLVE_MARKER + "\nshow_queues=/opt/site/bin/show_queues\n"
+        caps, calls = self.run_probe(c, SITE["uri"], found)
+        assert caps["show_queues"] is True
+        assert sum("bash -lc" in s for s in calls) == 1
+
+        # Later probes append the directory and do not ask again today.
+        clock.advance(23 * 3600)
+        _, calls = self.run_probe(c, SITE["uri"], found)
+        assert not any("bash -lc" in s for s in calls)
+        assert "/opt/site/bin" in calls[0]
+
+        clock.advance(2 * 3600)
+        _, calls = self.run_probe(c, SITE["uri"], found)
+        assert sum("bash -lc" in s for s in calls) == 1
+
+    def test_nothing_found_is_also_kept_for_a_day(self):
+        clock = Clock()
+        c = make_collector(clock)
+        _, calls = self.run_probe(c, OWNED["uri"], sh.LOGIN_RESOLVE_MARKER + "\n")
+        assert sum("bash -lc" in s for s in calls) == 1
+        clock.advance(23 * 3600)
+        _, calls = self.run_probe(c, OWNED["uri"], sh.LOGIN_RESOLVE_MARKER + "\n")
+        assert not any("bash -lc" in s for s in calls)
+
+    def test_no_answer_is_retried_after_an_hour(self):
+        clock = Clock()
+        c = make_collector(clock)
+        _, calls = self.run_probe(c, SITE["uri"], "", resolve_rc=124)
+        assert sum("bash -lc" in s for s in calls) == 1
+        clock.advance(1800)
+        _, calls = self.run_probe(c, SITE["uri"], "", resolve_rc=124)
+        assert not any("bash -lc" in s for s in calls)
+        clock.advance(1900)
+        _, calls = self.run_probe(c, SITE["uri"], "", resolve_rc=124)
+        assert sum("bash -lc" in s for s in calls) == 1
+
+    def test_scheduler_queries_carry_the_directories(self):
+        clock = Clock()
+        c = make_collector(clock)
+        found = sh.LOGIN_RESOLVE_MARKER + "\nshow_queues=/opt/site/bin/show_queues\n"
+        self.run_probe(c, SITE["uri"], found)
+        with patch(
+            "subprocess.run",
+            return_value=subprocess.CompletedProcess([], 0, "", ""),
+        ) as run:
+            c._run_scheduler(SITE["uri"], "show_queues", label="show_queues")
+        assert "/opt/site/bin" in run.call_args[0][0][-1]
 
 
 # ---------------------------------------------------------------------------

@@ -45,7 +45,7 @@ rate_limiting:
   retry_backoff: [5, 15, 60]
   per_cluster:
     # Minimum seconds between scheduler queries (squeue, sinfo, scontrol,
-    # sacctmgr, sshare, sreport and the site show_* wrappers) to one
+    # sacctmgr, sshare, sreport and any site wrapper scripts) to one
     # cluster. min_interval covers clusters PW provisions;
     # shared_system_min_interval covers systems a site operates and many
     # users share. Sweeps in between reuse the last answer. A failed or

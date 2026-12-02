@@ -34,6 +34,11 @@ DEFAULT_SCHEDULER_INTERVAL = 60
 DEFAULT_SHARED_SCHEDULER_INTERVAL = 900
 DEFAULT_SCHEDULER_MAX_BACKOFF = 3600
 
+# Login-shell wrapper lookup (see _slurm_helpers.build_login_resolve):
+# repeated daily, or after an hour when the login shell did not answer.
+_WRAPPER_LOOKUP_TTL_SECONDS = 24 * 3600
+_WRAPPER_LOOKUP_RETRY_SECONDS = 3600
+
 
 def _log(msg: str) -> None:
     """Print with flush for reliable output in daemon threads."""
@@ -113,6 +118,9 @@ class PWClusterCollector(BaseCollector):
         self._sched_trouble: Dict[str, str] = {}
         # cluster_uri -> (sacctmgr show qos output, epoch seconds)
         self._qos_cache: Dict[str, Tuple[str, float]] = {}
+        # cluster_uri -> (wrapper directories from a login shell, epoch
+        # seconds after which to look again)
+        self._wrapper_paths: Dict[str, Tuple[Tuple[str, ...], float]] = {}
 
     # ACTIVATE writes the workspace's own key here. Unlike the key a
     # workflow run injects, it outlives the run — which is what a detached
@@ -724,7 +732,13 @@ class PWClusterCollector(BaseCollector):
         the cluster for backoff.
         """
         remote_limit = max(5, int(self.ssh_timeout) - 10)
-        cmd = self._pw("ssh", cluster_uri, sh.bounded_remote(script, remote_limit))
+        cmd = self._pw(
+            "ssh",
+            cluster_uri,
+            sh.bounded_remote(
+                script, remote_limit, self._wrapper_dirs_for(cluster_uri)
+            ),
+        )
         try:
             result = subprocess.run(
                 cmd,
@@ -755,7 +769,11 @@ class PWClusterCollector(BaseCollector):
         if cached and datetime.utcnow() - cached[1] < _CAPABILITY_TTL:
             return cached[0]
         try:
-            cmd = self._pw("ssh", cluster_uri, sh.build_capability_probe())
+            cmd = self._pw(
+                "ssh",
+                cluster_uri,
+                sh.build_capability_probe(self._wrapper_dirs_for(cluster_uri)),
+            )
             result = subprocess.run(
                 cmd,
                 capture_output=True,
@@ -780,6 +798,9 @@ class PWClusterCollector(BaseCollector):
                 # the underlying problem is fixed.
                 return {c: False for c in sh.PROBE_COMMANDS}
             caps = sh.parse_capability_probe(result.stdout)
+            if not any(caps.get(c) for c in sh.WRAPPER_COMMANDS):
+                for name in self._lookup_login_wrappers(cluster_uri):
+                    caps[name] = True
             _log(
                 f"[pw_cluster] {cluster_uri.split('/')[-1]} caps: "
                 + ", ".join(f"{k}={'Y' if v else 'N'}" for k, v in caps.items() if v)
@@ -792,6 +813,61 @@ class PWClusterCollector(BaseCollector):
             return {c: False for c in sh.PROBE_COMMANDS}
         self._capability_cache[cluster_uri] = (caps, datetime.utcnow())
         return caps
+
+    def _wrapper_dirs_for(self, cluster_uri: str) -> Tuple[str, ...]:
+        """Wrapper directories a login shell reported for this cluster."""
+        with self._sched_lock:
+            entry = self._wrapper_paths.get(cluster_uri)
+        return entry[0] if entry else ()
+
+    def _lookup_login_wrappers(self, cluster_uri: str) -> Tuple[str, ...]:
+        """Ask a login shell where the site wrappers are (at most daily).
+
+        Called when the non-login probe found no wrapper. Returns the
+        wrappers the login shell found, and records their directories so
+        later probes and queries append them to PATH. Runs only
+        ``command -v`` under the login profile, never a scheduler query.
+        """
+        now = self._clock()
+        with self._sched_lock:
+            entry = self._wrapper_paths.get(cluster_uri)
+        if entry and now < entry[1]:
+            return ()
+        remote_limit = max(5, int(self.ssh_timeout) - 10)
+        found = None
+        try:
+            result = subprocess.run(
+                self._pw("ssh", cluster_uri, sh.build_login_resolve(remote_limit)),
+                capture_output=True,
+                text=True,
+                timeout=self.ssh_timeout,
+            )
+            if result.returncode == 0:
+                found = sh.parse_login_resolve(result.stdout)
+        except subprocess.TimeoutExpired:
+            pass
+        except Exception as e:
+            _log(f"[pw_cluster] Wrapper lookup error for {cluster_uri}: {e}")
+        name = cluster_uri.split("/")[-1]
+        if found is None:
+            _log(f"[pw_cluster] {name}: login-shell wrapper lookup got no answer")
+            with self._sched_lock:
+                self._wrapper_paths[cluster_uri] = (
+                    entry[0] if entry else (),
+                    now + _WRAPPER_LOOKUP_RETRY_SECONDS,
+                )
+            return ()
+        dirs = sh.wrapper_dirs(found)
+        with self._sched_lock:
+            self._wrapper_paths[cluster_uri] = (
+                dirs, now + _WRAPPER_LOOKUP_TTL_SECONDS
+            )
+        if found:
+            _log(
+                f"[pw_cluster] {name}: login shell has "
+                + ", ".join(sorted(found)) + "; appending their directories to PATH"
+            )
+        return tuple(found)
 
     @staticmethod
     def _is_auth_error(text: str) -> bool:

@@ -963,6 +963,14 @@
   (`workflows/physicsnemo/app/train-template.sh`). Hardened images like this one also
   disable squashfs: run SIFs with `--userns` (FUSE mount) there
   ([software/physicsnemo.md](software/physicsnemo.md)).
+- **The platform chat sends about 33K tokens with every message, before the user's own**
+  (2026-12-02, `workflows/llm-server`): instructions and tool definitions. A model served
+  with a 32K window answers `hello` with `request (32834 tokens) exceeds the available
+  context size (32768 tokens)`, and a small request through `/api/openai/v1` never shows
+  it. Size the window of anything meant for the chat well above that (64K at least), and
+  test it with a request of that size and shape: a long system message, some sixty tools,
+  `stream: true`. The proxy waited 50 s for the first token of such a request without
+  cutting the stream.
 - **A prebuilt binary can need a newer libstdc++ than the node has, and a cloud image
   has no `gcc` module to borrow one from** (2026-12-02, `workflows/llm-server`, Unsloth's
   llama.cpp build on Rocky 9.8): `llama-server` wants `GLIBCXX_3.4.30`, Rocky 9 ships

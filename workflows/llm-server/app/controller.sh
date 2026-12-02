@@ -168,9 +168,15 @@ PY
         fi
 
         # The build may need a newer libstdc++ than the system provides (RHEL 9
-        # ships GLIBCXX_3.4.29). A gcc module usually carries one; copy it
-        # beside the binary so the job needs no module at run time.
-        need="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" 2>&1 | grep -oE 'GLIBCXX_[0-9.]+[0-9]. not found' | grep -oE 'GLIBCXX_[0-9.]+[0-9]' | sort -V | tail -1)"
+        # ships GLIBCXX_3.4.29). A gcc module usually carries one on an HPC
+        # system; a cloud image has no such module, so conda-forge's
+        # relocatable build is the fallback. Either is copied beside the
+        # binary so the job needs nothing at run time.
+        glibcxx_needed() {
+            LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" "${install_dir}/llama-server" 2>&1 \
+                | grep -oE 'GLIBCXX_[0-9.]+[0-9]. not found' | grep -oE 'GLIBCXX_[0-9.]+[0-9]' | sort -V | tail -1
+        }
+        need="$(glibcxx_needed)"
         if [ -n "${need}" ] && type module > /dev/null 2>&1; then
             for m in $(module -t avail gcc 2>&1 | grep -E '^gcc/' | sort -V -r); do
                 module load "${m}" > /dev/null 2>&1 || continue
@@ -183,8 +189,29 @@ PY
                 fi
             done
         fi
+        if [ -n "${need}" ] && [ -n "$(glibcxx_needed)" ]; then
+            echo "::notice title=libstdc++::No gcc module provides ${need}; fetching libstdc++ from conda-forge"
+            # Under the install directory: /tmp is mounted noexec on some
+            # login nodes. HOME keeps micromamba's environment registry
+            # (~/.conda/environments.txt) out of the account's home.
+            mamba="$(mktemp -d -p "${target}")"
+            case "$(uname -m)" in
+                x86_64) mamba_arch=64 ;;
+                *) mamba_arch="$(uname -m)" ;;
+            esac
+            if curl -fsSL --connect-timeout 15 --max-time 300 -o "${mamba}/micromamba" \
+                    "https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-${mamba_arch}" \
+                && chmod +x "${mamba}/micromamba" \
+                && HOME="${mamba}" MAMBA_ROOT_PREFIX="${mamba}/root" "${mamba}/micromamba" create --no-rc -y -q \
+                       -p "${mamba}/env" -c conda-forge --override-channels libstdcxx-ng; then
+                cp -L "${mamba}/env/lib/libstdc++.so.6" "${mamba}/env/lib/libgcc_s.so.1" "${install_dir}/"
+            else
+                echo "::warning title=libstdc++::Could not fetch libstdc++ from conda-forge"
+            fi
+            rm -rf "${mamba:?}"
+        fi
 
-        missing="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" 2>&1 | grep 'not found')"
+        missing="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" "${install_dir}/llama-server" 2>&1 | grep 'not found' | sort -u)"
         [ -z "${missing}" ] || fail "llama.cpp" "Unresolved libraries for the CUDA backend: ${missing}"
         chmod -R g+rX,o+rX "${target}" 2> /dev/null
         echo "${install_dir}" > "${target}/.ready"

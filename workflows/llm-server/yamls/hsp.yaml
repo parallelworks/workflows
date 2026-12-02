@@ -632,11 +632,13 @@ jobs:
           release_url:
             label: llama.cpp build
             type: string
-            default: https://github.com/unslothai/llama.cpp/releases/download/b12588-mix-c0c3de8/app-b12588-mix-c0c3de8-linux-x64-cuda12-portable.tar.gz
+            default: https://github.com/unslothai/llama.cpp/releases/download/b12858-mix-86f7dbf/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable.tar.gz
             tooltip: |
-              Prebuilt llama-server tarball. Unsloth's build reads the looped-layer GGUF
-              layout of Inkling 2 Mini, which mainline llama.cpp does not yet. Any Linux
-              CUDA build of llama.cpp works for other models.
+              Prebuilt llama-server tarball. Unsloth's builds read the looped-layer layout
+              of the files at the root of unsloth/Inkling-2-Mini-GGUF, which mainline
+              llama.cpp does not (it reads the copies under Mainline_Support/). The files
+              were republished once already: a build older than them stops with "unknown
+              model architecture". Any Linux CUDA build of llama.cpp works for other models.
           models_dir:
             label: Model directory
             description: Leave empty to reuse a store that already holds the files, or to download into the first writable one.

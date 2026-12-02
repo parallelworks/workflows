@@ -39,9 +39,23 @@ The NOAA form leaves the install and model cache directories empty, and an empty
 
 *vLLM:* arguments go on the command line unquoted, so JSON values such as `--speculative-config '{...}'` do not survive; use dotted keys (`--speculative-config.method dspark`).
 
-*llama.cpp:* `--jinja` in the extra arguments is required for tool calling. The context size sets the KV cache allocation; 0 uses the model's trained maximum. For Inkling 2 Mini with the default arguments the cache costs 17 MB per 1000 tokens, so the default 128K window brings UD-Q4_K_XL and its projector to 20 GB. `--ubatch-size` sets how fast a long prompt is read: at 1024 an A30 reads a 44K-token first message in 49 s (73 s at 256, for 0.4 GB less); later messages reuse the cached prompt and answer in seconds. The server takes every GPU it sees: on a login node with unequal GPUs, name the one to use under GPU IDs. The build and the GGUF files of Inkling 2 Mini have to match: Unsloth republished the files once (2026-11-23), after which an older build stopped with `unknown model architecture`; the default build reads both layouts. What the prebuilt binary lacks on the system is placed beside it at install: the CUDA runtime from NVIDIA's PyPI wheels, and a newer libstdc++ from a `gcc` module or, where there is none (the Rocky 9 image of a cloud cluster), from conda-forge.
+*llama.cpp:* `--jinja` in the extra arguments is required for tool calling. The context size sets the KV cache allocation; 0 uses the model's trained maximum. For Inkling 2 Mini with the default arguments the cache costs 17 MB per 1000 tokens, so the default 128K window brings UD-Q4_K_XL and its projector to 20 GB. `--ubatch-size` sets how fast a long prompt is read: at 1024 an A30 reads a 44K-token first message in 49 s (73 s at 256, for 0.4 GB less); later messages reuse the cached prompt and answer in seconds. The server takes every GPU it sees: on a login node with unequal GPUs, name the one to use under GPU IDs. The build and the GGUF files of Inkling 2 Mini have to match: Unsloth republished the files once (2026-11-23), after which an older build stopped with `unknown model architecture`; the default build reads both layouts. What the prebuilt binary lacks on the system is placed beside it at install: the CUDA runtime from NVIDIA's PyPI wheels, and a newer libstdc++ from a `gcc` module or, where there is none (the Rocky 9 image of a cloud cluster), from conda-forge. What cannot be placed beside it is the system's own C library: the binary needs glibc 2.34 and OpenSSL 3, which RHEL 8 and SLES 15 before SP6 lack. On such a node, or anywhere with **Run llama-server in a container** on, it runs inside an engine image under `containers/` in the install directory (the vLLM one, pulled when none is staged), with the GPU driver passed through.
 
 *SIF images:* where the kernel cannot mount one (no squashfs module, as on the hardened Rocky 9 image of the cloud clusters) the start script runs it in a user namespace, which mounts it with FUSE. Only where that is not possible either does it unpack a sandbox directory beside the image, once: 3.5 minutes and 20 GB for the vLLM image on an AWS g6.8xlarge, 5 minutes and 34 GB for the SGLang one. A sandbox that is already there is used before the user namespace. The compute nodes of those clusters have no subuid range and cannot unpack one themselves, so there the user namespace is what a run through the scheduler starts from.
+
+## Sharing the install directory
+
+On HSP and NOAA the install directory is shared between accounts. Whatever a run stages or uses there it leaves group-writable and readable by everyone, with setgid directories, whatever the account's umask: images, checkpoints, the llama.cpp build and GGUF files, the download tools and the SGLang kernel cache. An account that cannot write the directory still serves what is already in it, and downloads what is missing into `${HOME}/pw/software`.
+
+Two things a run cannot do for another account: change what a third account owns, and choose the group. So after staging files by hand, or to open up a directory staged before this behaviour, run once as their owner:
+
+```bash
+cd $PROJECTS_HOME/hsp                        # /p/app/projects/hsp on Raider
+chmod -R g+rwX,o+rX . && find . -type d -exec chmod g+s {} +
+find . \( -type d ! -perm -o=x \) -o \( -type f ! -perm -o=r \)    # prints what others still cannot read
+```
+
+Reading needs nothing more. Adding to the directory (a new model, compiled kernels) needs the account to be in its group: `chgrp -R <group> .` if the group is not one the users share.
 
 ## Saved configurations
 
@@ -59,7 +73,15 @@ Pick one on the form, or by name from the CLI for a workflow saved on the platfo
 pw workflows run <saved workflow> --saved-inputs vLLM-gpt-oss-20b --input resource=pw://<user>/<cluster>
 ```
 
-The configurations of the HSP and NOAA yamls are the vLLM presets of `rag-vllm`, one per system and model, with `runtype: vllm` read as `engine: vllm` and the RAG settings dropped. The HSP yaml adds Inkling 2 Mini on Makau with each engine; the comment above those presets records the measured startup and prompt speeds.
+The configurations of the HSP and NOAA yamls start from the vLLM presets of `rag-vllm`, one per system and model, with `runtype: vllm` read as `engine: vllm` and the RAG settings dropped. The HSP yaml adds the other two engines on every system, on the node its single-GPU vLLM preset uses:
+
+| System | GPU of that node | SGLang | llama.cpp |
+|---|---|---|---|
+| Makau | H100 NVL, 94 GB | Inkling 2 Mini, 1M window | Inkling 2 Mini UD-Q8_K_XL, 1M window |
+| Blueback, Carpenter | L40, A40: 48 GB | Granite 4.2 8B, 131K window | Inkling 2 Mini UD-Q8_K_XL, 512K window |
+| Jean, Nautilus, Raider, Wheat | A100, 40 GB | Granite 4.2 8B, 96K window | Inkling 2 Mini UD-Q8_K_XL, 256K window |
+
+The Makau presets were measured there (the comment above them records startup and prompt speeds). The others are sized from loads on an A30 and an L4, the GPU generations of the A100/A40 and of the L40, and have not run on their systems. SGLang serves Granite outside Makau because its kernels for the quantized experts of gpt-oss and Inkling 2 Mini exist only for Hopper and Blackwell GPUs.
 
 ## Tests
 

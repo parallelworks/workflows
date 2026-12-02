@@ -692,6 +692,16 @@ jobs:
 # ==============================================================================
 # CONFIGURATIONS
 # ==============================================================================
+# SGLang and llama.cpp on the systems other than Makau. What their GPUs run:
+#   SGLang     has kernels for the quantized experts of gpt-oss and Inkling 2
+#              Mini only on Hopper and Blackwell GPUs (Makau's H100s). On an
+#              A100, A40 or L40 it expands gpt-oss-20b to bf16 (about 40 GB)
+#              and refuses Inkling 2 Mini, so there it serves Granite 4.2 8B in
+#              bf16 (16.4 GB), with a 96K window on 40 GB and 131K on 48 GB.
+#   llama.cpp  serves Inkling 2 Mini UD-Q8_K_XL on any of them, with a 256K
+#              window on 40 GB and 512K on 48 GB (17 MB per 1000 tokens).
+# Sized from loads on an A30 and an L4, the GPU generations of the A100/A40 and
+# of the L40; none of these has run on its system yet.
 configurations:
   Blueback-gpt-oss-20b:
     inputs:
@@ -721,6 +731,49 @@ configurations:
         num_gpus: "1"
         attention_backend: TRITON_ATTN
 
+  # One L40 (48 GB) of a visualization node, as Blueback-gpt-oss-20b
+  Blueback-granite-4.2-8b-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          node_type: viz
+          qos: standard
+          scheduler_directives: "#SBATCH --gres=gpu:l40:1"
+          time: "01:00:00"
+      model:
+        source: huggingface
+        hf_model_id: ibm-granite/granite-4.2-8b
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "131072"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
+
+  Blueback-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          node_type: viz
+          qos: standard
+          scheduler_directives: "#SBATCH --gres=gpu:l40:1"
+          time: "01:00:00"
+      llamacpp:
+        # Full-precision quant, projector and this window: 32 of 48 GB
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        speculative: false
+        ctx_size: 524288
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+
   Carpenter-gpt-oss-20b:
     inputs:
       engine: vllm
@@ -742,6 +795,47 @@ configurations:
         max_model_len: "auto"
         num_gpus: "1"
         attention_backend: TRITON_ATTN
+
+  # One A40 (48 GB) of a visualization node, as Carpenter-gpt-oss-20b. Those
+  # nodes run SLES 15: llama-server runs in the staged vLLM image if their C
+  # library is older than its binary needs
+  Carpenter-granite-4.2-8b-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        pbs:
+          scheduler_directives: |
+            #PBS -q HIE
+            #PBS -l select=1:ncpus=128:mpiprocs=1:ngpus=1
+            #PBS -l walltime=01:00:00
+            #PBS -V
+      model:
+        source: huggingface
+        hf_model_id: ibm-granite/granite-4.2-8b
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "131072"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
+
+  Carpenter-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        pbs:
+          scheduler_directives: |
+            #PBS -q HIE
+            #PBS -l select=1:ncpus=128:mpiprocs=1:ngpus=1
+            #PBS -l walltime=01:00:00
+            #PBS -V
+      llamacpp:
+        # Full-precision quant, projector and this window: 32 of 48 GB
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        speculative: false
+        ctx_size: 524288
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
 
   Jean-gpt-oss-20b:
     inputs:
@@ -797,6 +891,49 @@ configurations:
         num_gpus: '4'
         attention_backend: TRITON_ATTN
 
+  # One A100 of an AI/ML node (A100 PCIe in the HPCMP systems summary; sized for
+  # 40 GB). Jean runs RHEL 8, so llama-server runs in the staged vLLM image
+  Jean-granite-4.2-8b-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          partition: AIML
+          qos: normal
+          scheduler_directives: "#SBATCH --gres=gpu:1"
+          time: '01:00:00'
+      model:
+        source: huggingface
+        hf_model_id: ibm-granite/granite-4.2-8b
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "98304"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
+
+  Jean-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          partition: AIML
+          qos: normal
+          scheduler_directives: "#SBATCH --gres=gpu:1"
+          time: '01:00:00'
+      llamacpp:
+        # Full-precision quant, projector and this window: 28 of 40 GB
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        speculative: false
+        ctx_size: 262144
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
 
   Makau-gpt-oss-20b:
     inputs:
@@ -996,6 +1133,49 @@ configurations:
         num_gpus: "4"
         attention_backend: TRITON_ATTN
 
+  # An AI/ML node (A100 SXM4, 40 GB), as Nautilus-gpt-oss-20b
+  Nautilus-granite-4.2-8b-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          node_type: mla
+          partition: general
+          qos: hie
+          time: "01:00:00"
+      model:
+        source: huggingface
+        hf_model_id: ibm-granite/granite-4.2-8b
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "98304"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
+
+  Nautilus-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          node_type: mla
+          partition: general
+          qos: hie
+          time: "01:00:00"
+      llamacpp:
+        # Full-precision quant, projector and this window: 28 of 40 GB
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        speculative: false
+        ctx_size: 262144
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+
   Raider-gpt-oss-20b:
     inputs:
       engine: vllm
@@ -1071,6 +1251,57 @@ configurations:
         num_gpus: "4"
         attention_backend: TRITON_ATTN
 
+  # One A100 (40 GB) of an MLA node, with the paths pinned as in
+  # Raider-gpt-oss-20b
+  Raider-granite-4.2-8b-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          node_type: mla
+          partition: general
+          qos: standard
+          scheduler_directives: "#SBATCH --gres=gpu:a100:1"
+          time: "01:00:00"
+      model:
+        source: huggingface
+        hf_model_id: ibm-granite/granite-4.2-8b
+        cache_dir: /p/app/projects/hsp/models
+      service:
+        parent_install_dir: /p/app/projects/hsp
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "98304"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
+
+  Raider-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        slurm:
+          cpus_per_task: 8
+          is_enabled: true
+          nodes: 1
+          node_type: mla
+          partition: general
+          qos: standard
+          scheduler_directives: "#SBATCH --gres=gpu:a100:1"
+          time: "01:00:00"
+      llamacpp:
+        # Full-precision quant, projector and this window: 28 of 40 GB
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        speculative: false
+        ctx_size: 262144
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+      service:
+        parent_install_dir: /p/app/projects/hsp
+
   Wheat-gpt-oss-20b:
     inputs:
       engine: vllm
@@ -1119,3 +1350,43 @@ configurations:
         max_model_len: "auto"
         num_gpus: "4"
         attention_backend: TRITON_ATTN
+
+  # One A100 (40 GB), as Wheat-gpt-oss-20b. Wheat runs RHEL 8, so llama-server
+  # runs in the staged vLLM image
+  Wheat-granite-4.2-8b-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        pbs:
+          scheduler_directives: |
+            #PBS -q HIE
+            #PBS -l select=1:ncpus=92:mpiprocs=1:ngpus=1
+            #PBS -l walltime=01:00:00
+            #PBS -V
+      model:
+        source: huggingface
+        hf_model_id: ibm-granite/granite-4.2-8b
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "98304"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
+
+  Wheat-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        pbs:
+          scheduler_directives: |
+            #PBS -q HIE
+            #PBS -l select=1:ncpus=92:mpiprocs=1:ngpus=1
+            #PBS -l walltime=01:00:00
+            #PBS -V
+      llamacpp:
+        # Full-precision quant, projector and this window: 28 of 40 GB
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        speculative: false
+        ctx_size: 262144
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0

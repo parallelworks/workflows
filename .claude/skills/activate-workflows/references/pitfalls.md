@@ -971,6 +971,23 @@
   test it with a request of that size and shape: a long system message, some sixty tools,
   `stream: true`. The proxy waited 50 s for the first token of such a request without
   cutting the stream.
+- **A binary built on Ubuntu 22.04 does not run on RHEL 8 or SLES 15, and no library
+  beside it changes that** (2026-12-02, `workflows/llm-server`, Unsloth's llama.cpp
+  build): `objdump -T <file> | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1` gives its
+  floor (2.34 there; RHEL 8 has 2.28, SLES 15 before SP6 2.31), and it wants OpenSSL 3
+  as well. Run it inside an image that has them: an engine image already staged does
+  (`singularity exec --nv --bind <dir> --env LD_LIBRARY_PATH=<dir> vllm.sif <binary>`),
+  a bare `ubuntu:22.04` does not (no `libgomp.so.1`). A RHEL 8 userland to try the
+  failure in: `apptainer exec docker://rockylinux:8 <binary>`. Probe on the node that
+  serves, and check the systems a preset names against their OS before writing it (the
+  HPCMP systems summary lists the OS and GPU of every node type).
+- **A shared install directory is only shared if the directories are** (2026-12-02,
+  `workflows/llm-server`): `chmod g+r,o+r` on the files a run downloads leaves them
+  unreachable under a umask of 077, the default on DoD systems, because `mkdir -p` made
+  the directories 0700; pip's `--target` trees and Hugging Face caches beside them are
+  private the same way. Test it without a second account: run the controller by hand
+  under `umask 077` with the install directory outside `$HOME`, then `find <dir> \(
+  -type d ! -perm -o=x \) -o \( -type f ! -perm -o=r \)` must print nothing.
 - **A prebuilt binary can need a newer libstdc++ than the node has, and a cloud image
   has no `gcc` module to borrow one from** (2026-12-02, `workflows/llm-server`, Unsloth's
   llama.cpp build on Rocky 9.8): `llama-server` wants `GLIBCXX_3.4.30`, Rocky 9 ships

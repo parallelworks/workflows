@@ -422,12 +422,15 @@ PY
             rm -f "${dir:?}/${f:?}.part"
             chmod g+r,o+r "${dir}/${f}" 2> /dev/null
         done
-        # The directories too: under a umask of 077 the files above are
-        # readable and the path to them is not
-        share "${dir}"
-        chmod g+rX,o+rX "${dir}" "${model_root}" 2> /dev/null
     fi
     dir="${model_root}/${repo_name}"
+    # Like the images and checkpoints of the other engines, what this run uses
+    # from the shared store is left group-writable, the download tools beside
+    # the models included: under a umask of 077 the files were readable by
+    # another account and the directories leading to them were not
+    share "${install_dir}"
+    share "${model_root}"
+    chmod g+rX,o+rX "${dir}" "${model_root}" 2> /dev/null
     {
         echo "export llamacpp_exec=\"${install_dir}/llama-server\""
         echo "export llamacpp_lib_dir=\"${install_dir}\""

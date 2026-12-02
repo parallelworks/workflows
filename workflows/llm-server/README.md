@@ -81,9 +81,9 @@ The configurations of the HSP and NOAA yamls start from the vLLM presets of `rag
 | Blueback, Carpenter | L40, A40: 48 GB | Granite 4.2 8B, 131K window | Inkling 2 Mini UD-Q8_K_XL, 512K window |
 | Jean, Nautilus, Raider, Wheat | A100, 40 GB | Granite 4.2 8B, 96K window | Inkling 2 Mini UD-Q8_K_XL, 256K window |
 
-The Makau presets were measured there (the comment above them records startup and prompt speeds). The others are sized from loads on an A30 and an L4, the GPU generations of the A100/A40 and of the L40, and have not run on their systems. SGLang serves Granite outside Makau because its kernels for the quantized experts of gpt-oss and Inkling 2 Mini exist only for Hopper and Blackwell GPUs.
+The Makau presets were measured there (the comment above them records startup and prompt speeds). The others are sized from loads on an A30 and an L4, the GPU generations of the A100/A40 and of the L40, and are not yet verified on their systems. SGLang serves Granite outside Makau because its kernels for the quantized experts of gpt-oss and Inkling 2 Mini exist only for Hopper and Blackwell GPUs.
 
-The NOAA yaml has Ursa: its vLLM preset, and Inkling 2 Mini with SGLang and with llama.cpp on one H100 NVL of `u1-h100`. That is the GPU of Makau's `h100_nvl` nodes, so both take Makau's settings (a 1M window); they have not run on Ursa.
+The NOAA yaml has Ursa: its vLLM preset, and Inkling 2 Mini with SGLang and with llama.cpp on one H100 NVL of `u1-h100`. That is the GPU of Makau's `h100_nvl` nodes, so both take Makau's settings (a 1M window); they are not yet verified on Ursa.
 
 ## Tests
 

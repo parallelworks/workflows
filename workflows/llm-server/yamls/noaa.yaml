@@ -27,7 +27,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: llm-server-alvaro
+          branch: canary
           sparse_checkout:
             - workflows/llm-server/app
             - tools/utils
@@ -696,7 +696,7 @@ configurations:
   # Inkling 2 Mini with the other two engines, on one H100 NVL (94 GB) of
   # u1-h100: the GPU of Makau's h100_nvl nodes, where these settings were
   # measured (hsp.yaml, Makau-Inkling-2-Mini-SGLang and -llama.cpp). Ursa runs
-  # Rocky 9, so llama-server runs as it is. Neither has run on Ursa yet.
+  # Rocky 9, so llama-server runs as it is. Neither is verified on Ursa yet.
   ursa-Inkling-2-Mini-SGLang:
     inputs:
       engine: sglang

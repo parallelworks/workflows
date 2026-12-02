@@ -27,7 +27,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: llm-server-alvaro
+          branch: canary
           sparse_checkout:
             - workflows/llm-server/app
 
@@ -701,7 +701,7 @@ jobs:
 #   llama.cpp  serves Inkling 2 Mini UD-Q8_K_XL on any of them, with a 256K
 #              window on 40 GB and 512K on 48 GB (17 MB per 1000 tokens).
 # Sized from loads on an A30 and an L4, the GPU generations of the A100/A40 and
-# of the L40; none of these has run on its system yet.
+# of the L40, and not yet verified on these systems.
 configurations:
   Blueback-gpt-oss-20b:
     inputs:

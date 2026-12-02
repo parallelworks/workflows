@@ -25,7 +25,7 @@ job's walltime ends or `pw endpoints delete <name>`.
 
 ## Saved configurations
 
-`general.yaml` has one per engine, each for a single 24 GB GPU:
+One per engine, each for a single 24 GB GPU:
 
 | Configuration | Model | Context window |
 |---|---|---|
@@ -33,7 +33,7 @@ job's walltime ends or `pw endpoints delete <name>`.
 | `SGLang-granite-4.2-8b-fp8` | `ibm-granite/granite-4.2-8b-fp8` | 64K |
 | `llama.cpp-Inkling-2-Mini` | `unsloth/Inkling-2-Mini-GGUF`, UD-Q4_K_XL, with image input | 128K |
 
-`hsp.yaml` and `noaa.yaml` have one per system and engine, with that system's scheduler
+On HSP and NOAA there is one per system and engine, with that system's scheduler
 settings. Their SGLang and llama.cpp configurations, Makau's apart, are not yet verified
 on their systems.
 

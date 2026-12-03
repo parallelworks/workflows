@@ -21,27 +21,12 @@ engine chosen on the form. The platform chat, `pw code` and any OpenAI client ca
 
 The run completes once the endpoint answers, and ends in error when the engine exits
 first or the model cannot be found or downloaded. The server keeps running until the
-job's walltime ends or `pw endpoints delete <name>`.
+endpoint is deleted or the job's walltime ends.
 
 ## Saved configurations
 
-One per engine, each for a single 24 GB GPU:
-
-| Configuration | Model | Context window |
-|---|---|---|
-| `vLLM-gpt-oss-20b` | `openai/gpt-oss-20b` | 131K |
-| `SGLang-granite-4.2-8b-fp8` | `ibm-granite/granite-4.2-8b-fp8` | 64K |
-| `llama.cpp-Inkling-2-Mini` | `unsloth/Inkling-2-Mini-GGUF`, UD-Q4_K_XL, with image input | 128K |
-
-On HSP and NOAA there is one per system and engine, with that system's scheduler
-settings. Their SGLang and llama.cpp configurations, Makau's apart, are not yet verified
-on their systems.
-
-Pick one on the form, or by name for a workflow saved on the platform:
-
-```bash
-pw workflows run <saved workflow> --saved-inputs vLLM-gpt-oss-20b --input resource=pw://<user>/<cluster>
-```
+The workflow comes with saved configurations: select one on the form to fill it in with
+tested input parameters for an engine and a model.
 
 ## Good to know
 
@@ -57,19 +42,3 @@ pw workflows run <saved workflow> --saved-inputs vLLM-gpt-oss-20b --input resour
   older than 2.34 (RHEL 8, SLES 15) it runs inside an engine image on its own.
 - **vLLM** takes its extra arguments unquoted, so JSON values do not survive: use dotted
   keys such as `--speculative-config.method dspark`.
-- **Shared install directory** (HSP, NOAA). A run leaves what it stages group-writable
-  and readable by everyone. An account that cannot write there still serves what is
-  staged and downloads the rest into `${HOME}/pw/software`. Files staged by hand need,
-  once, from their owner:
-
-  ```bash
-  chmod -R g+rwX,o+rX <install directory> && find <install directory> -type d -exec chmod g+s {} +
-  ```
-
-## Tests
-
-`tests/<variant>/` holds the recorded end-to-end tests (`tools/tests/README.md`):
-
-```bash
-python3 tools/tests/run-workflow-test.py workflows/llm-server/tests/general/a30-saved-vllm.json
-```

@@ -342,7 +342,9 @@ PY
         # needs glibc 2.34 and OpenSSL 3, which RHEL 8 and SLES 15 before SP6
         # lack. Nothing placed beside the binary changes that, so there it
         # runs in a container (below) and the install is complete as it is.
-        missing="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" "${install_dir}/llama-server" 2>&1 | grep 'not found' | sort -u)"
+        # libcuda.so.1 is the GPU driver's own library: a login node without
+        # GPUs lacks it and the nodes that serve have it.
+        missing="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" "${install_dir}/llama-server" 2>&1 | grep 'not found' | grep -v 'libcuda\.so\.1' | sort -u)"
         [ -z "${missing}" ] || echo "::warning title=llama.cpp::llama-server cannot run on $(hostname) as it is: ${missing}"
         echo "${install_dir}" > "${target}/.ready"
         share "${target}"

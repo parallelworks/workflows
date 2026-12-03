@@ -569,6 +569,15 @@
 - **No session subdomains on emed:** register endpoints with `--no-subdomain` there
   (the platform then serves `/me/session/<PW_USER>/<name>/` and forwards the full
   path — give the app that base path). See `workflows/kasmvnc/yamls/emed.yaml`.
+- **`--openai` is refused where the platform's AI product is turned off** (2026-12-03,
+  `cluster.einsteinmed.edu`): `pw endpoints http --openai` ends with `This product is
+  turned off on this platform` and registers nothing. `pw ai models ls` gives the same
+  answer, so it is the probe: `workflows/llm-server/yamls/emed.yaml` passes `--openai`
+  only when it succeeds. Without it the server is a plain path-based endpoint
+  (`--no-subdomain --strip-path`: the engines serve at the root) and its OpenAI base URL
+  is `https://<platform host>/me/session/<user>/<name>/v1`, with a platform API key as
+  the bearer token. To test such an endpoint from outside a run, launch a one-step
+  workflow that calls it with the run's `PW_API_KEY`: `pw api` only resolves under `/api`.
 - **Base-path apps break on path-based endpoints** if they assume the host root — give
   them the `{path}` token as base URL, or `--strip-path` (reference §10).
 - **Browser-side app state dies with a random subdomain:** web IDEs (code-server,
@@ -905,6 +914,16 @@
   responding`, a `sed -i` takes a minute, the step script still exits 0 and the run
   fails with `Error copying step summary from remote ... context deadline exceeded`;
   launch again.
+- **GPUs on `cluster.einsteinmed.edu`** (2026-12-03, `workflows/llm-server/tests/emed/`):
+  hpc4 has `gpu` and `gpu-quick` (L40S, 46 GB, four a node; 10 hours on `gpu-quick`) and
+  `gpu-h200` (H200, 141 GB, four a node); the default cluster has `gpu` (`a100v2` nodes
+  are A100 80 GB, ask for them with `--gres=gpu:a100v2:1`), and its `gpu-quick` refused
+  the account with `QOSGrpSubmitJobsLimit`. The login nodes have no GPU. GPU nodes are
+  RHEL 9.8 with driver 580.95 and reach GitHub, Hugging Face and ghcr.io. hpc4 confines a
+  job to its GPUs; on the default cluster `nvidia-smi` lists all four and only
+  `CUDA_VISIBLE_DEVICES` says which one is the job's. `/tmp` is the node's local NVMe
+  (`/scratch/tmp`). `/public/codelab` is writable by every domain user; what one account
+  stages there serves the rest.
 - **Every PROBE test of a workflow failing at launch with `Missing required fields:
   Service host` (`#/resource`) is a definition whose `inputs` no longer match the form**
   (verified 2026-10-19: 26 definitions still passed `cluster.resource` after the forms took
@@ -1063,6 +1082,30 @@
   private the same way. Test it without a second account: run the controller by hand
   under `umask 077` with the install directory outside `$HOME`, then `find <dir> \(
   -type d ! -perm -o=x \) -o \( -type f ! -perm -o=r \)` must print nothing.
+- **A login node with internet access can still miss one host, and the failure shows up
+  minutes later** (2026-12-03, emed, `workflows/llm-server`): GitHub, Hugging Face,
+  ghcr.io, PyPI and conda-forge answer there and `openaipublic.blob.core.windows.net`
+  does not, so the tiktoken encodings gpt-oss needs were not downloaded, the controller
+  only warned, and vLLM ended after loading the model with `openai_harmony.HarmonyError:
+  invalid tiktoken vocab file: No such file or directory`. The site keeps copies in
+  `/public/codelab/models/tiktoken_encodings`; the emed variant copies them into the
+  controller's cache directory before it runs. Probe every host a controller downloads
+  from (`curl -sI --max-time 20`), not one.
+- **`python3` can ship without `pip`** (2026-12-03, an emed login node, RHEL 9.6, Python
+  3.9): `python3 -m pip` answers `No module named pip` while `python3 -m venv` works and
+  the environment it makes has one (pip 21.3), good enough for `pip download --platform
+  ... --python-version 3.12` and `pip install --target` (`find_pip` in
+  `workflows/llm-server/app/controller.sh`). The newest `huggingface_hub` for Python 3.9
+  is 1.8.0: it has the `hf` command and no `hf_xet` extra.
+- **A singularity without setuid unpacks the SIF on every start, which is cheap on a
+  node with a local disk and CPUs** (2026-12-03, emed, singularity-ce 3.10.0 from `module
+  load singularity`, no `starter-suid`): `exec` prints `Converting SIF file to temporary
+  sandbox...` and takes 22 s for a 10 GB image with 8 CPUs, into `/tmp` on the node's
+  NVMe; llm-server pays it twice a start, for the probe and for the launch, and needs
+  nothing else. With one CPU the unpack is single-threaded (4.5 minutes for kasmvnc's
+  880 MB image): give the job CPUs. `--writable-tmpfs` is dropped there (`can't be used
+  in conjunction with underlay`), so the image is read-only and everything the service
+  writes has to land on a bind.
 - **A prebuilt binary can need a newer libstdc++ than the node has, and a cloud image
   has no `gcc` module to borrow one from** (2026-12-02, `workflows/llm-server`, Unsloth's
   llama.cpp build on Rocky 9.8): `llama-server` wants `GLIBCXX_3.4.30`, Rocky 9 ships

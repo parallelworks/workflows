@@ -201,6 +201,26 @@ pull_sif() {
 # llama.cpp: install llama-server and stage the GGUF files
 # ---------------------------------------------------------------------------
 if [ "${engine}" = "llamacpp" ]; then
+    # Sets ${pip_cmd} to a pip that runs: python3's own, or the one of a
+    # throwaway virtual environment where python3 ships without pip (a RHEL 9
+    # login node). Fails when neither works.
+    pip_cmd=()
+    pip_venv=""
+    find_pip() {
+        [ ${#pip_cmd[@]} -eq 0 ] || return 0
+        if python3 -m pip --version > /dev/null 2>&1; then
+            pip_cmd=(python3 -m pip)
+            return 0
+        fi
+        [ -z "${pip_venv}" ] || return 1
+        pip_venv="$(mktemp -d)"
+        trap 'rm -rf "${pip_venv:?}"' EXIT
+        python3 -m venv "${pip_venv}" > /dev/null 2>&1 \
+            && "${pip_venv}/bin/python" -m pip --version > /dev/null 2>&1 || return 1
+        echo "::notice title=pip::python3 on $(hostname) has no pip; using the one of a temporary virtual environment"
+        pip_cmd=("${pip_venv}/bin/python" -m pip)
+    }
+
     if ! type module > /dev/null 2>&1; then
         for init in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh \
                     /usr/share/Modules/init/bash /usr/share/lmod/lmod/init/bash; do
@@ -253,7 +273,8 @@ if [ "${engine}" = "llamacpp" ]; then
         if [ -n "${major}" ]; then
             echo "::notice title=CUDA runtime::Fetching the CUDA ${major} runtime and cuBLAS from PyPI"
             wheels="$(mktemp -d)"
-            python3 -m pip download -q --no-deps --only-binary=:all: \
+            find_pip || fail "CUDA runtime" "python3 on $(hostname) has no pip to download the CUDA ${major} runtime wheels with"
+            "${pip_cmd[@]}" download -q --no-deps --only-binary=:all: \
                 --platform manylinux_2_28_x86_64 --platform manylinux_2_27_x86_64 --platform manylinux2014_x86_64 \
                 --python-version 3.12 -d "${wheels}" \
                 "nvidia-cuda-runtime-cu${major}<$((major + 1))" "nvidia-cublas-cu${major}<$((major + 1))" \
@@ -321,7 +342,9 @@ PY
         # needs glibc 2.34 and OpenSSL 3, which RHEL 8 and SLES 15 before SP6
         # lack. Nothing placed beside the binary changes that, so there it
         # runs in a container (below) and the install is complete as it is.
-        missing="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" "${install_dir}/llama-server" 2>&1 | grep 'not found' | sort -u)"
+        # libcuda.so.1 is the GPU driver's own library: a login node without
+        # GPUs lacks it and the nodes that serve have it.
+        missing="$(LD_LIBRARY_PATH="${install_dir}" ldd "${cuda_lib}" "${install_dir}/llama-server" 2>&1 | grep 'not found' | grep -v 'libcuda\.so\.1' | sort -u)"
         [ -z "${missing}" ] || echo "::warning title=llama.cpp::llama-server cannot run on $(hostname) as it is: ${missing}"
         echo "${install_dir}" > "${target}/.ready"
         share "${target}"
@@ -402,7 +425,8 @@ PY
         # An old python3 installs a huggingface_hub without the hf command, and
         # a cancelled install leaves the directory half written: curl covers both
         hf_done=""
-        if [ -d "${hf_lib}/huggingface_hub" ] || python3 -m pip install -q --target "${hf_lib}" 'huggingface_hub[hf_xet]'; then
+        if [ -d "${hf_lib}/huggingface_hub" ] \
+           || { find_pip && "${pip_cmd[@]}" install -q --target "${hf_lib}" 'huggingface_hub[hf_xet]'; }; then
             PYTHONPATH="${hf_lib}" python3 -m huggingface_hub.cli.hf \
                 download "${llamacpp_hf_repo}" "${todo[@]}" --local-dir "${dir}" && hf_done=yes
         fi

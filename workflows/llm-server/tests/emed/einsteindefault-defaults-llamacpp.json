@@ -1,0 +1,19 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "scheduler": true,
+    "warm_marker": [
+      "/public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/.ready",
+      "/public/codelab/llamacpp/models/Inkling-2-Mini-GGUF/Inkling-2-Mini-UD-Q8_K_XL.gguf"
+    ],
+    "leftover_patterns": [
+      "llama-server",
+      "pw endpoints"
+    ],
+    "leftover_commands": {
+      "squeue_hpc4": "squeue -M hpc4 -h -u $USER | grep -v '^CLUSTER' | wc -l"
+    }
+  },
+  "resource": "pw://avidaltorr/einsteindefault",
+  "engine": "llamacpp"
+}

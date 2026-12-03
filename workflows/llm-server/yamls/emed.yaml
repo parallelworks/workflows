@@ -701,6 +701,9 @@ jobs:
 #                                 Granite 4.2 8B in bf16.
 #   H200 (141 GB, HPC4 gpu-h200)  a Hopper GPU: one holds gpt-oss-120b, or
 #                                 Inkling 2 Mini at its full 1M-token window.
+#   A100 (80 GB, default gpu)     the a100v2 nodes, which the configurations
+#                                 ask for by name: the partition also holds
+#                                 a100 nodes these were not sized on.
 configurations:
   L40S-gpt-oss-20b-vLLM:
     inputs:
@@ -831,3 +834,71 @@ configurations:
         speculative: false
         ctx_size: 1048576
         extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+
+  A100-gpt-oss-20b-vLLM:
+    inputs:
+      engine: vllm
+      cluster:
+        scheduler: true
+        slurm:
+          is_enabled: true
+          slurm_options: ''
+          partition_default: gpu
+          cpus_per_task: 8
+          mem: 64GB
+          time: "04:00:00"
+          scheduler_directives: "#SBATCH --gres=gpu:a100v2:1"
+      model:
+        source: huggingface
+        hf_model_id: openai/gpt-oss-20b
+      vllm:
+        num_gpus: "1"
+        gpu_memory: "0.90"
+        max_model_len: auto
+        dtype: bfloat16
+        attention_backend: TRITON_ATTN
+        extra_args: "--trust_remote_code --async-scheduling --enable-auto-tool-choice --tool-call-parser openai"
+
+  A100-granite-4.2-8b-SGLang:
+    inputs:
+      engine: sglang
+      cluster:
+        scheduler: true
+        slurm:
+          is_enabled: true
+          slurm_options: ''
+          partition_default: gpu
+          cpus_per_task: 8
+          mem: 64GB
+          time: "04:00:00"
+          scheduler_directives: "#SBATCH --gres=gpu:a100v2:1"
+      model:
+        source: huggingface
+        hf_model_id: ibm-granite/granite-4.2-8b
+      sglang:
+        num_gpus: "1"
+        mem_fraction: "0.88"
+        context_length: "131072"
+        extra_args: "--max-running-requests 8 --reasoning-parser granite_thinking_parser --tool-call-parser granite_toolcall_parser"
+
+  A100-Inkling-2-Mini-llama.cpp:
+    inputs:
+      engine: llamacpp
+      cluster:
+        scheduler: true
+        slurm:
+          is_enabled: true
+          slurm_options: ''
+          partition_default: gpu
+          cpus_per_task: 8
+          mem: 64GB
+          time: "04:00:00"
+          scheduler_directives: "#SBATCH --gres=gpu:a100v2:1"
+      llamacpp:
+        hf_repo: unsloth/Inkling-2-Mini-GGUF
+        gguf_file: Inkling-2-Mini-UD-Q8_K_XL.gguf
+        vision: true
+        mmproj_file: mmproj-F16.gguf
+        speculative: false
+        ctx_size: 1048576
+        extra_args: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0

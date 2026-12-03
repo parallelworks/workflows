@@ -238,12 +238,27 @@ jobs:
             echo "${status_response}"
             export job_status="$(qstat -f ${jobid} 2>/dev/null  | grep job_state | cut -d'=' -f2 | tr -d ' ')"
           }
+          report_pbs_job_status() {
+            if [ -z "${job_status}" ] || [ "${job_status}" == "${reported_status}" ]; then
+              return
+            fi
+            if [ -z "${reported_status}" ]; then
+              echo "::notice::PBS job ${jobid} status is ${job_status}"
+            else
+              echo "::notice::PBS job ${jobid} status changed from ${reported_status} to ${job_status}"
+            fi
+            reported_status="${job_status}"
+          }
+          get_pbs_job_status
+          report_pbs_job_status
           while true; do
             sleep 15
             get_pbs_job_status
+            report_pbs_job_status
             if [[ "${job_status}" == "C" ]]; then
               break
             elif [ -z "${job_status}" ]; then
+              echo "::notice::PBS job ${jobid} is no longer listed by qstat"
               break
             fi
           done
@@ -343,12 +358,36 @@ jobs:
               export job_status=$(echo ${status_response} | awk -v id="${jobid}" -v col="$status_column" '{print $col}')
           }
 
+          # Not job_status: it comes from the column squeue's first line names, and under -M that
+          # line is "CLUSTER: <name>", so it holds the whole row, which changes at every poll.
+          # awk reads the listing to its end: an early exit breaks echo's pipe on a long queue.
+          report_slurm_job_status() {
+              local state
+              state=$(echo "${squeue_output}" | awk -v jobid="${jobid}" '
+                  $1 == "JOBID" { col = 0; for (i = 1; i <= NF; i++) if ($i == "ST" || $i == "STATE") col = i }
+                  col && !state && $1 == jobid && $col ~ /^[A-Z_]+$/ { state = $col }
+                  END { print state }')
+              if [ -z "${state}" ] || [ "${state}" == "${reported_state}" ]; then
+                  return
+              fi
+              if [ -z "${reported_state}" ]; then
+                  echo "::notice::SLURM job ${jobid} status is ${state}"
+              else
+                  echo "::notice::SLURM job ${jobid} status changed from ${reported_state} to ${state}"
+              fi
+              reported_state="${state}"
+          }
+
+          get_slurm_job_status
+          report_slurm_job_status
+
           # An empty squeue can be a transient slurmctld failure, not job exit; confirm via sacct before cleanup scancels a live session.
           missing_polls=0
           max_missing_polls=3
           while true; do
             sleep 15
             get_slurm_job_status
+            report_slurm_job_status
             if [ -n "${job_status}" ]; then
               missing_polls=0
               continue

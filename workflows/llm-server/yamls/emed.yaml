@@ -36,7 +36,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: llm-server-emed
+          branch: canary
           sparse_checkout:
             - workflows/llm-server/app
 
@@ -215,8 +215,12 @@ jobs:
             mem: ${{ inputs.cluster.slurm.mem }}
             time: ${{ inputs.cluster.slurm.time }}
             # gres follows the engine's GPU count (one for llama.cpp) so the
-            # job always gets the GPUs the engine will use. A --gres line in
-            # the form's directives comes later and wins.
+            # job always gets the GPUs the engine will use. The submitter
+            # writes it only for the partitions it knows to hold GPUs, so it
+            # is also given as a directive. A --gres line in the form's
+            # directives comes later and wins.
+            gres_gpu_default: ${{ needs.preprocessing.outputs.NUM_GPUS }}
+            gres_gpu_hpc4: ${{ needs.preprocessing.outputs.NUM_GPUS }}
             scheduler_directives: |
               #SBATCH --gres=gpu:${{ needs.preprocessing.outputs.NUM_GPUS }}
               ${{ inputs.cluster.slurm.scheduler_directives }}
@@ -585,11 +589,11 @@ jobs:
           gguf_file:
             label: GGUF file
             type: string
-            default: Inkling-2-Mini-UD-Q4_K_XL.gguf
+            default: Inkling-2-Mini-UD-Q8_K_XL.gguf
             tooltip: |
-              Quantization to serve. For Inkling 2 Mini, UD-Q4_K_XL (17.6 GB) is the model
-              card's recommendation and fits a 24 GB GPU; UD-Q8_K_XL (22.9 GB) is full
-              precision and suits a GPU with 40 GB or more.
+              Quantization to serve. For Inkling 2 Mini, UD-Q8_K_XL (22.9 GB) is full
+              precision and fits every GPU here; UD-Q4_K_XL (17.6 GB) is the model
+              card's recommendation where memory is short.
           vision:
             label: Enable image input
             type: boolean
@@ -618,19 +622,18 @@ jobs:
             description: Tokens. The platform chat sends about 33K with every message, so it needs a larger window than that.
             type: number
             step: 1
-            default: 131072
+            default: 524288
             tooltip: 0 uses the model's trained maximum. The KV cache grows with the window, by about 17 MB per 1000 tokens for Inkling 2 Mini with the default arguments.
           extra_args:
             label: Extra llama-server arguments
             type: string
-            default: --jinja --parallel 1 --flash-attn on --fit off -ngl all --ubatch-size 1024 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
+            default: --jinja --parallel 1 --flash-attn on --fit off -ngl all --batch-size 2048 --ubatch-size 2048 --cache-type-k q8_0 --cache-type-v q8_0 --temp 1.0 --top-p 1.0 --top-k 0 --min-p 0.0
             tooltip: |
               --jinja applies the model's chat template and is required for tool calling.
               --parallel 1 gives one request the whole context. The default places every
               layer on the GPU (--fit off -ngl all) with a q8_0 KV cache, which fits
-              UD-Q4_K_XL, the projector, and a 128K context in 24 GB (20 GB used). The
-              micro-batch sets how fast a long prompt is read: 1024 reads the chat's
-              first message in about half a minute on an A30.
+              UD-Q8_K_XL, the projector, and a 512K context on an L40S (32 of 46 GB
+              used). The batch sizes set how fast a long prompt is read.
           gpu_ids:
             label: GPU IDs
             description: Leave empty under a scheduler, which assigns the GPU.

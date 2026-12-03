@@ -1,0 +1,21 @@
+{
+  "_test": {
+    "saved_inputs": "L40S-gpt-oss-20b-vLLM",
+    "timeout_s": 3600,
+    "warm_marker": [
+      "/public/codelab/containers/vllm.sif",
+      "/public/codelab/models/gpt-oss-20b/config.json"
+    ],
+    "leftover_patterns": [
+      "vllm.entrypoints",
+      "pw endpoints"
+    ],
+    "leftover_commands": {
+      "squeue_hpc4": "squeue -M hpc4 -h -u $USER | grep -v '^CLUSTER' | wc -l"
+    }
+  },
+  "resource": "pw://avidaltorr/einsteindefault",
+  "vllm": {
+    "num_gpus": "2"
+  }
+}

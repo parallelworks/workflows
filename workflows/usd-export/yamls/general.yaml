@@ -18,7 +18,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: omniverse-usd-export
+          branch: canary
           sparse_checkout:
             - workflows/usd-export/app
             - tools/utils

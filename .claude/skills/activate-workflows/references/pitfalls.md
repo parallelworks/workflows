@@ -441,6 +441,13 @@
   directive (`workflows/openfoam-naca/yamls/noaa.yaml` passes `ntasks: cores_per_case`,
   `nodes: 1`, and composes the same two directives for every other resource). `hsp`
   also guards an empty `slurm.time`.
+- **`squeue -M <cluster>` prints a `CLUSTER: <name>` line above its header, so the
+  submitter's `job_status` is the whole squeue row** (the path `emed` takes with `hpc4`;
+  verified 2026-12-03 on gcpsmall, `tests/emed/gcp-multicluster.json`): the monitor takes
+  the status column from squeue's first line and finds none there. Its loop only asks
+  whether `job_status` is empty, so it works; code that prints or compares the status
+  must read it under the `JOBID` header line, as `report_slurm_job_status` does, or it
+  changes at every poll with the `TIME` column.
 - **Nested subworkflow job dirs live under the parent run's** (HSP, Nautilus, 2026-10-05):
   the subworkflow a `uses:` step at index k of job J ran has its job dir at
   `<run dir>/subworkflows/J/step_k/`, recursively, with its own `logs/`, `subworkflows/`

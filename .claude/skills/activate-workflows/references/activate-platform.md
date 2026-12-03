@@ -173,7 +173,11 @@ jobs:
 ### Steps: `run` vs `uses`
 - `run:` — shell. `set -x` for tracing. Emit annotations with
   `echo "::notice::msg"`, `::warning::`, `::error title=Error::msg`, `::group::`/`::endgroup::`
-  (`::debug::` stays hidden until *Show Debug*; at most 50 per step). An `::error::` line
+  (`::debug::` stays hidden until *Show Debug*). The command is the whole line, from its
+  first column. A step keeps at most 50 annotations, later ones stay in the log only;
+  `::notice id=<x>::` replaces the annotation with that id in place, past the cap too
+  ([docs](https://parallelworks.com/docs/run/workflows/building-workflows/log-annotations),
+  read 2026-12-03). An `::error::` line
   reports a problem but does **not** fail the step — `exit 1` does; `pw workflows runs
   errors` lists them and exits non-zero when any exist.
 - Export step outputs: `echo "KEY=value" | tee -a $OUTPUTS`, then read with
@@ -556,7 +560,11 @@ your script's cwd is `rundir` on the compute node (relative paths work). A sched
 batch run's job dir adds `headers.sh`,
 `run.sh` (the sbatch script), and `run.<slug>.out` (job stdout/stderr) alongside your
 own files and outputs. Since the workflow exec node is the cluster **login node**, watch it
-live there with `squeue` / `sinfo` / `sacct`. On cancel, `script_submitter` runs
+live there with `squeue` / `sinfo` / `sacct`. The monitor also raises a notice for the
+first status it reads and for each change (`SLURM job 1 status is CF`, `... status
+changed from CF to R`; `PBS job N status is Q`), so `pw workflows runs view <slug>` says
+where a scheduled job is without a shell on the cluster (verified 2026-12-03, SLURM on
+gcpsmall; the PBS path only against a simulated `qstat`). On cancel, `script_submitter` runs
 `scancel` (and your cleanup script, if any, on the compute node).
 
 **Use it directly** when your task is "run this script/sim on a cluster" with no web

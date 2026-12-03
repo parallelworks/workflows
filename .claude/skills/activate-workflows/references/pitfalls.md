@@ -441,19 +441,13 @@
   directive (`workflows/openfoam-naca/yamls/noaa.yaml` passes `ntasks: cores_per_case`,
   `nodes: 1`, and composes the same two directives for every other resource). `hsp`
   also guards an empty `slurm.time`.
-- **`squeue -M <cluster>` prints a `CLUSTER: <name>` line above its header, and the
-  submitter's `job_status` is then the whole row** (verified 2026-12-03 on gcpsmall with
-  `slurm_options: cluster`, the path `emed` takes with `hpc4`): the monitor reads the
-  status column from squeue's first line, finds none in `CLUSTER: cluster`, and awk's
-  `$col` with an empty `col` is `$0` (`3 compute inline.s alvaro PD 0:00 1 (BeginTime)`).
-  The loop only asks whether it is empty, so it works; anything that prints or compares
-  the status must read it from the header line (`$1 == "JOBID"`), as
-  `report_slurm_job_status` does, or it changes at every poll with the `TIME` column.
-  gcpsmall's SLURM cluster is named `cluster` (`scontrol show config | grep ClusterName`)
-  and takes `-M cluster` in `sbatch`, `squeue` and `sacct`, so that path is testable off-site
-  (`workflows/script_submitter/v3.6/tests/emed/gcp-multicluster.json`). `--begin=now+40`
-  in `scheduler_directives` holds a job in `PD` long enough to be seen; without it a
-  cloud job is `CF` within a second of `sbatch`.
+- **`squeue -M <cluster>` prints a `CLUSTER: <name>` line above its header, so the
+  submitter's `job_status` is the whole squeue row** (the path `emed` takes with `hpc4`;
+  verified 2026-12-03 on gcpsmall, `tests/emed/gcp-multicluster.json`): the monitor takes
+  the status column from squeue's first line and finds none there. Its loop only asks
+  whether `job_status` is empty, so it works; code that prints or compares the status
+  must read it under the `JOBID` header line, as `report_slurm_job_status` does, or it
+  changes at every poll with the `TIME` column.
 - **Nested subworkflow job dirs live under the parent run's** (HSP, Nautilus, 2026-10-05):
   the subworkflow a `uses:` step at index k of job J ran has its job dir at
   `<run dir>/subworkflows/J/step_k/`, recursively, with its own `logs/`, `subworkflows/`

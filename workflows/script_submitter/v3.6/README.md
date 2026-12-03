@@ -22,8 +22,6 @@ The workflow auto-detects whether the selected resource is a SLURM or PBS cluste
 
 For PBS and SLURM direct submissions, the workflow continuously monitors job status until completion or until the job is no longer found in the queue. If the workflow is canceled, the cleanup logic automatically terminates the remote job (`qdel` or `scancel`) to prevent orphaned workloads.
 
-While it monitors, the workflow raises a notice on the run page each time the scheduler reports a different status for the job: the first one it reads (`SLURM job 42 status is PD`, `PBS job 42 status is Q`) and every change after it (`SLURM job 42 status changed from PD to R`). The status is the scheduler's own code (the `ST` column of `squeue`, `job_state` of `qstat -f`) and is read every 15 seconds, so one that lasts less than that can go unreported. The monitor's last notice is how it saw the job end: on SLURM `Job exited with status COMPLETED`, the state `sacct` records; on PBS `PBS job 42 is no longer listed by qstat`, or a change to `C` where the server keeps finished jobs listed (Torque). With `submit_and_exit: true` nothing is monitored and none of these are raised.
-
 Direct SSH runs follow the same submit-and-monitor pattern: the script is launched detached (via `setsid`/`nohup`) with its PID recorded in `run.${PW_JOB_ID}.pid`, and the workflow polls the process until it exits. If the workflow is canceled, the cleanup logic kills the process group.
 
 When using the scheduler agent, cleanup is handled by the agent itself.

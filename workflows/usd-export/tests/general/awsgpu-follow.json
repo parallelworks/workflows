@@ -1,0 +1,27 @@
+{
+  "_test": {
+    "timeout_s": 1800,
+    "endpoint": false,
+    "warm_marker": "${HOME}/pw/software/usd-export/miniforge/envs/usd",
+    "setup": "d=\"${HOME}/pw/tests/usd-export\"; mkdir -p \"$d\"; if [ ! -f \"$d/doe/results.csv\" ]; then src=$(ls -t \"${HOME}\"/pw/jobs/*/cases/results.csv 2> /dev/null | head -n 1); if [ -z \"$src\" ]; then echo \"no finished doe-openfoam study under ~/pw/jobs: run workflows/doe-openfoam/tests/general/<resource>-mpi2-no-images.json first\"; exit 1; fi; rm -rf \"$d/doe\"; cp -r \"${src%/results.csv}\" \"$d/doe\"; fi; rm -rf \"$d/stage-follow\"; rm -rf \"$d/follow\"; cp -r \"$d/doe\" \"$d/follow\"; rm -f \"$d/follow/results.csv\"; c=\"$d/follow/case_2\"; t=$(ls \"$c/case/processor0\" | grep -E \"^[0-9]+$\" | grep -vx 0 | sort -n | tail -n 1); mkdir \"$c/held\"; mv \"$c/case/$t\" \"$c/case/case.foam\" \"$c/exit_code\" \"$c/held/\"; nohup sh -c \"sleep 75; mv \\\"$c/held/$t\\\" \\\"$c/case/\\\"; sleep 2; mv \\\"$c/held/case.foam\\\" \\\"$c/case/\\\"; mv \\\"$c/held/exit_code\\\" \\\"$c/\\\"; date +%s > \\\"$c/released\\\"; sleep 20; touch \\\"$d/follow/results.csv\\\"\" > /dev/null 2>&1 &",
+    "leftover_patterns": [
+      "export_usd.py"
+    ],
+    "verify": {
+      "every solved case is a design": "n=$(ls \"${HOME}\"/pw/tests/usd-export/follow/case_*/results.out | wc -l); m=$(grep -c '\"prim\"' \"${HOME}/pw/tests/usd-export/stage-follow/designs.json\"); echo \"$m designs for $n solved cases\"; test \"$n\" -gt 0 && test \"$m\" -eq \"$n\"",
+      "the stage is under the home directory": "test -s \"${HOME}/pw/tests/usd-export/stage-follow/study.usda\" && ! ls -d \"${HOME}\"/pw/jobs/$RUN_SLUG/'~' 2> /dev/null",
+      "the case that finished during the run was exported after it finished": "c=\"${HOME}/pw/tests/usd-export/follow/case_2\"; f=\"${HOME}/pw/tests/usd-export/stage-follow/designs/case_2.usdc\"; test -s \"$f\" && test -s \"$c/released\" && test \"$(stat -c %Y \"$f\")\" -ge \"$(cat \"$c/released\")\""
+    }
+  },
+  "resource": "pw://alvaro/awsgpu",
+  "cluster": {
+    "scheduler": false
+  },
+  "results": {
+    "source": "~/pw/tests/usd-export/follow",
+    "follow_minutes": 5
+  },
+  "stage": {
+    "directory": "~/pw/tests/usd-export/stage-follow"
+  }
+}

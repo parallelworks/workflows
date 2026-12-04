@@ -1,0 +1,21 @@
+{
+  "_test": {
+    "timeout_s": 900,
+    "endpoint": false,
+    "expect": "error",
+    "leftover_patterns": [
+      "export_usd.py"
+    ]
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "results": {
+    "source": "~/pw/tests/usd-export/no-such-study",
+    "follow_minutes": 0
+  },
+  "stage": {
+    "directory": "~/pw/tests/usd-export/stage-none"
+  }
+}

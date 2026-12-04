@@ -3,7 +3,7 @@
     "timeout_s": 1800,
     "endpoint": false,
     "warm_marker": "${HOME}/pw/software/usd-export/miniforge/envs/usd",
-    "setup": "d=\"${HOME}/pw/tests/usd-export\"; mkdir -p \"$d\"; if [ ! -f \"$d/doe/results.csv\" ]; then src=$(ls -t \"${HOME}\"/pw/jobs/*/cases/results.csv 2> /dev/null | head -n 1); if [ -z \"$src\" ]; then echo \"no finished doe-openfoam study under ~/pw/jobs: run workflows/doe-openfoam/tests/general/<resource>-mpi2-no-images.json first\"; exit 1; fi; rm -rf \"$d/doe\"; cp -r \"${src%/results.csv}\" \"$d/doe\"; fi; rm -rf \"$d/stage-cancel\"",
+    "setup": "d=\"${HOME}/pw/tests/usd-export\"; mkdir -p \"$d\"; if [ ! -f \"$d/doe/results.csv\" ]; then src=$(ls -t \"${HOME}\"/pw/jobs/*/cases/results.csv 2> /dev/null | head -n 1); if [ -z \"$src\" ]; then echo \"no finished doe-openfoam study under ~/pw/jobs: run workflows/doe-openfoam/tests/general/<resource>-mpi2-no-images.json first\"; exit 1; fi; rm -rf \"$d/doe\"; cp -r \"${src%/results.csv}\" \"$d/doe\"; fi; rm -rf \"$d/stage-cancel\" \"$d/open\"; cp -r \"$d/doe\" \"$d/open\"; rm -f \"$d/open/results.csv\"",
     "leftover_patterns": [
       "export_usd.py"
     ],
@@ -14,7 +14,7 @@
     "scheduler": false
   },
   "results": {
-    "source": "~/pw/tests/usd-export/doe",
+    "source": "~/pw/tests/usd-export/open",
     "follow_minutes": 30
   },
   "stage": {

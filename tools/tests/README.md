@@ -41,6 +41,13 @@ The runner picks the lane from the inputs:
 | cluster | `resource` (or `cluster.resource`, the emed forms) is a resource name or `pw://` URI | the run reaches `completed` and an endpoint named `*-<run-slug>` is listed (`completed` alone when `_test.endpoint` is `false`) | `pw endpoints delete`; leftovers are checked over `pw ssh` |
 | k8s | `resource` is an object with `"type": "kubernetes"` (hybrid `*_k8s.yaml`) or the inputs carry `k8s.cluster` (standalone `k8s.yaml`) | the run is still `running` when its `wait_for_endpoint_k8s` job completes and an endpoint named `*-<run-slug>` is listed | `pw workflows runs cancel`; leftovers are Kubernetes objects |
 
+A cluster-lane workflow that leaves a platform **desktop session** instead of an endpoint
+(`omniverse`'s `general-desktop`) sets `_test.session: true`: the session
+`*-<run-slug>` in `pw sessions ls` takes the endpoint's place in the pass check, and the
+teardown is `pw sessions stop`, after which the session, the worker of one the platform
+scheduled on a compute node, its scheduler job and the application's processes must be
+gone.
+
 `resource` may also be `workspace` (or `user-workspace`) for a workflow that
 serves from the user workspace: it is not listed by `pw cluster ls`, so the runner takes
 it as active and runs the warm-marker, setup and leftover checks there with
@@ -53,6 +60,14 @@ first sensing cycle). Pass = that job completes while the run is still running;
 the runner then cancels the run, waits for it to reach a final status and makes the
 usual leftover checks, so every recorded launch also records a cancel. A run that
 ends first fails the test, unless the test expects the error.
+
+A **cancel test** sets `_test.cancel_when`, a shell snippet the runner runs on the
+resource at every poll with `RUN_SLUG` set (`grep -q "^Starting" ~/pw/jobs/$RUN_SLUG/app.log`):
+the first time it exits 0 the runner cancels the run. Pass = the run ends `canceled`.
+The cleanup column is then the test's point: the runner deletes nothing first, so an
+endpoint, a session, a worker, a process or a queued job still there three minutes
+later is a `leftover:` (and is removed only after it was recorded). Pick a condition
+that is true while the work is in full swing, not before it started.
 
 A hybrid `*_k8s.yaml` runs either lane, so it takes one test per lane: a k8s-lane test
 with the `resource` object and a cluster-lane test with a `pw://` string. On the
@@ -89,6 +104,9 @@ Optional, stripped before launch.
 | `expect` | cluster | `error` for a failure-path test: pass = the run ends in `error`, then the usual leftover checks | `completed` |
 | `ready_job` | cluster | the job whose completion is the verdict, for a workflow whose run stays open while it serves (`start_gt_scheduler`'s `wait_for_scheduler`): pass = it completes while the run is still running; teardown = `pw workflows runs cancel`, then the leftover checks once the run is final (`cleanup` reads `leftover:run:<status>` when it never gets there) | none |
 | `endpoint_name` | both | the exact endpoint name, for a workflow that keeps a fixed one (`hpc_status`'s `hpc-status`): it replaces `*-<run-slug>` in the pass check, the teardown and the leftover check | none |
+| `session` | cluster | `true` for a workflow that leaves a platform desktop session instead of an endpoint: pass = the run completes and `pw sessions ls` shows one named `*-<run-slug>`; teardown = `pw sessions stop`, then no session and no worker named for the run may be left, besides the usual checks | `false` |
+| `cancel_when` | cluster | shell snippet run on the resource at every poll, with `RUN_SLUG` set; the first time it exits 0 the runner cancels the run: pass = the run ends `canceled`, and the leftover checks run without the runner deleting anything first. Not with `ready_job` or `expect` | none |
+| `verify` | cluster | `{name: shell snippet}` run on the resource, with `RUN_SLUG` set, once the run has passed and before teardown; each must exit 0 or the test fails with `verify:<name>`. For what a run leaves on disk that its status cannot show (`usd-export`: every solved case became a design) | none |
 | `secrets` | both | `{"<input path>": "<ENVIRONMENT VARIABLE>"}`: the value of each variable goes into that input (dotted path, e.g. `api_key` or `service.token`) at launch, so a `password` input never sits in the test file (`probe`'s dashboards key). The test is skipped when a variable is unset; `--emit` leaves these inputs as they are in the file | none |
 | `saved_inputs` | both | the name of one of the YAML's `configurations`: its inputs are the base and the test's own inputs are merged over them, group by group, so the test holds only what the configuration leaves open (the resource, the scheduler) and cannot drift from it (`llm-server`'s engine presets). The runner reads the YAML itself, since `pw workflows run --saved-inputs` only loads them for a workflow saved on the platform; needs PyYAML. `--emit` prints the merged inputs | none |
 
@@ -103,7 +121,10 @@ Cluster lane:
   `completed` alone)
 
 With `_test.ready_job`, `completed` above reads "the named job completed and the run
-is still running", and the run is cancelled before the cleanup below.
+is still running", and the run is cancelled before the cleanup below. With
+`_test.session`, the endpoint above reads "session". With `_test.cancel_when`, pass is
+the run ending `canceled` after the runner's cancel, and a run that ends before the
+condition was met fails.
 
 Cleanup is verified separately after `pw endpoints delete` of every endpoint ending in
 the run slug (a multi-service workflow registers several): no matching processes

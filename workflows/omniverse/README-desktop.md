@@ -2,20 +2,23 @@
 
 Isaac Sim's own GUI (the stage, the viewport, the physics, every extension) in one of
 the platform's [desktop sessions](https://parallelworks.com/docs/run/sessions/desktops),
-the kind the Sessions page starts, on a GPU host's login node, from the same
-Singularity image the other workflows run.
+the kind the Sessions page starts, on a GPU host's login node or on one of its compute
+nodes, from the same Singularity image the other workflows run.
 
 ```
 form ──► checks, the SIF, ──► pw sessions create ──► Isaac Sim on the ──► Sessions: omniverse-<run slug>
-         the launcher          a desktop session      session's display    the run completes when Kit
-         installed             on the login node                           reports its window ready
+         the launcher          on the login node,      session's display    the run completes when Kit
+         installed             or scheduled on a                            reports its window ready
+                               compute node
 ```
 
-The steps run on the login node. The controller pulls the SIF once and installs
-`app/isaac-sim-gui.sh` beside it; `app/desktop-session.sh` then starts the desktop
-session `omniverse-<run slug>` with `pw sessions create`, starts the launcher on the
-session's display, and waits for Kit to report `app ready`. The launcher is the same
-script a user can run from any desktop session's terminal:
+Preprocessing runs on the login node: the controller checks the form, pulls the SIF once
+and installs `app/isaac-sim-gui.sh` beside it. The desktop job then runs
+`app/desktop-session.sh`, also on the login node: it starts the desktop session
+`omniverse-<run slug>` with `pw sessions create`, starts the launcher on the session's
+display (`app/desktop-node.sh`, on the node the session is on), and waits for Kit to
+report `app ready`. The launcher is the same script a user can run from any desktop
+session's terminal:
 
 ```bash
 ~/pw/software/omniverse/isaac-sim-gui.sh            # PhysX
@@ -27,10 +30,41 @@ script a user can run from any desktop session's terminal:
 
 | Field | Default | Notes |
 |---|---|---|
-| GPU host | none | the session and Isaac Sim run on its login node, which needs an NVIDIA GPU and `singularity` or `apptainer` |
+| GPU host | none | the node the session runs on needs an NVIDIA GPU and `singularity` or `apptainer` |
+| Submit to the scheduler | off | off: the login node. On: a compute node, through the fields below |
+| Environment | the default partition's | the environment of the cluster the session is scheduled through |
+| Walltime | the environment's default | the desktop ends with the scheduler job |
+| Cores per job | 8 | Kit stalls on the one core a job gets by default |
+| GPUs per job | 0 | as a scheduler directive; 0 for cloud clusters, whose GPU nodes define no GRES |
+| Scheduler directives | none | `#SBATCH` or `#PBS` lines for the session's job |
+| Scheduling parameters | none | other parameters of the environment, `key=value` per line (`account=...`, `qos=...`) |
 | Application | Isaac Sim (PhysX) | or with Newton physics |
 | Stage to follow | none | a stage directory or a `.usd`, `.usda` or `.usdc` file; see below |
 | Software | `${HOME}/pw/software` | a SIF of your own, the install directory |
+
+Paths are absolute or start with `~`, your home directory on the cluster.
+
+## On a compute node
+
+The platform schedules a desktop session itself: with **Submit to the scheduler**, the
+workflow runs `pw sessions create --environment <name>` with the walltime, the cores,
+the directives and the other parameters as `--param` values, the platform submits the
+scheduler job (the session's *worker*), and the session starts on the job's node. The
+step then reaches that node with `pw ssh worker/<id>` to start Isaac Sim on the
+session's display, which is the one VNC server started inside that scheduler job.
+
+An [environment](https://parallelworks.com/docs/compute/environments) is a partition or
+queue with its limits and defaults, listed on the cluster's Environments tab and by
+`pw environments ls --cluster <cluster>`. Every partition has one of its own name; a
+cluster's owner can add others, and `pw environments get --cluster <cluster> <name>`
+shows the parameters one takes and requires. That is why this workflow has one variant
+for every platform and no SLURM or PBS block: what differs between sites is in their
+environments.
+
+The install directory, a stage to follow and the run's directory must be on a file
+system the compute nodes share, since the step on the login node and Isaac Sim on the
+compute node meet in files there. On a cloud cluster the node boots first, which adds a
+few minutes before the session starts.
 
 ## The session
 
@@ -43,25 +77,26 @@ of it is in `isaac-sim.log` in the run's directory.
 
 The session outlives the run. Stop it from the Sessions page or with
 `pw sessions stop omniverse-<run slug>`: Isaac Sim exits with the session's X server,
-and nothing of the run is left. A run that fails, or is canceled before Isaac Sim is
-ready, stops the session itself.
+a scheduled session's scheduler job ends and its node is released, and nothing of the
+run is left. A desktop on a compute node holds the node until then or until its
+walltime. A run that fails, or is canceled before Isaac Sim is ready, ends Isaac Sim
+and stops the session itself (`cancel.sh` in the run's directory, which the job's
+cleanup runs), also while the scheduler job is still queued.
 
 Isaac Sim renders on the GPU in its container and draws its window through the
 session's X server, which needs the GLX extension. The launcher checks for it before
 starting Kit, since NVIDIA's driver crashes without it; desktops started by an older
-platform agent lack it. The session's display is the one VNC server that appears on the
-node while `pw sessions create` runs, so when two desktops start there at the same
-moment the run fails and asks to be run again.
+platform agent lack it. On the login node the session's display is the one VNC server
+that appears while `pw sessions create` runs, so when two desktops start there at the
+same moment the run fails and asks to be run again.
 
 ## Other desktop sessions
 
 The controller also adds an **Isaac Sim** entry (PhysX, an empty stage) to the
 Applications menu of the desktop sessions, through
-`~/.local/share/applications/pw-isaac-sim.desktop`. The workflow places its session on
-the login node. A desktop session on a GPU compute node, which the platform schedules
-with `pw sessions create --environment <partition>`, runs its X server on that node,
-out of the run's reach; there, start Isaac Sim from the menu or the session's terminal,
-which works on any node that shares the home directory.
+`~/.local/share/applications/pw-isaac-sim.desktop`, and the launcher runs from the
+terminal of any desktop session on a GPU node that shares the home directory, whoever
+started it.
 
 ## Following a stage
 

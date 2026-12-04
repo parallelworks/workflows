@@ -109,10 +109,10 @@ in turn.
 | Shape | The run ends when | After preprocessing | Examples | Read |
 |---|---|---|---|---|
 | **Endpoint service** (most workflows) | the service answers its URL; it outlives the run until `pw endpoints delete` | `session_runner` (`script_submitter`) + `wait_for_endpoint` | `webshell` (smallest), `jupyterlab`, `streamlit` (Singularity), `ollama` | `shapes/endpoint.md` |
-| **Batch job** | the script finishes; the run fails when it fails | `script_submitter` once, then a step that reads the exit file the script wrote | `activate-batch` (smallest), `benchmarks`, `3dcs`, `cwl-mpi-hello-world`, `openfoam-naca`, `probe`'s `general_run_tests.yaml` | `shapes/batch.md` |
+| **Batch job** | the script finishes; the run fails when it fails | `script_submitter` once, then a step that reads the exit file the script wrote | `activate-batch` (smallest), `benchmarks`, `3dcs`, `cwl-mpi-hello-world`, `openfoam-naca`, `usd-export`, `probe`'s `general_run_tests.yaml` | `shapes/batch.md` |
 | **Callable step** (login node only) | its steps finish; one `general.yaml` for every platform | plain `run:` steps; a detached `pw endpoints run` with a `!success()` handler when it serves a page | `doe`, `dakota`, `design-explorer`, `wait_for_endpoint` | `shapes/composed.md` |
 | **Composed** | the study or loop finishes | `uses:` of the rows above: a matrix of evaluators, retry-as-loop, a live page | `doe-openfoam`, `dakota-openfoam`, `openfoam-naca`'s `*-restart.yaml` | `shapes/composed.md` |
-| **Desktop session** (login node) | the application in a platform desktop session reports ready; the session outlives the run until `pw sessions stop` | plain `run:` steps: `pw sessions create --type desktop`, the application started on the session's display, a step `cleanup:` that stops the session when the run did not get that far | `omniverse/yamls/general-desktop.yaml` | AGENTS.md, Desktops |
+| **Desktop session** | the application in a platform desktop session reports ready; the session outlives the run until `pw sessions stop` | one plain `run:` step on the login node: `pw sessions create --type desktop` (with `--environment` for a compute node the platform schedules), the application started on the session's display, a step `cleanup:` that ends both when the run did not get that far; one `general` variant | `omniverse/yamls/general-desktop.yaml` | `shapes/desktop.md` |
 | **Kubernetes** | never: cancelling the run is the teardown | the sidecar pod jobs; no submitter, nothing checked out | `mlflow/yamls/k8s.yaml` (k8s-only), `openvscode/yamls/general_k8s.yaml` (hybrid) | `references/k8s-workflows.md` |
 
 The rows combine: a **service plus the work that uses it** (`burst-render-demo`,
@@ -271,13 +271,19 @@ To convert an older session-tunnel workflow to the endpoint shape, follow
   finds the display the session opened, and starts the application on it detached.
   The run ends when the application reports ready; stopping the session is the
   teardown, and an X client exits with the session's X server. The worked example is
-  `workflows/omniverse` (`app/desktop-session.sh`, `yamls/general-desktop.yaml`).
+  `workflows/omniverse` (`yamls/general-desktop.yaml`, `app/desktop-session.sh`,
+  `app/desktop-node.sh`); the shape file is
+  `.claude/skills/activate-workflows/references/shapes/desktop.md`.
+- **On a compute node the platform schedules the session, not `script_submitter`**:
+  `pw sessions create --environment <name> --param key=value ...` submits the scheduler
+  job (the session's worker) and starts the session on its node, where the step starts
+  the application through `pw ssh worker/<id>`. Stopping the session ends the job. The
+  form therefore names an **environment** of the cluster and its parameters in place of
+  the SLURM and PBS blocks, and one `general` variant serves every platform: what
+  differs between sites is in their environments.
 - **No new KasmVNC desktops.** Do not start a KasmVNC container or compose the
   `kasmvnc` or `vncserver` workflows in new work; both are to be retired in favor of
   platform desktop sessions (decided November 2026).
-- A session on a compute node (`pw sessions create --environment` or `--worker`) runs
-  its X server on that node, where the run's step cannot reach it; a workflow that
-  needs one has no worked example yet.
 
 ### Workflow YAMLs
 - **The repo is fetched from GitHub at runtime**: `parallelworks/checkout` steps pull
@@ -362,7 +368,14 @@ paths): validate that statically.
     saw the URL answer) and `pw endpoints list` shows `<service.name>-<run-slug>`; a
     fixed name goes in `_test.endpoint_name`
   - a run that registers no endpoint (a batch job, a sampler, an add-worker variant):
-    `_test.endpoint: false`, pass = the run completes
+    `_test.endpoint: false`, pass = the run completes; `_test.verify` snippets assert
+    what it left on disk when its status cannot show it
+  - a desktop session: `_test.session: true`, pass = the run completes (which it only
+    does after the application reported ready) and `pw sessions ls` shows
+    `<app>-<run-slug>`; teardown = `pw sessions stop`
+  - a cancel: `_test.cancel_when`, a condition on the resource at which the runner
+    cancels the run; pass = the run ends `canceled`, and the row's `cleanup` says
+    whether its own cleanup left anything, since the runner deletes nothing first
   - a failure path (a deliberate `exit 1`, an input the form forbids):
     `_test.expect: error`; test one per workflow, the success path never exercises it
   - a run that stays open while it serves on a cluster (`start_gt_scheduler`):
@@ -390,7 +403,9 @@ paths): validate that statically.
 - **Verify cancel cleanup when developing a workflow:** cancel a run mid-flight
   (`pw workflows runs cancel <slug>`) and confirm nothing survived — no leftover
   processes (`ps -x`), scheduler jobs (`squeue`/`qstat`), container instances
-  (`singularity instance list`, `docker ps`), or `stopped` record in `pw endpoints list`.
+  (`singularity instance list`, `docker ps`), `stopped` record in `pw endpoints list`,
+  session (`pw sessions ls`) or worker (`pw workers ls`). A test with
+  `_test.cancel_when` records that check.
 - **Debug from the job dir** on the execution node — `~/pw/jobs/<run-slug>/` for
   CLI file runs, `~/pw/jobs/<workflow-name>/<run-number, 5 digits>/` for registered
   workflows:

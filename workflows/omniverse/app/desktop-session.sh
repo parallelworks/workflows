@@ -133,32 +133,32 @@ fi
 
 job=""
 if [ "${cluster_scheduler:-false}" = true ]; then
-    # The platform names the session's worker after the session
-    pw workers ls -o json > workers.json
+    # The session's record names its worker and the scheduler job behind it
+    pw sessions ls -o json > sessions.json || true
     read -r worker job node < <(python3 - "${session_name}" <<'PYEOF'
 import json, sys
-name = sys.argv[1]
-text = open("workers.json").read()
-start = min((i for i in (text.find("["), text.find("{")) if i >= 0), default=-1)
-workers = json.loads(text[start:text.rfind("]") + 1]) if start >= 0 and text[start] == "[" else []
-for w in workers:
-    session = w.get("session") if isinstance(w.get("session"), dict) else {}
-    if name in (w.get("name"), w.get("sessionName"), session.get("name")) and w.get("status") in ("connected", None):
-        print(w.get("id", ""), w.get("schedulerJobId") or "-", w.get("nodeHostname") or w.get("hostname") or "-")
+text = open("sessions.json").read()
+start = text.find("[")
+sessions = json.loads(text[start:text.rfind("]") + 1]) if start >= 0 else []
+for session in sessions:
+    if isinstance(session, dict) and session.get("name") == sys.argv[1]:
+        scheduling = session.get("scheduling") or {}
+        print(scheduling.get("workerId") or "-", scheduling.get("schedulerJobId") or "-",
+              scheduling.get("nodeHostname") or scheduling.get("hostname") or "its-node")
         break
 PYEOF
     ) || true
-    if [ -z "${worker:-}" ]; then
-        cat workers.json
-        f_fail "The session ${session_name} is running but none of the workers above is its worker, so its node cannot be reached"
+    if [ -z "${worker:-}" ] || [ "${worker}" = - ]; then
+        cat sessions.json
+        f_fail "The session ${session_name} is running, but its record above names no worker, so its node cannot be reached"
     fi
     echo "${worker}" > worker.id
     [ "${job}" = - ] && job=""
+    if ! node="$(on_node hostname)"; then
+        f_fail "pw ssh worker/${worker} could not run ${node_script} in ${PWD}; the run's directory must be on a file system the compute nodes share"
+    fi
     where="${node} (scheduler job ${job:-unknown}, worker ${worker})"
     echo "The session runs on ${where}"
-    if ! on_node displays > /dev/null; then
-        f_fail "pw ssh worker/${worker} could not run ${node_script} in ${PWD} on ${node}; the run's directory must be on a file system the compute nodes share"
-    fi
 fi
 
 # The session reports running once its VNC server is up; allow a minute regardless

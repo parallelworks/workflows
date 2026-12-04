@@ -1,0 +1,23 @@
+{
+  "_test": {
+    "timeout_s": 2400,
+    "session": true,
+    "warm_marker": [
+      "${HOME}/pw/software/omniverse/containers/isaac-sim-6.2.0.1.sif",
+      "${HOME}/pw/software/omniverse/cache/.cache/ov"
+    ],
+    "leftover_patterns": [
+      "isaac-sim-gui.sh",
+      "kit/kit",
+      "desktop-node.sh run"
+    ]
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "desktop": {
+    "app": "physx",
+    "stage": "~/pw/tests/usd-export/stage-login"
+  }
+}

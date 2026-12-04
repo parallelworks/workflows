@@ -26,8 +26,9 @@ in [../software/omniverse-isaac-sim.md](../software/omniverse-isaac-sim.md).
      whatever else the environment takes, such as `account` or `qos`). The platform
      submits the scheduler job (a *worker*, named after the session) and starts the
      session on its node; `--wait` returns when it runs. The step reaches that node
-     with `pw ssh worker/<worker id> <command>`, the worker found by its name in
-     `pw workers ls -o json`.
+     with `pw ssh worker/<worker id> <command>`; the worker id and the scheduler job id
+     are in the session's record (`scheduling.workerId` and `scheduling.schedulerJobId`
+     in `pw sessions ls -o json`).
    - It finds the display the session opened, starts the application on it detached
      (`setsid`, so it outlives the step and the run), and waits for the application's
      own ready line in its log, which sits in the run's directory. A status file the

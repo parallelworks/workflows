@@ -3,6 +3,8 @@
 # node, or the compute node of a session the scheduler placed, which the workflow's step
 # reaches with pw ssh worker/<id>. Run from the run's directory, which both nodes see.
 #
+#   desktop-node.sh hostname
+#       This node's name, which also proves the run's directory is visible here.
 #   desktop-node.sh displays [scheduler job id]
 #       This user's VNC servers on this node, one "<display> <X authority file>" per
 #       line; with a job id, only those started inside that scheduler job.
@@ -23,6 +25,9 @@ command="$1"
 shift
 
 case "${command}" in
+    hostname)
+        hostname
+        ;;
     displays)
         job="${1:-}"
         for pid in $(pgrep -u "$(id -u)" -x Xvnc || true); do
@@ -82,7 +87,7 @@ case "${command}" in
         done
         ;;
     *)
-        echo "usage: $0 displays [job id] | start <session> <display> <xauth> | stop <session>" >&2
+        echo "usage: $0 hostname | displays [job id] | start <session> <display> <xauth> | stop <session>" >&2
         exit 1
         ;;
 esac

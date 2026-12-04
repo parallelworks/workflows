@@ -553,7 +553,7 @@ def workers(slug):
     the worker of a scheduled session after the session, and lists a stopped one for
     about an hour."""
     return [w.get("id", "") for w in listed("workers", "ls")
-            if any(str(w.get(key, "")).endswith(f"-{slug}") for key in ("name", "sessionName"))
+            if any(str(w.get(key, "")).endswith(f"-{slug}") for key in ("displayName", "name"))
             and w.get("status") not in ("stopped", "error")]
 
 

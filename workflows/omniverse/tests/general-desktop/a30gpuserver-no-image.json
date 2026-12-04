@@ -1,0 +1,22 @@
+{
+  "_test": {
+    "timeout_s": 900,
+    "session": true,
+    "expect": "error",
+    "leftover_patterns": [
+      "isaac-sim-gui.sh",
+      "kit/kit",
+      "desktop-node.sh run"
+    ]
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "desktop": {
+    "app": "physx"
+  },
+  "software": {
+    "sif": "~/pw/software/omniverse/containers/no-such-image.sif"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "_test": {
+    "timeout_s": 1800,
+    "endpoint": false,
+    "warm_marker": "${HOME}/pw/software/usd-export/miniforge/envs/usd",
+    "setup": "d=\"${HOME}/pw/tests/usd-export\"; mkdir -p \"$d\"; if [ ! -f \"$d/doe/results.csv\" ]; then src=$(ls -t \"${HOME}\"/pw/jobs/*/cases/results.csv 2> /dev/null | head -n 1); if [ -z \"$src\" ]; then echo \"no finished doe-openfoam study under ~/pw/jobs: run workflows/doe-openfoam/tests/general/<resource>-mpi2-no-images.json first\"; exit 1; fi; rm -rf \"$d/doe\"; cp -r \"${src%/results.csv}\" \"$d/doe\"; fi; rm -rf \"$d/stage-hsp\"",
+    "leftover_patterns": [
+      "export_usd.py"
+    ],
+    "verify": {
+      "every solved case is a design": "n=$(ls \"${HOME}\"/pw/tests/usd-export/doe/case_*/results.out | wc -l); m=$(grep -c '\"prim\"' \"${HOME}/pw/tests/usd-export/stage-hsp/designs.json\"); echo \"$m designs for $n solved cases\"; test \"$n\" -gt 0 && test \"$m\" -eq \"$n\"",
+      "the stage is under the home directory": "test -s \"${HOME}/pw/tests/usd-export/stage-hsp/study.usda\" && ! ls -d \"${HOME}\"/pw/jobs/$RUN_SLUG/'~' 2> /dev/null"
+    }
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "results": {
+    "source": "~/pw/tests/usd-export/doe",
+    "follow_minutes": 0
+  },
+  "stage": {
+    "directory": "~/pw/tests/usd-export/stage-hsp"
+  }
+}

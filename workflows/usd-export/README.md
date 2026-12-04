@@ -43,7 +43,8 @@ Preprocessing checks the whole form on the login node before anything is submitt
 (`app/prepare.sh`): that the directories exist or can be created, that the Python
 imports what the exporter needs, the exporter's own check of its arguments
 (`export_usd.py --check`), and that a submitted export's minutes of following fit in
-its walltime. A value it refuses fails the run there, with nothing queued.
+its SLURM walltime (a PBS walltime sits in the directives and is not read). A value it
+refuses fails the run there, with nothing queued.
 
 | Variant | Platform | Differs in |
 |---|---|---|

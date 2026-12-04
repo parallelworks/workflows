@@ -165,10 +165,11 @@ fi
 # The session reports running once its VNC server is up; allow a minute regardless
 new=""
 for _ in $(seq 1 30); do
+    # a pw ssh that fails once is tried again by the loop, not the end of the step
     if [ -s worker.id ]; then
-        new="$(on_node displays "${job}")"
+        new="$(on_node displays "${job}" || true)"
         # A scheduler that does not pass its job id down still leaves one VNC server on a node of its own
-        [ -n "${new}" ] || new="$(on_node displays)"
+        [ -n "${new}" ] || new="$(on_node displays || true)"
     else
         new="$(comm -13 <(echo "${before}") <(on_node displays) | sed '/^$/d')"
     fi

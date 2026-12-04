@@ -233,14 +233,42 @@ November 2026):
   `pw sessions create --type desktop --name omniverse-${PW_RUN_SLUG} --wait <resource>`
   from a plain step, which `pw` authenticates from the job's environment. Neither the
   session record nor the VNC server says which X display the session got: the
-  desktop name TigerVNC reports through the session's socket is `user@host`, and the
-  agent's log line `Xvnc started display=N ... sessionId=<id>` is root-only on managed
-  clusters (`pw agent logs`). The display is the one Xvnc of the user (`pgrep -x Xvnc`,
-  `-auth` from its command line) that was not running before the create; two at once
-  fail the run. The launcher goes on that display with `setsid`, the step waits for
-  Kit's `app ready` line (45 s on warm shader caches), and a step `cleanup:` stops the
-  session unless a marker file says Kit got there. A cancel during start-up stopped the
-  session within seconds (verified 2026-11-19).
+  desktop name TigerVNC reports through the session's socket is `user@host`, the VNC
+  server's command line and environment carry no session id, and the agent's log line
+  `Xvnc started display=N ... sessionId=<id>` is root-only on managed clusters
+  (`pw agent logs`). On the login node the display is the one Xvnc of the user
+  (`pgrep -x Xvnc`, `-auth` from its command line) that was not running before the
+  create; two at once fail the run. `app/desktop-node.sh` starts the launcher on that
+  display as the leader of a process session of its own (`setsid`), whose command line
+  names the platform session, and writes Isaac Sim's exit status to a file when it
+  ends; the step waits for Kit's `app ready` line (45 s on warm shader caches) or that
+  file. `cancel.sh`, written first and run by the step's `cleanup:`, kills that process
+  session (found by command line, TERM then KILL) and stops the platform session unless
+  a marker file says Kit got ready. A cancel during start-up stopped the session
+  within seconds (verified 2026-11-19); a run whose Isaac Sim died at start left no
+  process, VNC server or session (verified 2026-12-04).
+- **On a compute node the platform schedules the session** (`cluster.scheduler` in the
+  form): `pw sessions create --environment <env> --param ...` submits the worker's
+  scheduler job, the step reads `scheduling.workerId` and `scheduling.schedulerJobId`
+  from the session's record, runs `desktop-node.sh` on the node through
+  `pw ssh worker/<id>`, and takes as the session's display the Xvnc whose environment
+  carries that job id (reference §12). Checked 2026-12-04 with the platform calls
+  stubbed on a real node (the right display among three, the launcher started and
+  stopped through the worker, a failure and a cancel) and against a queued session on
+  the platform; **not yet run end to end**, no scheduler being up that day. The
+  install directory, a followed stage and the run's directory must be on a file system
+  the compute node shares.
+- **A driver newer than its loaded kernel module stops Kit at the GPU**, not at the
+  window: the log repeats `Could not initialize NVML: return code 18
+  (NVML_ERROR_LIB_RM_VERSION_MISMATCH)`, then `vkEnumeratePhysicalDevices failed. No
+  physical device is found`, and Kit exits about 35 s in; `nvidia-smi` on the host says
+  `Driver/library version mismatch` (an A30 server 2026-12-04, packages 580.196 over a
+  loaded 580.178 after an unattended upgrade). Nothing in the workflow can work around
+  it: the module has to be reloaded or the node rebooted.
+- **Kit takes the directories under its working directory for extension folders**
+  and warns once for each (`Extensions config 'extension.toml' doesn't exist`), so a
+  launcher started in a run's directory logs one warning per `logs/`, `tools/` and
+  `workflows/`; harmless.
 - **Stopping the session ends Isaac Sim**: Kit prints `X connection to :N broken` and
   exits within 5 s, and nothing of the container is left.
 - **Reading a session's screen from the node**: `DISPLAY=:N XAUTHORITY=~/.vnc/xauth-N`

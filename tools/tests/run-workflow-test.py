@@ -727,10 +727,15 @@ def run_test(test, args, user):
             ready_job, cancel_when, canceled = test.meta["ready_job"], test.meta["cancel_when"], []
 
             def cancel_once():
-                # the snippet's exit status is the signal; a pw ssh that fails is not one
+                # the snippet's exit status is the signal; a pw ssh that fails or hangs is
+                # not one, and the next poll asks again
                 if canceled:
                     return
-                r = pw("ssh", test.resource, f"export RUN_SLUG={slug}; {cancel_when}", timeout=120)
+                try:
+                    r = pw("ssh", test.resource, f"export RUN_SLUG={slug}; {cancel_when}", timeout=120)
+                except subprocess.TimeoutExpired:
+                    log("  cancel condition: pw ssh timed out; asking again at the next poll")
+                    return
                 if r.returncode == 0:
                     c = pw("workflows", "runs", "cancel", slug, timeout=90)
                     log(f"  cancel condition met; runs cancel {slug}: rc={c.returncode} "
@@ -797,6 +802,9 @@ def run_test(test, args, user):
                 endpoint_name, _ = endpoint(slug, attempts=1, fixed=test.meta["endpoint_name"])
     except Exception as e:
         row["result"], row["error"] = "fail", str(e).replace("\n", " | ")[:300]
+        # a cancel test's run is built to keep going: it does not outlive a runner error
+        if slug and test.meta["cancel_when"] and not test.k8s:
+            log(f"  runs cancel {slug} after the error: {cancel_run(slug)}")
     row["duration_s"] = int(time.time() - started)
     if args.keep:
         row["cleanup"] = "kept"

@@ -280,7 +280,10 @@ To convert an older session-tunnel workflow to the endpoint shape, follow
   the application through `pw ssh worker/<id>`. Stopping the session ends the job. The
   form therefore names an **environment** of the cluster and its parameters in place of
   the SLURM and PBS blocks, and one `general` variant serves every platform: what
-  differs between sites is in their environments.
+  differs between sites is in their environments. **This half has no recorded run
+  yet** (December 2026: written, and checked against a queued session and with the
+  platform calls stubbed on a real node); treat it as the design until
+  `workflows/omniverse/tests/general-desktop/*-compute.csv` holds a passing row.
 - **No new KasmVNC desktops.** Do not start a KasmVNC container or compose the
   `kasmvnc` or `vncserver` workflows in new work; both are to be retired in favor of
   platform desktop sessions (decided November 2026).

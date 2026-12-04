@@ -32,6 +32,9 @@ wall, streamtubes and tracer particles moving with the solved field. --flow pick
 design: best (the highest lift to drag ratio, the default, which moves to a better
 design as one is exported), a design name, or none.
 
+A run that exports nothing fails, whatever the stage already holds. --summary FILE
+leaves this run's counts as JSON for the workflow's report.
+
 --check validates the arguments and the Python environment (the imports above and
 flow_scene's, the OpenUSD release) and exits without exporting: the workflow's
 preprocessing runs it on the login node, so a bad value fails the run before the job is
@@ -95,7 +98,11 @@ MAPS = {
 
 
 def log(message):
-    print(time.strftime("%H:%M:%S"), message, flush=True)
+    # the platform reads ::warning:: and ::error:: at the start of a line
+    if message.startswith("::"):
+        print(message, flush=True)
+    else:
+        print(time.strftime("%H:%M:%S"), message, flush=True)
 
 
 def to_linear(srgb):
@@ -752,9 +759,20 @@ def write_legend(directory, stem, spec):
 
 # The study
 
+LOCKING = [True]
+
+
 def lock(stage_dir):
+    """Serializes the exports that share a stage. A file system without flock loses only
+    that: one export into a stage works as before."""
     handle = open(os.path.join(stage_dir, ".lock"), "w")
-    fcntl.flock(handle, fcntl.LOCK_EX)
+    if LOCKING[0]:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        except OSError as error:
+            LOCKING[0] = False
+            log(f"::warning::{stage_dir} is on a file system without flock ({error}): two exports into this stage "
+                f"at once are not kept apart")
     return handle
 
 
@@ -954,6 +972,7 @@ def main():
                         help="the design flow.usda animates: best (highest lift to drag), a design name, or none")
     parser.add_argument("--check", action="store_true",
                         help="validate the arguments and the Python environment, then exit")
+    parser.add_argument("--summary", help="a file for this run's counts, as JSON, for the workflow's report")
     args = parser.parse_args()
     # flow_scene imports this module by name; run as a script, this is __main__
     sys.modules.setdefault("export_usd", sys.modules[__name__])
@@ -1038,6 +1057,10 @@ def main():
 
     log(f"{len(done)} designs exported, {len(failed)} skipped (the solver failed), "
         f"{len(broken)} could not be exported, {len(pending)} still pending")
+    if args.summary:
+        with open(args.summary, "w") as out:
+            json.dump({"exported": len(done), "failed": len(failed), "broken": len(broken),
+                       "pending": len(pending), "in_stage": len(load_manifest(args.stage_dir))}, out)
     for case_dir in writing:
         log(f"::warning::{case_dir} has its results.out but its solver has not finished writing the case "
             f"(no exit_code, no case/case.foam), so it was not exported")
@@ -1046,8 +1069,10 @@ def main():
     if broken:
         sys.exit(f"::error::{len(broken)} solved cases could not be exported (the warnings above say why); "
                  f"{len(done)} were")
-    if not done and not load_manifest(args.stage_dir):
-        sys.exit(f"::error::No solved case under {args.source}: nothing to show")
+    # the designs of an earlier export do not make this one a success
+    if not done:
+        sys.exit(f"::error::No solved case under {args.source}: this run exported nothing "
+                 f"({len(failed)} failed in the solver, {len(pending)} not finished)")
 
 
 if __name__ == "__main__":

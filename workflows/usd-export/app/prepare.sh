@@ -11,6 +11,8 @@
 #   RESULTS_SOURCE, RESULTS_FORMAT, FOLLOW_MINUTES    the results group
 #   STAGE_DIRECTORY, STAGE_COLUMNS, STAGE_FLOW        the stage group
 #   INSTALL_DIR       where the exporter's Python is installed (default ~/pw/software)
+#   RESOURCE_IP       the resource's login host: on a NOAA system an install directory left
+#                     at its default moves to the cluster's shared software directory
 #   SCHEDULER         true when the export is submitted to the scheduler
 #   WALLTIME          the SLURM walltime of a submitted export; the following must fit in it
 #   OUTPUTS           the file the workflow collects KEY=value outputs from
@@ -99,6 +101,16 @@ fi
 if [ -n "${install_dir}" ]; then
     export service_parent_install_dir="${install_dir}"
 fi
+# NOAA home directories are small: an install directory left at its default goes to the
+# cluster's shared software tree when this account can write there (probed by creating
+# the directory: the trees are group- or ACL-writable and list as root-owned)
+if [ -z "${install_dir}" ] || [ "${install_dir}" = "${HOME}/pw/software" ]; then
+    shared=$(bash tools/utils/shared-software-dir.sh "${RESOURCE_IP}") || exit 1
+    if [ -n "${shared}" ] && mkdir -p "${shared}/usd-export" 2> /dev/null; then
+        export service_parent_install_dir="${shared}"
+        echo "::notice::Installing under the shared software directory ${shared}"
+    fi
+fi
 env_file="${PWD}/usd-env.sh"
 bash tools/utils/prepare-env.sh "usd export tools" "${env_file}" \
     workflows/usd-export/app/install-usd-tools.sh python < "${python_load}" || exit 1
@@ -118,11 +130,13 @@ if ! (source "${env_file}" && python "${export_app}/export_usd.py" --check "${ar
 fi
 
 exit_file="${PWD}/export.exit"
-rm -f "${exit_file}"
+summary_file="${PWD}/export.summary"
+rm -f "${exit_file}" "${summary_file}"
 {
     printf 'export_app=%q\n' "${export_app}"
     printf 'env_file=%q\n' "${env_file}"
     printf 'exit_file=%q\n' "${exit_file}"
+    printf 'summary_file=%q\n' "${summary_file}"
     printf 'arguments=('
     printf ' %q' "${arguments[@]}"
     printf ' )\n'

@@ -35,7 +35,7 @@ jobs:
             FOLLOW_MINUTES="${{ inputs.results.follow_minutes }}" STAGE_DIRECTORY="${{ inputs.stage.directory }}" \
             STAGE_COLUMNS="${{ inputs.stage.columns }}" STAGE_FLOW="${{ inputs.stage.flow }}" \
             INSTALL_DIR="${{ inputs.software.install_dir }}" SCHEDULER="${{ inputs.cluster.scheduler }}" \
-            WALLTIME="${{ inputs.cluster.slurm.time }}" \
+            WALLTIME="${{ inputs.cluster.slurm.time }}" RESOURCE_IP="${{ inputs.resource.ip }}" \
             OUTPUTS="${OUTPUTS}" bash workflows/usd-export/app/prepare.sh python-load.sh
 
   export:
@@ -166,7 +166,7 @@ jobs:
             min: 0
             max: 1440
             step: 1
-            tooltip: Set it when the study is still running, so cases appear in the desktop as they finish, and a case solved again is exported again. A doe-openfoam study ends the export early, once its results.csv exists and every case has finished. Submitted to the scheduler, the minutes must be fewer than the walltime, which the run checks before it submits.
+            tooltip: Set it when the study is still running, so cases appear in the desktop as they finish, and a case solved again is exported again. A doe-openfoam study ends the export early, once its results.csv exists and every case has finished. Submitted to the scheduler, the minutes must be fewer than the walltime; the run checks a SLURM walltime before it submits, a PBS one is yours to size.
       stage:
         type: group
         label: Stage

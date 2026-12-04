@@ -50,7 +50,7 @@ refuses fails the run there, with nothing queued.
 |---|---|---|
 | `general` | activate.parallel.works and other platforms | |
 | `hsp` | activate.hpc.mil | the hsp submitter and cluster form (account, QoS, node type) |
-| `noaa` | noaa.parallel.works | the noaa submitter and cluster form (account, QoS, tasks, nodes); point the install directory away from the small home |
+| `noaa` | noaa.parallel.works | the noaa submitter and cluster form (account, QoS, tasks, nodes); an install directory left at its default goes to the cluster's shared software directory when writable |
 
 ## Where a study's cases are
 
@@ -128,8 +128,9 @@ process or endpoint behind. Remove a study with `rm -rf <stage directory>`; the
 exporter's Python stays under `<install directory>/usd-export` for later runs.
 
 A run fails when a solved case cannot be exported (its warning names the case and the
-error), even though the other cases were exported, and when the results directory
-holds no solved case and the stage is still empty. A cancel, a `scancel` or the
+error), even though the other cases were exported, and when it exported nothing,
+whatever earlier exports left in the stage. The run's notice gives the designs this
+run exported and the total the stage holds. A cancel, a `scancel` or the
 walltime ends the exporter with the job and is recorded as a failed run; the designs
 written until then stay in the stage.
 

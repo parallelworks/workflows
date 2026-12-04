@@ -10,6 +10,15 @@ session outlives the run until `pw sessions stop <name>`. Copy
 node it schedules itself. The rule is in AGENTS.md, "Desktops"; the Isaac Sim facts are
 in [../software/omniverse-isaac-sim.md](../software/omniverse-isaac-sim.md).
 
+**What is proven** (2026-12-04): the login-node route up to the application's start,
+its failure path and its cancel, on real runs. The compute-node route is written and
+was checked two ways short of a run: against a session the platform had queued (its
+record, its scheduler job, stopping it), and with the platform calls stubbed on a real
+node (the display picked among three, the application started and stopped through the
+worker). No scheduler was up to run it end to end, so read every compute-node
+statement below as the design until `tests/general-desktop/*-compute.csv` has a
+passing row.
+
 ## The jobs
 
 1. **preprocessing** on the login node, as everywhere: checkout, `inputs.sh`, the
@@ -41,7 +50,8 @@ The session's display is not in the session's record, and nothing in the VNC ser
 command line or environment names the session. On the login node it is the one `Xvnc`
 of the user that was not running before `pw sessions create`; two new ones fail the run.
 On a compute node it is the `Xvnc` whose environment carries the worker's scheduler job
-id (`SLURM_JOB_ID`, `PBS_JOBID`), which is exact because the worker is the session's own.
+id (`SLURM_JOB_ID`, `PBS_JOBID`): the worker is the session's own, and its job's only
+command is the agent that starts the VNC server.
 
 ## The form
 
@@ -49,8 +59,8 @@ The resource, then a `cluster` group hidden when the resource has no scheduler:
 `Submit to the scheduler` with the shared wording, then what the platform's scheduling
 takes instead of a SLURM or PBS block: an **Environment** (empty: the one named after the
 scheduler's default partition or queue, which the platform detects for each), an
-optional walltime (empty: the environment's default; an environment has a maximum the
-platform enforces), cores, GPUs, scheduler directives, and a key=value editor for the
+optional walltime (empty: the environment's default, which the platform applied to a
+session scheduled without one; an environment has a maximum it enforces), cores, GPUs, scheduler directives, and a key=value editor for the
 environment's other parameters. One `general` variant serves every platform, because a
 site's scheduler settings live in its environments, not in the YAML.
 

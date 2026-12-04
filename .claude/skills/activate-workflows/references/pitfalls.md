@@ -888,10 +888,6 @@
   `cleanup` column the verdict. A cancel test needs work that is still going: an
   export following a finished study ended by itself before the cancel
   (`a30gpuserver-cancel`, first row).
-- **`pgrep -f <pattern>` run through `pw ssh` counts its own shell**, whose command
-  line holds the pattern: a check for leftovers read 2 where `ps` showed none. Bracket
-  one character (`pgrep -f "export_usd[.]py"`), as the runner's leftover check does.
-
 - **Code-delivery mistakes:** don't base64-embed; if you used the no-write-access
   copy step, remember it must be swapped for the (currently commented) checkout once
   the branch is merged.

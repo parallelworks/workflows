@@ -20,6 +20,7 @@
 # start reads desktop_app, desktop_stage, service_parent_install_dir, software_sif and
 # software_sif_registry from inputs.sh.
 set -o pipefail
+set -x
 
 command="$1"
 shift

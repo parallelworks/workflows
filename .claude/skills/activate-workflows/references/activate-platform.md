@@ -1046,8 +1046,9 @@ pw ssh worker/<worker id> "<command>"        # on the worker's node; the remote 
 - **An environment is a partition or queue with limits and defaults.** The platform
   detects one per partition, named after it; owners add others. `pw environments get`
   lists the parameters `--param` takes: `numNodes`, `ntasks`, `cpusPerTask`, `walltime`
-  (required, capped by the environment's maximum), `account`, `qos`, `exclusive` (on by
-  default) and `schedulerDirectives` (`#SBATCH` or `#PBS` lines).
+  (required, capped by the environment's maximum; a session scheduled without one got
+  the environment's default), `account`, `qos`, `exclusive` (on by default) and
+  `schedulerDirectives` (`#SBATCH` or `#PBS` lines).
 - **A session scheduled through an environment gets a worker of its own**, named after
   the session. The scheduler job is `pw-worker-<worker id>`: `--nodes=1 --ntasks=1
   --exclusive`, the walltime, and one command, `~/pw/pw agent start-worker` (read from

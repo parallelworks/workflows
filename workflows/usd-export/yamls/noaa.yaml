@@ -9,8 +9,9 @@
 # fails when the export does (app/report.sh).
 # The noaa.parallel.works variant: the noaa submitter and its cluster form (SLURM
 # account, QoS, tasks and nodes for the RDHPCS systems). The exporter's Python is about
-# 1.5 GB: the NOAA home directories are small, so point the install directory at a
-# project or scratch directory the compute nodes see.
+# 1.5 GB and the NOAA home directories are small: an install directory left at its
+# default goes to the cluster's shared software tree (/contrib/pw, /usw/rdhpcs/software/pw,
+# /app/pw) when this account can write there (app/prepare.sh).
 permissions:
   - '*'
 
@@ -39,7 +40,7 @@ jobs:
             FOLLOW_MINUTES="${{ inputs.results.follow_minutes }}" STAGE_DIRECTORY="${{ inputs.stage.directory }}" \
             STAGE_COLUMNS="${{ inputs.stage.columns }}" STAGE_FLOW="${{ inputs.stage.flow }}" \
             INSTALL_DIR="${{ inputs.software.install_dir }}" SCHEDULER="${{ inputs.cluster.scheduler }}" \
-            WALLTIME="${{ inputs.cluster.slurm.time }}" \
+            WALLTIME="${{ inputs.cluster.slurm.time }}" RESOURCE_IP="${{ inputs.resource.ip }}" \
             OUTPUTS="${OUTPUTS}" bash workflows/usd-export/app/prepare.sh python-load.sh
 
   export:
@@ -204,7 +205,7 @@ jobs:
             min: 0
             max: 1440
             step: 1
-            tooltip: Set it when the study is still running, so cases appear in the desktop as they finish, and a case solved again is exported again. A doe-openfoam study ends the export early, once its results.csv exists and every case has finished. Submitted to the scheduler, the minutes must be fewer than the walltime, which the run checks before it submits.
+            tooltip: Set it when the study is still running, so cases appear in the desktop as they finish, and a case solved again is exported again. A doe-openfoam study ends the export early, once its results.csv exists and every case has finished. Submitted to the scheduler, the minutes must be fewer than the walltime; the run checks a SLURM walltime before it submits, a PBS one is yours to size.
       stage:
         type: group
         label: Stage
@@ -246,4 +247,4 @@ jobs:
             type: string
             label: Install directory
             default: ${HOME}/pw/software
-            description: The NOAA home directories are small; point this at a project or scratch directory the compute nodes see.
+            description: Left at this default, the install goes to the cluster's shared software directory when your account can write there; otherwise point it at a project or scratch directory, the NOAA homes being small.

@@ -27,6 +27,7 @@
 # isaac-sim.log and, once Kit is ready, isaac-sim.ready, which makes cancel.sh leave the
 # session running.
 set -eo pipefail
+set -x
 
 node_script="workflows/omniverse/app/desktop-node.sh"
 log="${PWD}/isaac-sim.log"
@@ -63,12 +64,17 @@ on_node() {
     fi
 }
 
+# "<display> <X authority file>" lines only, whatever else the node's shell prints
+displays() {
+    on_node displays "$@" | grep -E '^[0-9]+( |$)' || true
+}
+
 # The environment named after the scheduler's default partition or queue, which the
 # platform detects for every one of them
 default_environment() {
     case "${resource_scheduler_type}" in
-        slurm) sinfo -h -o '%P' 2> /dev/null | sed -n 's/\*$//p' | head -n 1 ;;
-        pbs) qmgr -c 'list server default_queue' 2> /dev/null | sed -n 's/.*default_queue = //p' | head -n 1 ;;
+        slurm) sinfo -h -o '%P' 2> /dev/null | sed -n 's/\*$//p' | head -n 1 || true ;;
+        pbs) qmgr -c 'list server default_queue' 2> /dev/null | sed -n 's/.*default_queue = //p' | head -n 1 || true ;;
     esac
 }
 
@@ -96,7 +102,11 @@ if [ "${cluster_scheduler:-false}" = true ]; then
     directives=""
     if [[ "${cluster_gpus:-0}" =~ ^[0-9]+$ ]] && [ "${cluster_gpus:-0}" -gt 0 ]; then
         case "${resource_scheduler_type}" in
-            pbs) directives="#PBS -l select=1:ncpus=${cluster_cpus:-1}:ngpus=${cluster_gpus}" ;;
+            pbs)
+                cores="${cluster_cpus:-1}"
+                [[ "${cores}" =~ ^[0-9]+$ ]] && [ "${cores}" -gt 0 ] || cores=1
+                directives="#PBS -l select=1:ncpus=${cores}:ngpus=${cluster_gpus}"
+                ;;
             *) directives="#SBATCH --gres=gpu:${cluster_gpus}" ;;
         esac
     fi
@@ -119,7 +129,7 @@ if [ "${cluster_scheduler:-false}" = true ]; then
     where="a compute node of the environment ${environment}"
     echo "Scheduling the desktop session ${session_name} on ${session_resource} through the environment ${environment}; it starts when the scheduler job does"
 else
-    before="$(on_node displays)"
+    before="$(displays)"
     echo "Starting the desktop session ${session_name} on ${session_resource}"
 fi
 
@@ -167,11 +177,11 @@ new=""
 for _ in $(seq 1 30); do
     # a pw ssh that fails once is tried again by the loop, not the end of the step
     if [ -s worker.id ]; then
-        new="$(on_node displays "${job}" || true)"
+        new="$(displays "${job}")"
         # A scheduler that does not pass its job id down still leaves one VNC server on a node of its own
-        [ -n "${new}" ] || new="$(on_node displays || true)"
+        [ -n "${new}" ] || new="$(displays)"
     else
-        new="$(comm -13 <(echo "${before}") <(on_node displays) | sed '/^$/d')"
+        new="$(comm -13 <(echo "${before}") <(displays) | sed '/^$/d')"
     fi
     [ -n "${new}" ] && break
     sleep 2
@@ -191,6 +201,8 @@ echo "Isaac Sim's output goes to ${log}"
 
 budget=$(( ${ready_minutes:-15} * 60 ))
 start=${SECONDS}
+# the wait is not traced: one line every five seconds for minutes
+set +x
 until grep -q "app ready" "${log}" 2> /dev/null; do
     if [ -f isaac-sim.exit ]; then
         tail -n 20 "${log}"

@@ -56,6 +56,16 @@
 
 ## Inputs and expressions
 
+- **A path typed with `~` reaches the scripts as typed** (verified 2026-12-04,
+  `workflows/usd-export`, `workflows/omniverse`): a form value lands between double
+  quotes, in `inputs.sh` or in a step's `VAR="${{ inputs.x }}"`, where the shell expands
+  `${HOME}` and leaves `~` alone. `realpath -m "~/pw/x"` then makes
+  `<job dir>/~/pw/x`, and `[ -d "~/pw/x" ]` is false for a directory that exists. A
+  form whose defaults, tooltips or README show `~` paths expands it itself, in the one
+  script that checks the form (`case "$p" in "~") p="${HOME}" ;; "~/"*)
+  p="${HOME}/${p#\~/}" ;; esac`), and hands the expanded value on (appended to
+  `inputs.sh`, or baked into the script it writes). The test gives its paths with `~`.
+
 - **A shown input without `label:` renders as its key name capitalized**
   (`Scheduler_directives`; verified 2026-10-19 on activate.parallel.works). `description:`
   is always visible under the label, `tooltip:` only behind the ?, so the sentence a user
@@ -862,6 +872,25 @@
   Match on the process name (`pgrep -x`, `pkill -x`) where there is one.
 
 ## Code delivery and tests
+
+- **A value first checked in the submitted script fails after the queue, not before
+  it** (verified 2026-12-04, `workflows/usd-export`): the exporter's own argument
+  parser was the only check of four form values, so a bad one cost a scheduler wait
+  and showed up as "the export exited with status 2". Give the program a check-only
+  mode (`export_usd.py --check`: parse and validate the arguments, import everything
+  the real run imports, exit) and run it in preprocessing with the very arguments the
+  job will get, in the environment the job will use. One parser, no second list of
+  rules in shell, and a missing Python package fails there too.
+- **A test whose run cannot fail proves nothing about what it left** (verified
+  2026-12-04): an export "completes" with five designs or six. `_test.verify` snippets
+  run on the resource after a passing run and before teardown and fail the test by
+  name; `_test.cancel_when` cancels a run at a moment the test names and makes the
+  `cleanup` column the verdict. A cancel test needs work that is still going: an
+  export following a finished study ended by itself before the cancel
+  (`a30gpuserver-cancel`, first row).
+- **`pgrep -f <pattern>` run through `pw ssh` counts its own shell**, whose command
+  line holds the pattern: a check for leftovers read 2 where `ps` showed none. Bracket
+  one character (`pgrep -f "export_usd[.]py"`), as the runner's leftover check does.
 
 - **Code-delivery mistakes:** don't base64-embed; if you used the no-write-access
   copy step, remember it must be swapped for the (currently commented) checkout once

@@ -21,6 +21,14 @@
 - **Keep the ghcr package public.** An anonymous pull of a private package fails with
   403 `unauthorized`; verify with an anonymous manifest request before shipping a
   workflow that references it.
+- **`oras pull` writes the file under its final name while it downloads** (seen
+  2026-12-04: an 11 GB SIF growing in place for three minutes). A run canceled during
+  the pull leaves a partial file, and a controller that tests `[ -s "${sif}" ]` takes it
+  for the image on every later run. Pull into a directory of its own beside the
+  destination and `mv` the finished file into place, under a `flock` so a second run
+  started meanwhile waits instead of pulling too
+  (`workflows/omniverse/omniverse-singularity/controller.sh`). `oras_pull_file` itself
+  does not do this yet, so the other controllers that call it still pull in place.
 
 ## Why SIF instead of a tarballed sandbox
 

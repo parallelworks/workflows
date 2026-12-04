@@ -101,8 +101,9 @@ if [ "${cluster_scheduler:-false}" = true ]; then
         esac
     fi
     typed="$(sed -e 's/[[:space:]]*$//' -e '/^$/d' "${cluster_directives_file}" 2> /dev/null || true)"
+    newline=$'\n'
     if [ -n "${typed}" ]; then
-        directives="${directives:+${directives}"$'\n'"}${typed}"
+        directives="${directives:+${directives}${newline}}${typed}"
     fi
     if [ -n "${directives}" ]; then
         create+=(--param "schedulerDirectives=${directives}")

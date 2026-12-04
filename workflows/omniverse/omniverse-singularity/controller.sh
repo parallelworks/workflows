@@ -32,16 +32,29 @@ if [ -n "${software_sif}" ]; then
 else
     container_sif="${service_parent_install_dir}/omniverse/containers/isaac-sim-${software_sif_registry##*:}.sif"
     mkdir -p "$(dirname "${container_sif}")"
+    # oras writes the file where it lands, 11 GB over several minutes: it is pulled into
+    # a directory of its own and moved here whole, so a run canceled mid-pull leaves no
+    # partial image for the next run to take as the image. The lock makes a second run
+    # started meanwhile wait and find it, and anything still in the pull directory is
+    # then a canceled run's
+    exec 8> "${container_sif}.lock"
+    flock 8
     if ! [ -s "${container_sif}" ]; then
         echo "::group::Isaac Sim SIF Download"
-        oras_pull_file "${software_sif_registry}" "$(basename "${container_sif}")" "${container_sif}"
-        if ! [ -s "${container_sif}" ]; then
+        pull_dir="$(dirname "${container_sif}")/.pull"
+        rm -rf "${pull_dir}"
+        mkdir -p "${pull_dir}"
+        oras_pull_file "${software_sif_registry}" "$(basename "${container_sif}")" "${pull_dir}/$(basename "${container_sif}")"
+        if ! [ -s "${pull_dir}/$(basename "${container_sif}")" ]; then
             echo "::error title=Error::Failed to download ${container_sif}"
             exit 1
         fi
-        chmod a+r "${container_sif}"
+        chmod a+r "${pull_dir}/$(basename "${container_sif}")"
+        mv "${pull_dir}/$(basename "${container_sif}")" "${container_sif}"
+        rmdir "${pull_dir}"
         echo "::endgroup::"
     fi
+    flock -u 8
 fi
 
 # The GUI launcher for a desktop session, beside the image it starts, and the script

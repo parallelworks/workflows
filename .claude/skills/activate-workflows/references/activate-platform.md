@@ -34,6 +34,7 @@ documented here, **trust the docs and fix this file** (Step 5 of the methodology
 9. Getting your workflow code onto the node (`parallelworks/checkout`)
 10. Endpoints: `pw endpoints run`, tokens, naming, lifecycle, probing, path-based endpoints
 11. AI agents and LLM-backed services: the platform LLM endpoint, `PW_API_KEY` (pw-auth.md), `--openai`, Ollama
+12. Desktop sessions, environments and workers: `pw sessions`, where a session runs, what its record holds, the scheduler job behind one
 
 ---
 
@@ -1019,3 +1020,60 @@ command instead: `pw ssh c "echo <b64> | base64 -d | curl --data-binary @- http:
   platform with `"<model> does not support tools"` (its plain
   `/v1/chat/completions` works fine) — this is the agentic client, not a tunnel
   failure. Verify agentic chat with a tools-capable model (e.g. `qwen3:0.6b`).
+
+---
+
+## 12. Desktop sessions, environments and workers
+
+The platform's own way to put a desktop, and a scheduler job, behind a name. Docs:
+[desktop sessions](https://parallelworks.com/docs/run/sessions/desktops),
+[environments](https://parallelworks.com/docs/compute/environments),
+[workers](https://parallelworks.com/docs/run/workers). A workflow uses them from a plain
+step with `permissions: ['*']`; the shape is [shapes/desktop.md](shapes/desktop.md).
+Verified 2026-12-04 on an `existing` SLURM cluster, CLI and agent v7.143.
+
+```bash
+pw sessions create --type desktop --name <name> --wait <resource>          # on the login node
+pw sessions create --type desktop --name <name> --wait \
+    --environment <env> --param walltime=01:00:00 --param cpusPerTask=8 <resource>   # on a compute node
+pw sessions ls -o json            # a line of text, not JSON, when there are none
+pw sessions stop <name>
+pw environments ls --cluster <resource>;  pw environments get --cluster <resource> <env>
+pw workers ls [-o json];  pw workers get -o json <id>;  pw workers delete <id>
+pw ssh worker/<worker id> "<command>"        # on the worker's node; the remote exit status comes back
+```
+
+- **An environment is a partition or queue with limits and defaults.** The platform
+  detects one per partition, named after it; owners add others. `pw environments get`
+  lists the parameters `--param` takes: `numNodes`, `ntasks`, `cpusPerTask`, `walltime`
+  (required, capped by the environment's maximum), `account`, `qos`, `exclusive` (on by
+  default) and `schedulerDirectives` (`#SBATCH` or `#PBS` lines).
+- **A session scheduled through an environment gets a worker of its own**, named after
+  the session. The scheduler job is `pw-worker-<worker id>`: `--nodes=1 --ntasks=1
+  --exclusive`, the walltime, and one command, `~/pw/pw agent start-worker` (read from
+  the queued job's script). The session's VNC server is therefore expected to be a
+  process of that job and to carry its `SLURM_JOB_ID`, which is how
+  `workflows/omniverse/app/desktop-node.sh` picks the display; **not yet seen running**:
+  the job stayed pending, the cluster's only node being down that day.
+- **The session's record says where it is**: `scheduling.workerId`,
+  `scheduling.schedulerJobId`, `scheduling.environmentName` and `scheduling.status`
+  (`queued` while the job waits, with the session itself `scheduling`). A login-node
+  session has no `scheduling` block. Neither record names the X display.
+- **Stopping the session is the teardown, queued or running**: `pw sessions stop` on a
+  session whose job was still pending removed the session and cancelled the job within
+  ten seconds; its worker stays listed as `stopped` for about an hour, so a check for
+  leftovers looks at the status, not at the list being empty. A worker requested with
+  `pw workers create` is the opposite: it outlives its sessions until `pw workers
+  delete`, so a workflow that wants the session to be the only handle lets the session
+  create the worker.
+- **A login-node session's VNC server is a child of the cluster's agent**
+  (`pw agent start-existing` on an `existing` cluster), started as
+  `Xvnc :N -auth ~/.vnc/xauth-N -rfbunixpath ~/.vnc/pw-rfb-N.sock`; the desktop gets
+  `DISPLAY`, `XAUTHORITY` and `PW_GPU_MODE`. The session's websocket socket is
+  `~/.vnc/pw-websockify-<session id>.sock`, the only file that carries its id.
+- **The CLI's upgrade notice goes to stderr**, so `$(pw ssh ... )` and `-o json` output
+  stay clean when a newer CLI exists.
+- **A dry run needs the resource up**: `pw workflows run --dry-run` against a stopped
+  cluster fails with `Compute resource is stopped or disconnected`, before it looks at
+  the YAML.
+

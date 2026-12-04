@@ -27,7 +27,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: omniverse-usd-export
+          branch: omniverse-usd-export-alvaro
           sparse_checkout:
             - workflows/omniverse/app
             - workflows/omniverse/omniverse-singularity

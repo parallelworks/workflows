@@ -24,7 +24,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: omniverse-usd-export
+          branch: omniverse-usd-export-alvaro
           sparse_checkout:
             - workflows/usd-export/app
             - tools/utils
@@ -50,7 +50,7 @@ jobs:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
       - name: Export to USD
-        uses: github/parallelworks/workflows@omniverse-usd-export
+        uses: github/parallelworks/workflows@omniverse-usd-export-alvaro
         with:
           $yaml: workflows/script_submitter/v3.6/hsp.yaml
           resource: ${{ inputs.resource }}

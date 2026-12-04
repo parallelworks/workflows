@@ -1,11 +1,11 @@
 """Exports solved openfoam-naca cases to an OpenUSD stage the Omniverse desktop follows.
 
     python export_usd.py --source DIR --stage-dir DIR [--format F] [--columns N] [--follow-minutes M]
-                         [--flow best|none|DESIGN]
+                         [--flow best|none|DESIGN] [--check]
 
 Every case directory under DIR (a directory holding case/case.foam, as openfoam-naca,
-doe-openfoam and dakota-openfoam leave them) that has a results.out becomes one design
-file, <stage-dir>/designs/<id>.usdc: the flow on the mid plane around the airfoil (the
+doe-openfoam and dakota-openfoam leave them) whose solver has finished with a
+results.out becomes one design file, <stage-dir>/designs/<id>.usdc: the flow on the mid plane around the airfoil (the
 solver's points, with velocity, pressure and eddy viscosity as primvars, colored by
 textures resampled from the fields), the airfoil extruded across the plane and colored
 by its pressure coefficient, streamlines seeded upstream, and a label with the design
@@ -17,13 +17,25 @@ change shows designs as they are exported.
 
 With --follow-minutes M the export keeps scanning DIR for cases that finish, and stops
 when none has finished for M minutes or, for a doe-openfoam study, when its results.csv
-exists and every case has finished. Values are the raw fields of the last time step
-plus their colors; colors use fixed ranges scaled by the freestream, so designs compare.
+exists and every case has finished. A case solved again is exported again. Values are
+the raw fields of the last time step plus their colors; colors use fixed ranges scaled
+by the freestream, so designs compare.
+
+A case is finished when its solver has written everything, not when results.out
+appears: openfoam-naca writes results.out as soon as the coefficients are known and
+only then reconstructs a decomposed case, so the marker is the exit_code its case.sh
+writes last (case/case.foam for a case solved with simulator.sh alone). A decomposed
+case that was never reconstructed is read from its processor directories.
 
 <stage-dir>/flow.usda shows one design in 3D and animated (flow_scene.py): the wing on a
 wall, streamtubes and tracer particles moving with the solved field. --flow picks the
 design: best (the highest lift to drag ratio, the default, which moves to a better
 design as one is exported), a design name, or none.
+
+--check validates the arguments and the Python environment (the imports above and
+flow_scene's, the OpenUSD release) and exits without exporting: the workflow's
+preprocessing runs it on the login node, so a bad value fails the run before the job is
+submitted.
 """
 
 import argparse
@@ -48,6 +60,7 @@ import vtkmodules.vtkFiltersFlowPaths as fp
 import vtkmodules.vtkFiltersGeneral as fg
 import vtkmodules.vtkFiltersSources as fsrc
 import vtkmodules.vtkIOGeometry as iog
+import vtkmodules.vtkIOParallel as iop
 from pxr import Gf, Kind, Sdf, Usd, UsdGeom, UsdLux, UsdShade, Vt
 
 # The plane around the airfoil that every design shows, in chords
@@ -59,6 +72,8 @@ SEEDS = 16
 TEX_W = 2048
 NU_DEFAULT = 1e-5
 UINF_DEFAULT = 10.0
+# The OpenUSD release of the Kit the omniverse desktop runs (install-usd-tools.sh pins it)
+USD_RELEASE = "25.11"
 
 FIELDS = {
     "velocity": {"title": "Velocity magnitude / freestream", "range": (0.0, 1.6), "map": "turbo"},
@@ -163,8 +178,42 @@ def blocks(data):
     return found
 
 
+def latest_time(directory):
+    """The largest time directory name under directory, 0 when it holds only 0/."""
+    latest = 0.0
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return latest
+    for name in names:
+        try:
+            value = float(name)
+        except ValueError:
+            continue
+        if os.path.isdir(os.path.join(directory, name)):
+            latest = max(latest, value)
+    return latest
+
+
+def case_layout(root):
+    """(decomposed, time) of an OpenFOAM case: whether its latest time step is only in
+    the processor directories (solved in parallel and not reconstructed), and that time
+    step. A case whose only time is 0 has no solution to show."""
+    top = latest_time(root)
+    parts = glob.glob(os.path.join(glob.escape(root), "processor[0-9]*"))
+    split = min((latest_time(part) for part in parts), default=0.0)
+    if max(top, split) <= 0:
+        raise RuntimeError(f"{root}: no solved time step, only the initial fields")
+    return split > top, max(top, split)
+
+
 def read_foam(foam):
-    reader = iog.vtkOpenFOAMReader()
+    decomposed, expected = case_layout(os.path.dirname(foam))
+    if decomposed:
+        reader = iop.vtkPOpenFOAMReader()
+        reader.SetCaseType(0)
+    else:
+        reader = iog.vtkOpenFOAMReader()
     reader.SetFileName(foam)
     reader.UpdateInformation()
     reader.CreateCellToPointOn()
@@ -177,6 +226,8 @@ def read_foam(foam):
     if times is None or times.GetNumberOfTuples() == 0:
         raise RuntimeError(f"{foam}: no time steps")
     last = times.GetValue(times.GetNumberOfTuples() - 1)
+    if abs(last - expected) > 1e-6 * max(1.0, expected):
+        raise RuntimeError(f"{foam}: the reader's last time step is {last:g} and the case's is {expected:g}")
     reader.UpdateTimeStep(last)
     reader.Update()
     found = blocks(reader.GetOutput())
@@ -222,8 +273,11 @@ def airfoil_contour(wall, mesh):
     cut = fc.vtkCutter()
     cut.SetInputData(wall)
     cut.SetCutFunction(plane)
+    # a decomposed case's wall comes in one piece per processor, sharing no points
+    clean = fc.vtkCleanPolyData()
+    clean.SetInputConnection(cut.GetOutputPort())
     strip = fc.vtkStripper()
-    strip.SetInputConnection(cut.GetOutputPort())
+    strip.SetInputConnection(clean.GetOutputPort())
     strip.JoinContiguousSegmentsOn()
     strip.Update()
     out = strip.GetOutput()
@@ -794,14 +848,23 @@ def find_cases(source):
 
 
 def case_state(case_dir):
-    if os.path.isfile(os.path.join(case_dir, "results.out")):
-        return "solved"
-    if os.path.isfile(os.path.join(case_dir, "exit_code")):
-        return "failed"
-    return "pending"
+    """(state, signature). solved: results.out is there and the solver has finished
+    writing the case, which exit_code says (case.sh writes it after simulator.sh ends)
+    or, for a case solved with simulator.sh alone, case/case.foam (its last act).
+    results.out alone is not enough: it is written before a decomposed case is
+    reconstructed. The signature changes when the case is solved again."""
+    results = os.path.join(case_dir, "results.out")
+    finished = os.path.isfile(os.path.join(case_dir, "exit_code"))
+    try:
+        stat = os.stat(results)
+    except OSError:
+        return ("failed" if finished else "pending"), None
+    if finished or os.path.isfile(os.path.join(case_dir, "case", "case.foam")):
+        return "solved", (stat.st_mtime_ns, stat.st_size)
+    return "writing", None
 
 
-def export_case(case_dir, source, stage_dir, manifest, columns, reader):
+def export_case(case_dir, source, stage_dir, manifest, columns, reader, again=False):
     rel = os.path.relpath(case_dir, source)
     design_id = os.path.basename(os.path.abspath(source)) if rel == "." else rel
     prim = prim_name(design_id)
@@ -823,8 +886,8 @@ def export_case(case_dir, source, stage_dir, manifest, columns, reader):
         json.dump(manifest, open(tmp, "w"), indent=1)
         os.replace(tmp, os.path.join(stage_dir, "designs.json"))
         write_study(stage_dir, manifest, columns)
-    log(f"exported {design_id}: {len(data['points'])} points, {len(data['curves'])} streamlines, "
-        f"{time.time() - started:.1f} s -> {file}")
+    log(f"exported {design_id}{' again (solved again)' if again else ''}: time step {data['time']:g}, "
+        f"{len(data['points'])} points, {len(data['curves'])} streamlines, {time.time() - started:.1f} s -> {file}")
     return data
 
 
@@ -889,12 +952,32 @@ def main():
     parser.add_argument("--poll-seconds", type=float, default=10)
     parser.add_argument("--flow", default="best",
                         help="the design flow.usda animates: best (highest lift to drag), a design name, or none")
+    parser.add_argument("--check", action="store_true",
+                        help="validate the arguments and the Python environment, then exit")
     args = parser.parse_args()
     # flow_scene imports this module by name; run as a script, this is __main__
     sys.modules.setdefault("export_usd", sys.modules[__name__])
 
+    if not 1 <= args.columns <= 32:
+        sys.exit(f"::error::Designs per row must be a whole number from 1 to 32, got {args.columns}")
+    if not 0 <= args.follow_minutes <= 1440:
+        sys.exit(f"::error::The minutes to keep exporting must be from 0 to 1440, got {args.follow_minutes:g}")
+    if not args.flow.strip() or any(c.isspace() for c in args.flow.strip()):
+        sys.exit(f"::error::The animated flow design must be best, none or a design name such as case_3 or "
+                 f"iter_2/case_1, got '{args.flow}'")
+    args.flow = args.flow.strip()
     if not os.path.isdir(args.source):
         sys.exit(f"::error::The results directory {args.source} does not exist")
+    if args.check:
+        import flow_scene  # noqa: F401
+        from PIL import Image, ImageDraw, ImageFont  # noqa: F401
+        release = "{}.{:02d}".format(*Usd.GetVersion()[1:])
+        if release != USD_RELEASE:
+            log(f"::warning::This Python has OpenUSD {release}; Isaac Sim 6.2 reads {USD_RELEASE}, and a newer "
+                f"release can write files it cannot open")
+        log(f"inputs and Python environment are good: OpenUSD {release}, VTK {cc.vtkVersion.GetVTKVersion()}, "
+            f"{len(find_cases(args.source))} case directories under {args.source} now")
+        return
     for sub in ("designs", "labels", "legend", "textures"):
         os.makedirs(os.path.join(args.stage_dir, sub), exist_ok=True)
     manifest = load_manifest(args.stage_dir)
@@ -905,32 +988,48 @@ def main():
         shown = update_flow(args.stage_dir, manifest, args.flow, None, FORMATS[args.format])
     log(f"stage {os.path.join(args.stage_dir, 'study.usda')}, source {args.source}")
 
-    done, failed, broken = set(), set(), set()
+    # case directory -> the signature of the results it was exported from, or could not be
+    done, broken, failed = {}, {}, set()
     last_change = time.time()
     while True:
         cases = find_cases(args.source)
+        pending, writing = [], []
         for case_dir in cases:
-            if case_dir in done or case_dir in failed or case_dir in broken:
-                continue
-            state = case_state(case_dir)
+            state, signature = case_state(case_dir)
+            if state != "failed":
+                failed.discard(case_dir)
             if state == "failed":
-                failed.add(case_dir)
-                log(f"skipped {case_dir}: the solver failed (exit_code without results.out)")
-                last_change = time.time()
+                if case_dir not in failed:
+                    failed.add(case_dir)
+                    log(f"skipped {case_dir}: the solver failed (exit_code without results.out)")
+                    last_change = time.time()
             elif state == "solved":
+                if signature in (done.get(case_dir), broken.get(case_dir)):
+                    continue
+                again = case_dir in done
                 try:
                     data = export_case(case_dir, args.source, args.stage_dir, manifest, args.columns,
-                                       FORMATS[args.format])
-                    done.add(case_dir)
+                                       FORMATS[args.format], again)
+                    done[case_dir] = signature
+                    broken.pop(case_dir, None)
                     with lock(args.stage_dir):
                         manifest[:] = load_manifest(args.stage_dir)
+                        # flow.usda is built again when the design it shows was solved again
+                        if again and shown is not None and any(
+                                e["design"] == shown[0] and e["case_dir"] == os.path.abspath(case_dir)
+                                for e in manifest):
+                            shown = None
                         shown = update_flow(args.stage_dir, manifest, args.flow, shown, FORMATS[args.format],
                                             (os.path.abspath(case_dir), data))
                 except Exception as error:  # the other cases still export; the run fails at the end
-                    broken.add(case_dir)
+                    broken[case_dir] = signature
+                    done.pop(case_dir, None)
                     log(f"::warning::{case_dir} could not be exported: {error}")
                 last_change = time.time()
-        pending = [c for c in cases if c not in done and c not in failed and c not in broken]
+            else:
+                pending.append(case_dir)
+                if state == "writing":
+                    writing.append(case_dir)
         study_closed = os.path.isfile(os.path.join(args.source, "results.csv")) and not pending
         idle = time.time() - last_change
         if args.follow_minutes <= 0 or study_closed or idle > args.follow_minutes * 60:
@@ -939,6 +1038,9 @@ def main():
 
     log(f"{len(done)} designs exported, {len(failed)} skipped (the solver failed), "
         f"{len(broken)} could not be exported, {len(pending)} still pending")
+    for case_dir in writing:
+        log(f"::warning::{case_dir} has its results.out but its solver has not finished writing the case "
+            f"(no exit_code, no case/case.foam), so it was not exported")
     if args.flow not in ("none", "best") and shown is None:
         log(f"::warning::No design named {args.flow} in the stage, so flow.usda was not written")
     if broken:

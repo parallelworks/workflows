@@ -4,6 +4,46 @@ f_fail() {
     echo "::error title=Error::$1"
     exit 1
 }
+
+# A path typed with ~ is under the home directory. The form's values sit in double
+# quotes in inputs.sh, where the shell expands ${HOME} and leaves ~ alone; the expanded
+# value replaces it for the scripts that follow
+for name in service_parent_install_dir software_sif desktop_stage; do
+    value="${!name}"
+    case "${value}" in
+        "~") expanded="${HOME}" ;;
+        "~/"*) expanded="${HOME}/${value#\~/}" ;;
+        *) continue ;;
+    esac
+    printf -v "${name}" '%s' "${expanded}"
+    echo "export ${name}=\"${expanded}\"" >> inputs.sh
+done
+
+# The desktop form
+if [ -n "${desktop_app}" ]; then
+    case "${desktop_app}" in
+        physx|newton) ;;
+        *) f_fail "Unknown application '${desktop_app}': physx or newton" ;;
+    esac
+    if [ -n "${desktop_stage}" ]; then
+        case "${desktop_stage}" in
+            *[[:space:]]*) f_fail "The stage path cannot contain spaces (Kit splits its arguments on them), got '${desktop_stage}'" ;;
+            /*) ;;
+            *) f_fail "The stage must be an absolute path on the cluster (~ is your home directory), got '${desktop_stage}'" ;;
+        esac
+        case "${desktop_stage}" in
+            *.usd|*.usda|*.usdc) stage_dir="$(dirname "${desktop_stage}")" ;;
+            *) stage_dir="${desktop_stage}" ;;
+        esac
+        if ! mkdir -p "${stage_dir}" 2> /dev/null; then
+            f_fail "The stage's directory ${stage_dir} cannot be created by $(id -un) on $(hostname)"
+        fi
+    fi
+    if [ "${cluster_scheduler}" = true ] && [ -n "${cluster_time}" ] &&
+            ! [[ "${cluster_time}" =~ ^([0-9]+-)?[0-9]+(:[0-9]+){0,2}$ ]]; then
+        f_fail "The walltime must be HH:MM:SS or D-HH:MM:SS, got '${cluster_time}'"
+    fi
+fi
 # The render form; the builder has none of these
 if [ -n "${service_example}" ]; then
     case "${service_example}" in

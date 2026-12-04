@@ -43,6 +43,11 @@ case "${2:-}" in
     *) stage="$2"; passthrough=("${@:3}") ;;
 esac
 if [ -n "${stage}" ]; then
+    # A quoted ~ reaches here unexpanded
+    case "${stage}" in
+        "~") stage="${HOME}" ;;
+        "~/"*) stage="${HOME}/${stage#\~/}" ;;
+    esac
     # Kit splits the exec string below on spaces
     case "${stage}" in
         *[[:space:]]*) echo "The stage path cannot contain spaces: ${stage}" >&2; exit 1 ;;

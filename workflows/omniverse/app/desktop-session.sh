@@ -1,96 +1,201 @@
 #!/bin/bash
-# A platform desktop session on this node with Isaac Sim in it, for the desktop
-# workflow (yamls/general-desktop.yaml), which sources inputs.sh first.
+# A platform desktop session with Isaac Sim in it, for the desktop workflow
+# (yamls/general-desktop.yaml), which sources inputs.sh first and runs this on the
+# resource's login node, in the run's directory.
 #
-# pw sessions create starts the session's VNC server on this node, the resource's login
-# node. The display the session opened is the one Xvnc of this user that was not running
-# before; Isaac Sim is started on it through isaac-sim-gui.sh, detached, and the step
-# ends when Kit reports "app ready". Isaac Sim exits by itself when the session is
-# stopped, because its X server goes away, so stopping the session (the platform's
-# Sessions page, or pw sessions stop <name>) is the whole teardown.
+# pw sessions create starts the session on this node or, with cluster_scheduler, on a
+# compute node the platform schedules through one of the cluster's environments: it
+# submits the scheduler job (the session's worker), and the session starts when the job
+# does. Isaac Sim is then started on the session's display, by app/desktop-node.sh, run
+# here or on the worker's node through pw ssh worker/<id>, and the step ends when Kit
+# reports "app ready". The run's directory and the install directory must be on a file
+# system the compute node shares.
+#
+# The session's display is not in its record. On this node it is the one VNC server of
+# this user that was not running before the session was created; on a compute node it
+# is the one started inside the worker's scheduler job.
+#
+# Stopping the session (the Sessions page, or pw sessions stop <name>) is the whole
+# teardown: Isaac Sim exits when its X server goes away, and a scheduled session's
+# worker and scheduler job end with it. Before Isaac Sim is ready, cancel.sh does it:
+# written here first, run by the step's cleanup and by every failure below.
 #
 # Reads session_name, session_resource, desktop_app, desktop_stage,
-# service_parent_install_dir and ready_minutes. Writes isaac-sim.log and, once Kit is
-# ready, isaac-sim.ready, which tells the step's cleanup to leave the session running.
+# service_parent_install_dir, ready_minutes and, for a scheduled session,
+# cluster_scheduler, cluster_environment, cluster_time, cluster_cpus, cluster_gpus,
+# cluster_directives_file, cluster_parameters_file and resource_scheduler_type. Writes
+# isaac-sim.log and, once Kit is ready, isaac-sim.ready, which makes cancel.sh leave the
+# session running.
 set -eo pipefail
 
-launcher="${service_parent_install_dir}/omniverse/isaac-sim-gui.sh"
+node_script="workflows/omniverse/app/desktop-node.sh"
 log="${PWD}/isaac-sim.log"
-rm -f isaac-sim.ready
+rm -f isaac-sim.ready isaac-sim.exit worker.id
 
-stop_session() {
-    pw sessions stop "${session_name}" > /dev/null 2>&1 || true
-}
+# Works from nothing: a cancel can come at any moment of this script
+cat > cancel.sh <<EOF
+#!/bin/bash
+cd "${PWD}"
+if [ -f isaac-sim.ready ]; then
+    exit 0
+fi
+export PATH="\${HOME}/pw:\${PATH}"
+if [ -s worker.id ]; then
+    timeout 60 pw ssh "worker/\$(cat worker.id)" "cd '${PWD}' && bash ${node_script} stop ${session_name}" > /dev/null 2>&1 || true
+else
+    bash ${node_script} stop "${session_name}" > /dev/null 2>&1 || true
+fi
+pw sessions stop "${session_name}" > /dev/null 2>&1 || true
+EOF
+chmod +x cancel.sh
 
 f_fail() {
     echo "::error title=Error::$1"
-    stop_session
+    bash cancel.sh
     exit 1
 }
 
-# This user's Xvnc servers on this node, one "<display> <X authority file>" per line
-xvnc_displays() {
-    local pid arg display auth previous
-    for pid in $(pgrep -u "$(id -u)" -x Xvnc || true); do
-        display=""
-        auth=""
-        previous=""
-        while IFS= read -r -d '' arg; do
-            case "${arg}" in
-                :[0-9]*) [ -z "${display}" ] && display="${arg#:}" ;;
-            esac
-            [ "${previous}" = -auth ] && auth="${arg}"
-            previous="${arg}"
-        done < "/proc/${pid}/cmdline" 2> /dev/null
-        if [ -n "${display}" ]; then
-            echo "${display} ${auth}"
-        fi
-    done | sort
+on_node() {
+    if [ -s worker.id ]; then
+        pw ssh "worker/$(cat worker.id)" "cd '${PWD}' && bash ${node_script} $(printf '%q ' "$@")"
+    else
+        bash "${node_script}" "$@"
+    fi
 }
 
-if ! [ -f "${launcher}" ]; then
-    echo "::error title=Error::No ${launcher}; the controller step installs it"
+# The environment named after the scheduler's default partition or queue, which the
+# platform detects for every one of them
+default_environment() {
+    case "${resource_scheduler_type}" in
+        slurm) sinfo -h -o '%P' 2> /dev/null | sed -n 's/\*$//p' | head -n 1 ;;
+        pbs) qmgr -c 'list server default_queue' 2> /dev/null | sed -n 's/.*default_queue = //p' | head -n 1 ;;
+    esac
+}
+
+if ! [ -f "${service_parent_install_dir}/omniverse/isaac-sim-gui.sh" ]; then
+    echo "::error title=Error::No ${service_parent_install_dir}/omniverse/isaac-sim-gui.sh; the controller step installs it"
     exit 1
 fi
 
-before="$(xvnc_displays)"
-echo "Starting the desktop session ${session_name} on ${session_resource}"
-if ! pw sessions create --type desktop --name "${session_name}" --wait "${session_resource}"; then
+create=(pw sessions create --type desktop --name "${session_name}" --wait)
+where="$(hostname)"
+if [ "${cluster_scheduler:-false}" = true ]; then
+    environment="${cluster_environment:-$(default_environment)}"
+    if [ -z "${environment}" ]; then
+        pw environments ls --cluster "${session_resource}" || true
+        f_fail "No environment was given and the scheduler names no default partition or queue; give one of the environments above"
+    fi
+    create+=(--environment "${environment}")
+    if [ -n "${cluster_time:-}" ]; then
+        create+=(--param "walltime=${cluster_time}")
+    fi
+    if [[ "${cluster_cpus:-0}" =~ ^[0-9]+$ ]] && [ "${cluster_cpus:-0}" -gt 0 ]; then
+        create+=(--param "cpusPerTask=${cluster_cpus}")
+    fi
+    # The GPU request goes ahead of the form's directives, so one typed there wins
+    directives=""
+    if [[ "${cluster_gpus:-0}" =~ ^[0-9]+$ ]] && [ "${cluster_gpus:-0}" -gt 0 ]; then
+        case "${resource_scheduler_type}" in
+            pbs) directives="#PBS -l select=1:ncpus=${cluster_cpus:-1}:ngpus=${cluster_gpus}" ;;
+            *) directives="#SBATCH --gres=gpu:${cluster_gpus}" ;;
+        esac
+    fi
+    typed="$(sed -e 's/[[:space:]]*$//' -e '/^$/d' "${cluster_directives_file}" 2> /dev/null || true)"
+    if [ -n "${typed}" ]; then
+        directives="${directives:+${directives}"$'\n'"}${typed}"
+    fi
+    if [ -n "${directives}" ]; then
+        create+=(--param "schedulerDirectives=${directives}")
+    fi
+    while IFS= read -r line; do
+        line="$(echo "${line}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+        case "${line}" in
+            ""|"#"*) ;;
+            *=*) create+=(--param "${line}") ;;
+            *) f_fail "A scheduling parameter is key=value, one per line, got '${line}'" ;;
+        esac
+    done < <(cat "${cluster_parameters_file}" 2> /dev/null || true)
+    where="a compute node of the environment ${environment}"
+    echo "Scheduling the desktop session ${session_name} on ${session_resource} through the environment ${environment}; it starts when the scheduler job does"
+else
+    before="$(on_node displays)"
+    echo "Starting the desktop session ${session_name} on ${session_resource}"
+fi
+
+if ! "${create[@]}" "${session_resource}"; then
+    if [ "${cluster_scheduler:-false}" = true ]; then
+        pw environments ls --cluster "${session_resource}" || true
+        pw environments get --cluster "${session_resource}" "${environment}" || true
+        f_fail "pw sessions create could not schedule the desktop session ${session_name} through the environment ${environment} of ${session_resource}; its environments and the parameters ${environment} accepts are above"
+    fi
     f_fail "pw sessions create could not start the desktop session ${session_name} on ${session_resource}"
+fi
+
+job=""
+if [ "${cluster_scheduler:-false}" = true ]; then
+    # The platform names the session's worker after the session
+    pw workers ls -o json > workers.json
+    read -r worker job node < <(python3 - "${session_name}" <<'PYEOF'
+import json, sys
+name = sys.argv[1]
+text = open("workers.json").read()
+start = min((i for i in (text.find("["), text.find("{")) if i >= 0), default=-1)
+workers = json.loads(text[start:text.rfind("]") + 1]) if start >= 0 and text[start] == "[" else []
+for w in workers:
+    session = w.get("session") if isinstance(w.get("session"), dict) else {}
+    if name in (w.get("name"), w.get("sessionName"), session.get("name")) and w.get("status") in ("connected", None):
+        print(w.get("id", ""), w.get("schedulerJobId") or "-", w.get("nodeHostname") or w.get("hostname") or "-")
+        break
+PYEOF
+    ) || true
+    if [ -z "${worker:-}" ]; then
+        cat workers.json
+        f_fail "The session ${session_name} is running but none of the workers above is its worker, so its node cannot be reached"
+    fi
+    echo "${worker}" > worker.id
+    [ "${job}" = - ] && job=""
+    where="${node} (scheduler job ${job:-unknown}, worker ${worker})"
+    echo "The session runs on ${where}"
+    if ! on_node displays > /dev/null; then
+        f_fail "pw ssh worker/${worker} could not run ${node_script} in ${PWD} on ${node}; the run's directory must be on a file system the compute nodes share"
+    fi
 fi
 
 # The session reports running once its VNC server is up; allow a minute regardless
 new=""
 for _ in $(seq 1 30); do
-    new="$(comm -13 <(echo "${before}") <(xvnc_displays) | sed '/^$/d')"
+    if [ -s worker.id ]; then
+        new="$(on_node displays "${job}")"
+        # A scheduler that does not pass its job id down still leaves one VNC server on a node of its own
+        [ -n "${new}" ] || new="$(on_node displays)"
+    else
+        new="$(comm -13 <(echo "${before}") <(on_node displays) | sed '/^$/d')"
+    fi
     [ -n "${new}" ] && break
     sleep 2
 done
 if [ -z "${new}" ]; then
-    f_fail "The session ${session_name} started no VNC server on $(hostname); Isaac Sim needs the session on this node"
+    f_fail "The session ${session_name} started no VNC server on ${where}"
 fi
 if [ "$(echo "${new}" | wc -l)" -gt 1 ]; then
-    f_fail "Two desktops started on $(hostname) at once (displays $(echo "${new}" | cut -d' ' -f1 | tr '\n' ' ')), so the session's display is unknown; run the workflow again"
+    f_fail "The session's display is unknown: ${where} has several new desktops of yours (displays $(echo "${new}" | cut -d' ' -f1 | tr '\n' ' ')); stop the others or run the workflow again"
 fi
 display="${new%% *}"
 auth="${new#* }"
 echo "The session's display is :${display}"
 
-# Detached in its own session, so it outlives this step and the run
-DISPLAY=":${display}" XAUTHORITY="${auth}" setsid bash "${launcher}" "${desktop_app}" "${desktop_stage:-}" > "${log}" 2>&1 < /dev/null &
-pid=$!
-echo "Isaac Sim started (pid ${pid}); its output goes to ${log}"
+on_node start "${session_name}" "${display}" "${auth}"
+echo "Isaac Sim's output goes to ${log}"
 
 budget=$(( ${ready_minutes:-15} * 60 ))
 start=${SECONDS}
 until grep -q "app ready" "${log}" 2> /dev/null; do
-    if ! kill -0 "${pid}" 2> /dev/null; then
+    if [ -f isaac-sim.exit ]; then
         tail -n 20 "${log}"
-        f_fail "Isaac Sim exited before its window opened; its output is in ${log}"
+        f_fail "Isaac Sim exited with status $(cat isaac-sim.exit) before its window opened; its output is in ${log}"
     fi
     if (( SECONDS - start > budget )); then
         tail -n 20 "${log}"
-        kill -TERM "${pid}" 2> /dev/null || true
         f_fail "Isaac Sim was not ready after ${ready_minutes:-15} minutes; its output is in ${log}"
     fi
     sleep 5
@@ -98,6 +203,6 @@ done
 touch isaac-sim.ready
 
 url="https://${PW_PLATFORM_HOST}/sessions/${PW_USER}/${session_name}/vnc"
-echo "::notice title=Desktop session::Isaac Sim is open in the desktop session ${session_name} after $(( SECONDS - start )) seconds: ${url} (also under Sessions). Stopping the session (pw sessions stop ${session_name}) ends Isaac Sim."
+echo "::notice title=Desktop session::Isaac Sim is open in the desktop session ${session_name} on ${where} after $(( SECONDS - start )) seconds: ${url} (also under Sessions). Stopping the session (pw sessions stop ${session_name}) ends Isaac Sim$([ -s worker.id ] && echo ' and releases the node')."
 echo "SESSION_NAME=${session_name}" >> "${OUTPUTS:-/dev/null}"
 echo "SESSION_URL=${url}" >> "${OUTPUTS:-/dev/null}"

@@ -34,7 +34,8 @@ about the export and the export can run after a study or alongside it.
 Paths are absolute or start with `~`, your home directory on the cluster.
 
 The batch job runs on the login node or, with **Submit to the scheduler**, as a SLURM or
-PBS job; then the results directory, the stage directory and the install directory must
+PBS job (the scheduler mode has no passing recorded row yet: `tests/*/*-compute.json`);
+then the results directory, the stage directory and the install directory must
 be on a file system the compute nodes share. The first run installs the exporter's
 Python (OpenUSD 25.11, the release Isaac Sim 6.2 reads, with VTK, NumPy and Pillow) in
 about two minutes; an export then takes about two seconds per case at `mesh_scale` 2.

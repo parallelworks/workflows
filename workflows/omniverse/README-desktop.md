@@ -46,6 +46,9 @@ Paths are absolute or start with `~`, your home directory on the cluster.
 
 ## On a compute node
 
+> Not yet run end to end: the recorded tests under `tests/general-desktop/` cover the
+> login node, and the `*-compute` tests have no passing row until a scheduler runs them.
+
 The platform schedules a desktop session itself: with **Submit to the scheduler**, the
 workflow runs `pw sessions create --environment <name>` with the walltime, the cores,
 the directives and the other parameters as `--param` values, the platform submits the

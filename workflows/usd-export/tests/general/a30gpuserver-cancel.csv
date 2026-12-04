@@ -1,3 +1,4 @@
 date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
 2026-12-04T15:21:32Z,warm,fail,ok,e40e870,8702bf5,239a787,20fea55,20fea55,omniverse-usd-export,alvaro,social-cub,44,run completed before the cancel condition was met
 2026-12-04T15:22:49Z,warm,pass,ok,b8a6141,8702bf5,68c18cb,1c2d296,1c2d296,omniverse-usd-export,alvaro,leading-feline,44,
+2026-12-04T15:51:19Z,warm,pass,ok,9e7bc66,8702bf5,b36fa6e,7b69918,7b69918,omniverse-usd-export-alvaro,alvaro,balanced-gnu,45,

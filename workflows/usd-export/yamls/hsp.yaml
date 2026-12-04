@@ -225,7 +225,15 @@ jobs:
                   #PBS -l walltime=01:00:00
                   #PBS -V
                   #PBS -q standard
-                  #PBS -l select=1:ncpus=1
+                  # Remove first # to activate specific lines
+                  #=====Ruth (Lustre, only vis has NVIDIA)=====
+                  ##PBS -l select=1:ncpus=128:mpiprocs=128
+                  #=====Warhawk (Lustre)====
+                  ##PBS -l select=1:ncpus=128:mpiprocs=128
+                  #=====Wheat (WEKA, nmlas=4|6)====
+                  ##PBS -l select=1:ncpus=92:mpiprocs=92:nmlas=4
+                  #=====Carpenter=====
+                  ##PBS -l select=1:ncpus=192:mpiprocs=192:nmlas=4
       results:
         type: group
         label: Results

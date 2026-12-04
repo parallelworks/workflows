@@ -1,0 +1,18 @@
+{
+  "_test": {
+    "saved_inputs": "H200-gpt-oss-120b-vLLM",
+    "timeout_s": 5400,
+    "warm_marker": [
+      "/public/codelab/containers/vllm.sif",
+      "/public/codelab/models/gpt-oss-120b/config.json"
+    ],
+    "leftover_patterns": [
+      "vllm.entrypoints",
+      "pw endpoints"
+    ],
+    "leftover_commands": {
+      "squeue_hpc4": "squeue -M hpc4 -h -u $USER | grep -v '^CLUSTER' | wc -l"
+    }
+  },
+  "resource": "pw://avidaltorr/einsteindefault"
+}

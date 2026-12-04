@@ -1,0 +1,18 @@
+{
+  "_test": {
+    "saved_inputs": "L40S-granite-4.2-8b-SGLang",
+    "timeout_s": 5400,
+    "warm_marker": [
+      "/public/codelab/containers/sglang-inkling-2-mini.sif",
+      "/public/codelab/models/granite-4.2-8b/config.json"
+    ],
+    "leftover_patterns": [
+      "sglang.launch_server",
+      "pw endpoints"
+    ],
+    "leftover_commands": {
+      "squeue_hpc4": "squeue -M hpc4 -h -u $USER | grep -v '^CLUSTER' | wc -l"
+    }
+  },
+  "resource": "pw://avidaltorr/einsteindefault"
+}

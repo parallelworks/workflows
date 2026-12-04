@@ -139,7 +139,7 @@ Top of file (enables editor autocomplete; harmless at runtime):
 | `jobs` | the job DAG |
 | `env` | workflow-level environment variables injected into every job/step's runtime env. The platform puts `PW_API_KEY` there on its own; an `env:` block carries a key the user hands the workflow ([pw-auth.md](pw-auth.md)). **⚠ Do NOT also name an input *group* `env`** if this block references `${{ inputs.env.* }}`: the shared `env` name makes the expression engine recurse → `400 Expression Parser Error: max recursion exceeded`, which fails **both `--dry-run` and `pw workflows run`** (the web UI may still submit it). Name the group e.g. `env_vars`. |
 | `'on'.execute.inputs` | the input form (note the quoted `'on'` to avoid YAML's bool) |
-| `configurations` | named sets of saved inputs (`configurations.<name>.inputs.<input>: value`), loadable with `pw workflows run --saved-inputs <name>` |
+| `configurations` | named sets of saved inputs (`configurations.<name>.inputs.<input>: value`), offered on the form and loadable with `pw workflows run <saved workflow> --saved-inputs <name>`. Only for a workflow saved on the platform: with a YAML file the flag is refused (`--saved-inputs only applies to saved workflows`), so a test of one names it in `_test.saved_inputs` and the runner merges it from the YAML (verified 2026-12-02, `workflows/llm-server`) |
 | `timeout` | workflow-level timeout (`30m`, `2h`, `1d`); also per job and per step, and every level applies |
 | `needs.organizationVariables` | a list of the org variables (`${{ org.NAME }}`) the workflow refuses to run without: the dry-run and the launch name the missing one. An unset one that is not listed renders empty (verified 2026-11-10) |
 | `needs.userVariables` | the user's own variables (`pw variables`, Account → Variables) the workflow reads as `${{ var.NAME }}`: a list, or `NAME: {hint: why}`. A **secret** variable renders empty unless declared here (a public one renders anyway); an unset or ungranted one renders empty and the run proceeds, so the script checks the value. A repository-hosted run asks the user to grant the secret ones, hint shown (`--trust` on the CLI approves; a local file never asks; `pw workflows permissions ls\|revoke` reviews the grants). Verified 2026-11-09, [oidc-sign-in.md](oidc-sign-in.md) |
@@ -173,7 +173,11 @@ jobs:
 ### Steps: `run` vs `uses`
 - `run:` — shell. `set -x` for tracing. Emit annotations with
   `echo "::notice::msg"`, `::warning::`, `::error title=Error::msg`, `::group::`/`::endgroup::`
-  (`::debug::` stays hidden until *Show Debug*; at most 50 per step). An `::error::` line
+  (`::debug::` stays hidden until *Show Debug*). The command is the whole line, from its
+  first column. A step keeps at most 50 annotations, later ones stay in the log only;
+  `::notice id=<x>::` replaces the annotation with that id in place, past the cap too
+  ([docs](https://parallelworks.com/docs/run/workflows/building-workflows/log-annotations),
+  read 2026-12-03). An `::error::` line
   reports a problem but does **not** fail the step — `exit 1` does; `pw workflows runs
   errors` lists them and exits non-zero when any exist.
 - Export step outputs: `echo "KEY=value" | tee -a $OUTPUTS`, then read with
@@ -455,7 +459,10 @@ many workflows call, or that takes several steps or jobs, is a subworkflow they 
 resolves the cluster's shared software directory through
 `tools/utils/shared-software-dir.sh` (login host in, directory out, nothing for an
 unknown host; sparse-checkout `tools/utils`) and decides itself whether to install
-there, reuse it read-only or fall back.
+there, reuse it read-only or fall back. An `emed` variant starts its preprocessing
+job with a call to `workflows/update_pw_cli/yamls/emed.yaml` (`ignore-errors: true`,
+`resource: ${{ inputs.cluster.resource }}`), which upgrades the CLI at `~/pw/pw` that
+its scripts run (the README there says why, and what the shared home takes).
 
 The same choice applies to **`script_submitter`** (§5) and to the **resource form
 section** of your YAML: the `resource`, `scheduler`, `slurm`, and `pbs` input groups and
@@ -553,7 +560,11 @@ your script's cwd is `rundir` on the compute node (relative paths work). A sched
 batch run's job dir adds `headers.sh`,
 `run.sh` (the sbatch script), and `run.<slug>.out` (job stdout/stderr) alongside your
 own files and outputs. Since the workflow exec node is the cluster **login node**, watch it
-live there with `squeue` / `sinfo` / `sacct`. On cancel, `script_submitter` runs
+live there with `squeue` / `sinfo` / `sacct`. The monitor also raises a notice for the
+first status it reads and for each change (`SLURM job 1 status is CF`, `... status
+changed from CF to R`; `PBS job N status is Q`), so `pw workflows runs view <slug>` says
+where a scheduled job is without a shell on the cluster (verified 2026-12-03, SLURM on
+gcpsmall; the PBS path only against a simulated `qstat`). On cancel, `script_submitter` runs
 `scancel` (and your cleanup script, if any, on the compute node).
 
 **Use it directly** when your task is "run this script/sim on a cluster" with no web

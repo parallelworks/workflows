@@ -1,0 +1,8 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-02T09:27:23Z,cold,fail,ok,e08fe68,162207a,555f2f1,80a0ea7-dirty,80a0ea7,llm-server-alvaro,alvaro,capital-ferret,315,"run error, expected completed: script_submitter > Exit Workflow with Error (error, 0s)"
+2026-12-02T09:42:35Z,partial,pass,ok,d500bb0,162207a,880e249,378b9b5-dirty,378b9b5,llm-server-alvaro,alvaro,massive-seahorse,68,
+2026-12-02T10:10:06Z,warm,pass,ok,f03e7f5,162207a,880e249,6300eab,6300eab,llm-server-alvaro,alvaro,handy-urchin,51,
+2026-12-02T14:09:17Z,warm,pass,ok,e2a9202,162207a,880e249,7e3d4d2,7e3d4d2,llm-server-alvaro,alvaro,immense-sponge,51,
+2026-12-02T15:09:42Z,warm,pass,ok,093738e,162207a,880e249,56682e4,56682e4,llm-server-alvaro,alvaro,complete-firefly,51,
+2026-12-02T15:23:37Z,warm,pass,ok,99fd6bf,162207a,880e249,860827a,860827a,llm-server-alvaro,alvaro,hot-goose,52,
+2026-12-02T17:17:43Z,warm,pass,ok,1b1a973,162207a,880e249,f357736,f357736,llm-server-alvaro,alvaro,sound-foal,51,

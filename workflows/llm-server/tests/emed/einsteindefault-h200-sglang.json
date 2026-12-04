@@ -1,0 +1,18 @@
+{
+  "_test": {
+    "saved_inputs": "H200-Inkling-2-Mini-SGLang",
+    "timeout_s": 7200,
+    "warm_marker": [
+      "/public/codelab/containers/sglang-inkling-2-mini.sif",
+      "/public/codelab/models/Inkling-2-Mini/config.json"
+    ],
+    "leftover_patterns": [
+      "sglang.launch_server",
+      "pw endpoints"
+    ],
+    "leftover_commands": {
+      "squeue_hpc4": "squeue -M hpc4 -h -u $USER | grep -v '^CLUSTER' | wc -l"
+    }
+  },
+  "resource": "pw://avidaltorr/einsteindefault"
+}

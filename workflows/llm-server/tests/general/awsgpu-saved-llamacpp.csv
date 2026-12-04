@@ -1,0 +1,5 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-02T09:42:46Z,cold,pass,ok,d500bb0,162207a,880e249,378b9b5-dirty,378b9b5,llm-server-alvaro,alvaro,rare-mollusk,160,
+2026-12-02T09:53:33Z,warm,pass,ok,ad6602a,162207a,880e249,c3157f8-dirty,c3157f8,llm-server-alvaro,alvaro,humble-crane,51,
+2026-12-02T10:11:44Z,warm,pass,ok,f03e7f5,162207a,880e249,6300eab,6300eab,llm-server-alvaro,alvaro,champion-lark,51,
+2026-12-02T14:09:16Z,warm,pass,ok,e2a9202,162207a,880e249,7e3d4d2,7e3d4d2,llm-server-alvaro,alvaro,prepared-muskox,52,

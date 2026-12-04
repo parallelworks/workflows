@@ -372,6 +372,9 @@ def run_server(args) -> None:
             pw_context=config.get_collector_config("pw_cluster").extra.get("pw_context"),
             alert_dispatcher=alert_dispatcher,
             max_concurrent_ssh=config.rate_limiting.max_concurrent_ssh,
+            scheduler_interval=config.rate_limiting.min_interval,
+            shared_scheduler_interval=config.rate_limiting.shared_system_min_interval,
+            scheduler_max_backoff=config.rate_limiting.scheduler_max_backoff,
         )
         cluster_worker.start()
     else:

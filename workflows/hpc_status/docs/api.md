@@ -480,7 +480,7 @@ warming-up envelope described under `/api/cluster-usage`.
   "storage_data": {
     "narwhal": [
       {
-        "filesystem": "/p/home",
+        "filesystem": "/home",
         "used_gb": 412.5,
         "quota_gb": 1024.0,
         "percent_used": 40.3,
@@ -708,8 +708,10 @@ except for `POST /api/refresh`.
 ## Concurrency Limits
 
 `rate_limiting` in the configuration bounds how hard the monitor works the clusters
-it connects to (`max_concurrent_ssh`, `ssh_timeout`, `failure_threshold`). There is
-no per-client limit on HTTP requests and no `X-RateLimit-*` headers.
+it connects to (`max_concurrent_ssh`, `ssh_timeout`, `failure_threshold`, and the
+per-cluster scheduler pacing under `per_cluster`; see
+[configuration](configuration.md)). There is no per-client limit on HTTP requests
+and no `X-RateLimit-*` headers.
 
 ## Example Usage
 

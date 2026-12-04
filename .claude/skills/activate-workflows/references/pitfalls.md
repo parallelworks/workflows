@@ -34,6 +34,14 @@
   `default: false` does not reach `cleanup_script_path`'s `hidden:` test, so the path
   counts as required. Pass `define_cleanup_script: false` explicitly (verified
   2026-10-20; four `hsp` callers broke when the `hsp` submitter declared the flag).
+- **`This workflow's file ... isn't in github.com/parallelworks/workflows@<ref>`
+  (`workflow_file_not_found`) at launch, `--dry-run` included:** a `uses:` step names a
+  `$yaml` that is not on that branch yet. The launch is refused whole, whatever
+  `ignore-errors` the step carries (verified 2026-11-24), so a new subworkflow and its
+  callers land in one merge; until then test the callers with that one ref pointed at
+  the development branch. With `ignore-errors` on a call, a passing caller test does
+  not prove the call ran: read the step's status
+  (`pw workflows runs view <slug> -o json`, `executedJobs`).
 - **Wrong deployment variant / mismatched resource form:** `general`'s slurm/pbs
   fields passed to an `emed`/`noaa`/`hsp` subworkflow are NOT rejected by `--dry-run`
   (unknown fields pass silently; verified 2026-09-16), so the mismatch surfaces only
@@ -245,6 +253,12 @@
   `cancel.sh` that scancels the recorded job ids — on cancel the submitter killed the
   process group and `cancel.sh` scancelled the running 10-node job (clever-blowfish).
   Handler jobs with `if: ${{ !success() }}` remain the hook for the *error* path.
+- **A step cancelled by `early-cancel` does not fail its job** (verified 2026-11-23,
+  `workflows/llm-server`, run precise-magpie): when `prepare_model` failed, the waiter's
+  `Wait for endpoint` step was cancelled, its second step was skipped, the
+  `cancel-jobs` step after it still ran, and the job read `completed`; the run ended
+  in `error` because of the job that failed. Do not read a `completed` waiter as "the
+  endpoint answered": the evidence is the run's status and the `SKIP_CLEANUP` file.
 - **A step's own `cleanup:` runs after a user cancel and after `early-cancel`**
   (verified 2026-11-10 on workspace jobs that each hold one long step open; the log
   lists it as `POST <step name>`), unlike the job-level list and the handler jobs of
@@ -300,6 +314,12 @@
   restart variants' `Report` step runs the attempts' copy of `restart-report.sh` from
   `${PW_PARENT_JOB_DIR}/subworkflows/solve/step_0/` and guards against it missing
   (no attempt got as far as the checkout). Moving the retried step changes the index.
+- **A run in `error` after 0 s with no failed job or step** carries the cause in
+  `statusReason` (`pw workflows runs view <slug> -o json`; `runs errors` prints it as
+  `Reason:`). `jobDirectoryNotWritable` came once on `cluster.einsteinmed.edu`
+  (2026-11-24, run upward-ape, the first file run of the day on that resource):
+  `~/pw/jobs` was writable, and the same launch completed a minute later and in ten
+  more tries, whatever the run name. Launch again before looking for a cause.
 
 ## Resources, nodes and filesystems
 
@@ -375,6 +395,15 @@
   run completed 20 min late). A retried attempt whose `timeout` is shorter than queue +
   `ResumeTimeout` + walltime is cancelled before such a requeue gets to run
   (`workflows/openfoam-naca/yamls/general-restart.yaml`, `restart.attempt_timeout`).
+- **A cloud cluster whose deployment failed still reads `provisioning` in `pw cluster ls`**
+  (observed 2026-11-23, an AWS GPU cluster): the controller's instance type had no
+  capacity in its availability zone (`InsufficientInstanceCapacity`), the deployment
+  ended `failed` after 13 minutes and the listing never changed, so a wait on `active`
+  never returns. `pw cluster view <cluster>` shows `Deployment: #N failed` and the
+  provider's error under the step that failed. `pw cluster start` only follows a
+  cluster that is on its way up, and a dry-run that names it answers `Compute resource
+  is stopped or disconnected`; another zone or instance type is the owner's change to
+  make in the cluster's definition.
 - **The test runner counts every queued job of the user after a scheduled test**
   (`squeue -h -u $USER`), not only the test's own: an interactive `srun bash` running
   meanwhile makes the row read `cleanup=leftover:squeue` (2026-10-16). Check with
@@ -412,6 +441,13 @@
   directive (`workflows/openfoam-naca/yamls/noaa.yaml` passes `ntasks: cores_per_case`,
   `nodes: 1`, and composes the same two directives for every other resource). `hsp`
   also guards an empty `slurm.time`.
+- **`squeue -M <cluster>` prints a `CLUSTER: <name>` line above its header, so the
+  submitter's `job_status` is the whole squeue row** (the path `emed` takes with `hpc4`;
+  verified 2026-12-03 on gcpsmall, `tests/emed/gcp-multicluster.json`): the monitor takes
+  the status column from squeue's first line and finds none there. Its loop only asks
+  whether `job_status` is empty, so it works; code that prints or compares the status
+  must read it under the `JOBID` header line, as `report_slurm_job_status` does, or it
+  changes at every poll with the `TIME` column.
 - **Nested subworkflow job dirs live under the parent run's** (HSP, Nautilus, 2026-10-05):
   the subworkflow a `uses:` step at index k of job J ran has its job dir at
   `<run dir>/subworkflows/J/step_k/`, recursively, with its own `logs/`, `subworkflows/`
@@ -476,6 +512,31 @@
   smashing-guppy, where the budget also cut an attempt *after* it had solved, and the
   next attempt only extracted the results again).
 
+- **A cloud node that cannot be created leaves the job in `CF` for the whole
+  `ResumeTimeout`, and the run waits with it** (2026-12-02, an AWS GPU cluster, 20
+  minutes per attempt): `squeue` shows `CF`, `sinfo` the node as `mix#`, and nothing
+  in the run says why. The reason is on the platform: `pw cluster nodes <cluster>`
+  lists the node as `failed`, and `pw cluster view <cluster> -o json` carries the
+  provider's message under `provisionStatus[].error` (`InsufficientInstanceCapacity`
+  there, for over two hours, for both sizes tried in that zone; of the zones the message
+  recommended, three had none either). When it is capacity, probe with a placeholder job
+  (`sbatch --wrap "sleep 1500"`) instead of a whole run, and read the node's status
+  ten seconds later.
+- **`pw cluster definition set` changes the partitions of a running cluster only while
+  its queue is empty and its nodes are idle** (2026-12-02): `Cannot update cluster while
+  there are jobs running` counts a pending or held job too, so cancel the run first.
+  After a failed node creation SLURM still believes the node is powering up:
+  `sudo scontrol update nodename=<node> state=power_down_force` returns it to `idle~` so
+  the next job triggers a new attempt. A new job goes to a powered-down node rather than
+  to one that is still booting for another job, so with a single instance to be had,
+  drain the others (`state=drain`, then `state=resume`) until the tests are through.
+  Keep the output of `pw cluster definition get` to restore from, and compare it after.
+- **The compute nodes of a cloud cluster refuse `ssh` from the login node** on the
+  hardened image (`Permission denied (publickey)`, 2026-12-02), and may run a newer
+  image than the controller (singularity-ce 4.5.1 against 4.4.2, `/tmp` mounted
+  `noexec`). Look at one through a job that holds it: `srun --jobid=<id> --overlap
+  bash -c '...'`.
+
 ## Endpoints and the service
 
 - **The service listens on the port `pw endpoints run` assigned** (`{port}` / `$PORT`,
@@ -515,6 +576,15 @@
 - **No session subdomains on emed:** register endpoints with `--no-subdomain` there
   (the platform then serves `/me/session/<PW_USER>/<name>/` and forwards the full
   path — give the app that base path). See `workflows/kasmvnc/yamls/emed.yaml`.
+- **`--openai` is refused where the platform's AI product is turned off** (2026-12-03,
+  `cluster.einsteinmed.edu`): `pw endpoints http --openai` ends with `This product is
+  turned off on this platform` and registers nothing. `pw ai models ls` gives the same
+  answer, so it is the probe: `workflows/llm-server/yamls/emed.yaml` passes `--openai`
+  only when it succeeds. Without it the server is a plain path-based endpoint
+  (`--no-subdomain --strip-path`: the engines serve at the root) and its OpenAI base URL
+  is `https://<platform host>/me/session/<user>/<name>/v1`, with a platform API key as
+  the bearer token. To test such an endpoint from outside a run, launch a one-step
+  workflow that calls it with the run's `PW_API_KEY`: `pw api` only resolves under `/api`.
 - **Base-path apps break on path-based endpoints** if they assume the host root — give
   them the `{path}` token as base URL, or `--strip-path` (reference §10).
 - **Browser-side app state dies with a random subdomain:** web IDEs (code-server,
@@ -760,6 +830,36 @@
   and exit through its cleanup trap when that is gone (`workflows/ray-cluster/app/dispatch_workers.sh`).
 - **`faulted`** is the status of a run whose job failed while the others wind down; it never
   completes, so treat it as final.
+- **`pw upgrade` swaps the binary by rename and needs only the platform host**
+  (verified 2026-11-24 on `cluster.einsteinmed.edu`, v7.136.0 and v7.138.1 to v7.141.0):
+  it downloads to `.pw-cli-update-<n>` beside the binary and renames that over it (new
+  inode). No sign-in and no `PW_API_KEY`: it upgraded a copy under an empty `HOME` with
+  `PW_PLATFORM_HOST` alone. About 1.5 s on a login node, 0.1 s when current. It needs
+  write access to the binary: on the emed managed cluster the `pw` on the PATH is the
+  root-owned `/usr/local/bin/pw` (v7.136.0 while the platform served v7.141.0), so the
+  `emed` variants upgrade a copy at `~/pw/pw`, which their `inputs.sh` puts first in
+  the PATH (`workflows/update_pw_cli`). Killed mid-download (`SIGTERM` or `SIGKILL`) it
+  leaves the binary intact and working, and its partial download (6 to 110 MB) behind;
+  no later upgrade removes those, so the step sweeps the ones older than ten minutes.
+- **Replacing a binary on a shared home from one host makes it a stale file handle for
+  a process running it on another host over NFS** (verified 2026-11-24): the emed
+  managed login node has the home on GPFS, the user's existing cluster mounts the same
+  home over NFSv3, and `~/pw/pw` there is the running agent's binary
+  (`~/pw/pw agent start-existing`). After `pw upgrade` ran on the managed node,
+  `stat -L /proc/<agent pid>/exe` on the existing node answered `Stale file handle`:
+  the agent lives on the pages it has in memory, and one it has to read back cannot
+  be read (a bus error; not seen in the hour that followed). Reproduced with a copy of `sleep`: replaced by rename from
+  the other host, stale; replaced on the NFS client itself, fine (the client keeps the
+  open file as `.nfs*`); **hard-linked before the rename, fine** from either host: the
+  old inode stays allocated. `update_pw_cli` links `~/pw/pw` to `.pw.keep.<inode>`
+  before and after every upgrade and drops the replaced ones after 30 days. The NFS
+  client also kept resolving the name to the replaced inode for about 30 s (its
+  lookup cache): a check from the other host right after a replacement reads the old file. The same holds for
+  any file a long-lived process on another host executes or maps.
+- **`pgrep -f`/`pkill -f` over `pw ssh` match the whole remote command line**, every
+  other pattern written in it included: a `pkill -f 'probe/s[123] 900'` killed its own
+  shell because an earlier line of the same call spelled `probe/s1 900` (2026-11-24).
+  Match on the process name (`pgrep -x`, `pkill -x`) where there is one.
 
 ## Code delivery and tests
 
@@ -793,6 +893,44 @@
   tests of one resource sequentially (one `run-workflow-test.py` invocation takes several
   test files and runs them in order).
 
+- **A GPU test on a server other accounts use can run their job out of memory**
+  (2026-11-23, an existing GPU server): a fine-tune of another account held 23.3 of
+  24.6 GB of the one large GPU, and an inference engine started by a test allocates on
+  device 0 by default. Before a GPU test on a shared machine, look at who holds the
+  GPUs (`nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv`,
+  then `ps -o user= -p <pid>`), and ask before sharing one. The failure paths are
+  GPU-free and still run: a model path that does not exist ends the start script before
+  the engine starts, a model id that cannot be downloaded ends `prepare_model`
+  (`workflows/llm-server/tests/general/a30-missing-model.json`, `a30-bad-model-id.json`).
+
+- **Testing the `emed` variants on `cluster.einsteinmed.edu`** (2026-11-24; the tests
+  under `tests/emed/`): `pw://einsteinloginnode` (managed) and the user's
+  `einsteindefault` (existing) share the home and both SLURM clusters, so they count as
+  one resource: a baseline launched on one while the runner tore a test down on the
+  other was reported as `leftover:squeue`. The inputs that work are `slurm_options:
+  hpc4`, `partition_hpc4: test`. A session that writes nothing to `run.*.out` for
+  minutes is on an overloaded node, not broken: `cpu-811` ran at load 60 with 44 cores
+  allocated while six nodes of the partition sat idle (`sinfo -M hpc4 -p test -N -o
+  "%N %t %O %C"`); cancel, and resubmit with `--exclude=<node>` in
+  `scheduler_directives`. On the default cluster JupyterLab took two minutes to start
+  and missed the 120 s health budget, with the unchanged canary YAML as well. `kasmvnc`
+  needs about ten minutes there: singularity has no setuid bit, so every start
+  converts the 880 MB SIF to a sandbox (4.5 min on one core) before the desktop comes
+  up; give the test `cpus_per_task: 4` and 15 minutes. The existing cluster's node
+  mounts the home over NFS (`timeo=600`): when `dmesg` there says `nfs: server ... not
+  responding`, a `sed -i` takes a minute, the step script still exits 0 and the run
+  fails with `Error copying step summary from remote ... context deadline exceeded`;
+  launch again.
+- **GPUs on `cluster.einsteinmed.edu`** (2026-12-03, `workflows/llm-server/tests/emed/`):
+  hpc4 has `gpu` and `gpu-quick` (L40S, 46 GB, four a node; 10 hours on `gpu-quick`) and
+  `gpu-h200` (H200, 141 GB, four a node); the default cluster has `gpu` (`a100v2` nodes
+  are A100 80 GB, ask for them with `--gres=gpu:a100v2:1`), and its `gpu-quick` refused
+  the account with `QOSGrpSubmitJobsLimit`. The login nodes have no GPU. GPU nodes are
+  RHEL 9.8 with driver 580.95 and reach GitHub, Hugging Face and ghcr.io. hpc4 confines a
+  job to its GPUs; on the default cluster `nvidia-smi` lists all four and only
+  `CUDA_VISIBLE_DEVICES` says which one is the job's. `/tmp` is the node's local NVMe
+  (`/scratch/tmp`). `/public/codelab` is writable by every domain user; what one account
+  stages there serves the rest.
 - **Every PROBE test of a workflow failing at launch with `Missing required fields:
   Service host` (`#/resource`) is a definition whose `inputs` no longer match the form**
   (verified 2026-10-19: 26 definitions still passed `cluster.resource` after the forms took
@@ -913,6 +1051,109 @@
   (`workflows/physicsnemo/app/train-template.sh`). Hardened images like this one also
   disable squashfs: run SIFs with `--userns` (FUSE mount) there
   ([software/physicsnemo.md](software/physicsnemo.md)).
+- **The platform chat sends about 33K tokens with every message, before the user's own**
+  (2026-12-02, `workflows/llm-server`): instructions and tool definitions. A model served
+  with a 32K window answers `hello` with `request (32834 tokens) exceeds the available
+  context size (32768 tokens)`, and a small request through `/api/openai/v1` never shows
+  it. Size the window of anything meant for the chat well above that (64K at least), and
+  test it with a request of that size and shape: a long system message, some sixty tools,
+  `stream: true`. The proxy waited 50 s for the first token of such a request without
+  cutting the stream.
+- **`python3` on an HPC login node can be 3.6, and `pip install huggingface_hub` then
+  succeeds with a version that cannot download** (2026-12-02, `workflows/llm-server`,
+  Blueback and Carpenter): pip resolves to 0.4.0 from 2022, whose `huggingface-cli`
+  dies on `No module named 'dataclasses'` and has no `download` command anyway (that
+  needs python 3.8). The venv it leaves in the shared install directory then breaks
+  every later run too, since an `-x` test finds the script. Take a CLI only after
+  `<cli> download --help` succeeds, and keep a `curl` path: the file list from
+  `https://huggingface.co/api/models/<id>/tree/main?recursive=1`, each file from
+  `/resolve/main/<path>` with `-C -`, skipped when its size already matches (a complete
+  file answers a resume with 416). A python 3.6 userland to test in:
+  `apptainer exec docker://registry.access.redhat.com/ubi8/python-36 bash <script>`.
+  Presets that use a staged model never run the download, so only the first preset
+  that names a new model finds this.
+- **A binary built on Ubuntu 22.04 does not run on RHEL 8 or SLES 15, and no library
+  beside it changes that** (2026-12-02, `workflows/llm-server`, Unsloth's llama.cpp
+  build): `objdump -T <file> | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1` gives its
+  floor (2.34 there; RHEL 8 has 2.28, SLES 15 before SP6 2.31), and it wants OpenSSL 3
+  as well. Run it inside an image that has them: an engine image already staged does
+  (`singularity exec --nv --bind <dir> --env LD_LIBRARY_PATH=<dir> vllm.sif <binary>`),
+  a bare `ubuntu:22.04` does not (no `libgomp.so.1`). A RHEL 8 userland to try the
+  failure in: `apptainer exec docker://rockylinux:8 <binary>`. Probe on the node that
+  serves, and check the systems a preset names against their OS before writing it (the
+  HPCMP systems summary lists the OS and GPU of every node type).
+- **A shared install directory is only shared if the directories are** (2026-12-02,
+  `workflows/llm-server`): `chmod g+r,o+r` on the files a run downloads leaves them
+  unreachable under a umask of 077, the default on DoD systems, because `mkdir -p` made
+  the directories 0700; pip's `--target` trees and Hugging Face caches beside them are
+  private the same way. Test it without a second account: run the controller by hand
+  under `umask 077` with the install directory outside `$HOME`, then `find <dir> \(
+  -type d ! -perm -o=x \) -o \( -type f ! -perm -o=r \)` must print nothing.
+- **A login node with internet access can still miss one host, and the failure shows up
+  minutes later** (2026-12-03, emed, `workflows/llm-server`): GitHub, Hugging Face,
+  ghcr.io, PyPI and conda-forge answer there and `openaipublic.blob.core.windows.net`
+  does not, so the tiktoken encodings gpt-oss needs were not downloaded, the controller
+  only warned, and vLLM ended after loading the model with `openai_harmony.HarmonyError:
+  invalid tiktoken vocab file: No such file or directory`. The site keeps copies in
+  `/public/codelab/models/tiktoken_encodings`; the emed variant copies them into the
+  controller's cache directory before it runs. Probe every host a controller downloads
+  from (`curl -sI --max-time 20`), not one.
+- **`python3` can ship without `pip`** (2026-12-03, an emed login node, RHEL 9.6, Python
+  3.9): `python3 -m pip` answers `No module named pip` while `python3 -m venv` works and
+  the environment it makes has one (pip 21.3), good enough for `pip download --platform
+  ... --python-version 3.12` and `pip install --target` (`find_pip` in
+  `workflows/llm-server/app/controller.sh`). The newest `huggingface_hub` for Python 3.9
+  is 1.8.0: it has the `hf` command and no `hf_xet` extra.
+- **A singularity without setuid unpacks the SIF on every start, which is cheap on a
+  node with a local disk and CPUs** (2026-12-03, emed, singularity-ce 3.10.0 from `module
+  load singularity`, no `starter-suid`): `exec` prints `Converting SIF file to temporary
+  sandbox...` and takes 22 s for a 10 GB image with 8 CPUs, into `/tmp` on the node's
+  NVMe; llm-server pays it twice a start, for the probe and for the launch, and needs
+  nothing else. With one CPU the unpack is single-threaded (4.5 minutes for kasmvnc's
+  880 MB image): give the job CPUs. `--writable-tmpfs` is dropped there (`can't be used
+  in conjunction with underlay`), so the image is read-only and everything the service
+  writes has to land on a bind.
+- **A prebuilt binary can need a newer libstdc++ than the node has, and a cloud image
+  has no `gcc` module to borrow one from** (2026-12-02, `workflows/llm-server`, Unsloth's
+  llama.cpp build on Rocky 9.8): `llama-server` wants `GLIBCXX_3.4.30`, Rocky 9 ships
+  3.4.29. conda-forge's `libstdcxx-ng` is relocatable (built against glibc 2.17): the
+  static `micromamba` binary from its GitHub releases creates an environment with it in
+  2 s, and `libstdc++.so.6` plus `libgcc_s.so.1` copied beside the binary are found
+  through `LD_LIBRARY_PATH`. Run micromamba with `--no-rc`, `--override-channels` and
+  `HOME` set to a scratch directory, or it writes `~/.conda/environments.txt`; keep its
+  scratch off `/tmp` where that is `noexec`. Check the binary with `ldd`, not only the
+  plugin it loads.
+- **A model repository can republish its files under the same names** (2026-12-02,
+  `unsloth/Inkling-2-Mini-GGUF`): the GGUFs at its root changed layout three days after
+  release, the previous ones moved to `Old_Support/`, and the pinned build then stopped
+  with `unknown model architecture: 'inkling2_loop'` on every fresh download while systems
+  with the files already staged kept working. A test that only ever ran warm does not see
+  this: run the cold path again before a release, and read the repository's commit list
+  (`/api/models/<id>/commits/main`) when a load that used to work fails.
+- **What fits an engine is not what fits a GPU** (2026-12-02, `workflows/llm-server`, an
+  A30 with 24 GB): vLLM 0.15 serves gpt-oss-20b's MXFP4 checkpoint in 16 GB, SGLang
+  expands the same experts to bf16 and runs out of memory, and it refuses Inkling 2
+  Mini's NVFP4 experts outright (`requires an SM100, SM103 or SM107 GPU`). Size a preset
+  from a load on the smallest GPU it claims, per engine, and read the engine's own figure
+  (vLLM `Maximum concurrency for N tokens per request`: 1.03x on an L4 at 0.85, so one
+  request of the full window and nothing more; SGLang `max_total_num_tokens`).
+- **Unpacking a sandbox is the last resort on a node without squashfs, not the first**
+  (2026-12-02, `workflows/llm-server`, an AWS GPU cluster): the fallback of
+  [software/singularity-sif-containers.md](software/singularity-sif-containers.md) took
+  3.5 minutes and 20 GB for an 8 GB image and 5 minutes and 34 GB for a 13 GB one, on a
+  161 GB disk that also holds the models. `exec --userns` mounts the SIF with FUSE in a
+  second or two (`import vllm` 8.6 s against 2.5 s from the sandbox on the first read).
+  Probe it with the flags of the real launch (`--writable-tmpfs`), reject a runtime that
+  answers `--userns` by `Converting SIF file to temporary sandbox`, and bound the probe
+  with `timeout`. On that cluster's compute nodes it is the only way: they have no
+  subuid range (`could not use fakeroot: no mapping entry found in /etc/subuid`), so a
+  sandbox can only be unpacked on the login node, and a first run sent straight to the
+  scheduler had nothing to run from. singularity-ce 4.5.1 there ends every `--userns`
+  run with `fusermount3: bad mount point ...`, with exit code 0: ignore it.
+- **`pw ssh <resource> 'nohup cmd &'` does not return** until the command ends: the
+  background job holds the session's streams. Detach it fully,
+  `(setsid nohup cmd > log 2>&1 < /dev/null &)`, and poll the log from a second call
+  (2026-12-02).
 - **A hand-made SVG figure must fit its labels in the viewer's font, not in the local
   render** (2026-10-08, `workflows/doe-openfoam/thumbnails/doe-wiring.svg`): headless Firefox
   on a cloud cluster drew `font-family="Helvetica, Arial, sans-serif"` narrower than a browser

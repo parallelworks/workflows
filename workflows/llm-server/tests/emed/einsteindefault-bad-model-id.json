@@ -1,0 +1,32 @@
+{
+  "_test": {
+    "expect": "error",
+    "endpoint": false,
+    "timeout_s": 900,
+    "leftover_patterns": [
+      "vllm.entrypoints",
+      "pw endpoints"
+    ],
+    "leftover_commands": {
+      "squeue_hpc4": "squeue -M hpc4 -h -u $USER | grep -v '^CLUSTER' | wc -l"
+    }
+  },
+  "resource": "pw://avidaltorr/einsteindefault",
+  "engine": "vllm",
+  "cluster": {
+    "scheduler": true,
+    "slurm": {
+      "is_enabled": true,
+      "slurm_options": "hpc4",
+      "partition_hpc4": "gpu",
+      "cpus_per_task": 8,
+      "mem": "64GB",
+      "time": "00:30:00"
+    }
+  },
+  "model": {
+    "source": "huggingface",
+    "hf_model_id": "parallelworks/no-such-model-for-the-test",
+    "cache_dir": "~/pw/software/models"
+  }
+}

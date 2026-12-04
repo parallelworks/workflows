@@ -296,6 +296,41 @@ sweep is around two.
 Raise it for a large fleet you own; leave it low for shared systems, where
 the polite bound matters more than the wall clock.
 
+**Scheduler query pacing.** The sweep runs every `cluster_monitor_interval`
+seconds, but scheduler queries (`squeue`, `sinfo`, `scontrol`, `sacctmgr`,
+`sshare`, `sreport`, and site wrappers such as `saccount_params` or
+`show_queues`) go to each cluster on their own schedule.
+Sweeps in between reuse the last answer, and the cluster record says so in
+`cluster_metadata.scheduler_query` (`fresh`, `held` or `backoff`, with
+`data_at` and `next_at`).
+
+```yaml
+rate_limiting:
+  per_cluster:
+    min_interval: 60                 # clusters PW provisions
+    shared_system_min_interval: 900  # "existing" clusters a site operates
+    max_backoff: 3600
+```
+
+A scheduler query that times out, or a queue query that fails, doubles that
+cluster's wait (1800 s, then 3600 s for a shared system) until one succeeds.
+Each query also runs under `timeout` on the cluster, set 10 s below
+`ssh_timeout`, so a query stuck behind an unresponsive controller ends on the
+login node when the dashboard stops waiting for it. The QoS list is reused for
+an hour.
+
+When the capability probe finds no site wrapper on a cluster, the monitor
+asks a login shell once a day where the wrappers are (`command -v` only) and
+appends their directories to PATH for later probes and queries. Some sites
+put their wrappers on PATH only in login shells; without the lookup the
+monitor would fall back to raw scheduler commands on a system that provides
+its own wrappers. If the login shell does not answer, the lookup is retried after an
+hour.
+
+Keep `shared_system_min_interval` at 900 or above for systems you do not
+operate. The controller on a shared system serves every user's jobs, and its
+administrators see each query under your account.
+
 ```yaml
 rate_limits:
   refresh_cooldown: 30        # Minimum seconds between manual refreshes

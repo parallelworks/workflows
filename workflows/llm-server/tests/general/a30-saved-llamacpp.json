@@ -1,0 +1,21 @@
+{
+  "_test": {
+    "saved_inputs": "llama.cpp-Inkling-2-Mini",
+    "timeout_s": 7200,
+    "warm_marker": [
+      "${HOME}/pw/software/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/.ready",
+      "${HOME}/pw/software/llamacpp/models/Inkling-2-Mini-GGUF/Inkling-2-Mini-UD-Q4_K_XL.gguf"
+    ],
+    "leftover_patterns": [
+      "llama-server",
+      "pw endpoints"
+    ]
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "llamacpp": {
+    "gpu_ids": "0"
+  }
+}

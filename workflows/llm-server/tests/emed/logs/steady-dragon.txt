@@ -1,0 +1,65 @@
+Run steady-dragon: error (14s)
+
+Error annotations:
+
+  CUDA runtime: pip could not download the CUDA 12 runtime wheels
+    in preprocessing → Controller Preprocessing
+
+Failed jobs/steps:
+
+  preprocessing > Controller Preprocessing (error, 0s)
+    llama.cpp: Installing app-b12858-mix-86f7dbf-linux-x64-cuda12-portable into /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    CUDA runtime: Fetching the CUDA 12 runtime and cuBLAS from PyPI
+    CUDA runtime: pip could not download the CUDA 12 runtime wheels
+    + '[' -n /gs/gsfs0/users/avidaltorr/pw/software ']'
+    + roots+=("${root}")
+    ++ basename https://github.com/unslothai/llama.cpp/releases/download/b12858-mix-86f7dbf/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable.tar.gz
+    + tag=app-b12858-mix-86f7dbf-linux-x64-cuda12-portable.tar.gz
+    + tag=app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + tag=app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + install_dir=
+    + for root in "${roots[@]}"
+    + '[' -f /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/.ready ']'
+    + for root in "${roots[@]}"
+    + '[' -f /gs/gsfs0/users/avidaltorr/pw/software/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/.ready ']'
+    + '[' -n '' ']'
+    + target=
+    + for root in "${roots[@]}"
+    + writable_dir /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + '[' -n /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable ']'
+    + mkdir -p /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + '[' -w /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable ']'
+    + target=/public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + break
+    + '[' -n /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable ']'
+    + echo '::notice title=llama.cpp::Installing app-b12858-mix-86f7dbf-linux-x64-cuda12-portable into /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable'
+    i llama.cpp: Installing app-b12858-mix-86f7dbf-linux-x64-cuda12-portable into /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + curl -fsSL -o /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/llama.tar.gz https://github.com/unslothai/llama.cpp/releases/download/b12858-mix-86f7dbf/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable.tar.gz
+    + tar -xzf /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/llama.tar.gz -C /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + rm -f /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/llama.tar.gz
+    ++ find /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable -name llama-server -type f
+    ++ head -1
+    + bin=/public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/llama-server
+    + '[' -n /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/llama-server ']'
+    +++ dirname /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/llama-server
+    ++ cd /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    ++ pwd
+    + install_dir=/public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable
+    + cuda_lib=/public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/libggml-cuda.so
+    ++ grep -oE 'libcudart\.so\.[0-9]+ => not found'
+    ++ ldd /public/codelab/llamacpp/app-b12858-mix-86f7dbf-linux-x64-cuda12-portable/libggml-cuda.so
+    ++ sed -E 's/libcudart\.so\.([0-9]+).*/\1/'
+    + major=12
+    + '[' -n 12 ']'
+    + echo '::notice title=CUDA runtime::Fetching the CUDA 12 runtime and cuBLAS from PyPI'
+    i CUDA runtime: Fetching the CUDA 12 runtime and cuBLAS from PyPI
+    ++ mktemp -d
+    + wheels=/tmp/tmp.IgwIQ6Ftoz
+    + python3 -m pip download -q --no-deps --only-binary=:all: --platform manylinux_2_28_x86_64 --platform manylinux_2_27_x86_64 --platform manylinux2014_x86_64 --python-version 3.12 -d /tmp/tmp.IgwIQ6Ftoz 'nvidia-cuda-runtime-cu12<13' 'nvidia-cublas-cu12<13'
+    /usr/bin/python3: No module named pip
+    + fail 'CUDA runtime' 'pip could not download the CUDA 12 runtime wheels'
+    + echo '::error title=CUDA runtime::pip could not download the CUDA 12 runtime wheels'
+    ✗ CUDA runtime: pip could not download the CUDA 12 runtime wheels
+    + exit 1
+
+Summary: 1 job(s) failed, 1 step(s) failed

@@ -2,3 +2,6 @@ date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched
 2026-10-27T16:13:23Z,,pass,ok,e20a8e2,e20a8e2,eef523b,e1c9507-dirty,a69b740,scheduler-directives,alvaro,honest-mackerel,177,
 2026-10-27T16:21:10Z,,fail,ok,e20a8e2,e20a8e2,eef523b,59b5d92-dirty,a69b740,scheduler-directives,alvaro,closing-finch,1507,timeout after 1500s; run canceled
 2026-10-27T16:53:23Z,,pass,ok,e20a8e2,e20a8e2,eef523b,59b5d92-dirty,a69b740,scheduler-directives,alvaro,tough-ewe,50,
+2026-12-03T11:48:36Z,,pass,ok,162207a,162207a,880e249,8cb840c-dirty,8cb840c,status-log,alvaro,rare-opossum,315,
+2026-12-03T12:07:25Z,,fail,ok,162207a,162207a,880e249,8cb840c-dirty,8cb840c,status-log,alvaro,top-crane,1511,timeout after 1500s; run canceled
+2026-12-03T12:40:52Z,,pass,ok,162207a,162207a,880e249,8cb840c-dirty,8cb840c,status-log,alvaro,moved-dragon,36,

@@ -61,6 +61,7 @@ How this repo was assembled, and where anything older lives, is recorded in
 | [langflow-singularity](workflows/langflow-singularity/) | Langflow (Singularity) | hsp |
 | [librechat](workflows/librechat/) | LibreChat (+ `-all` stacks with manager & Langflow) | general, hsp, general-all, hsp-all |
 | [lite-agent](workflows/lite-agent/) | Lightweight agent worker | general |
+| [llm-server](workflows/llm-server/) | LLM behind an OpenAI-compatible endpoint, the engine chosen on the form: vLLM, SGLang or llama.cpp (GGUF) | general, hsp, noaa |
 | [marimo](workflows/marimo/) | marimo notebooks (edit or run mode) | general, hsp, noaa |
 | [metabase](workflows/metabase/) | Metabase BI server (Docker) on a compute cluster or Kubernetes | general, general_k8s |
 | [mlflow](workflows/mlflow/) | MLflow tracking server (UI + REST API) on a compute cluster or Kubernetes | general, hsp, noaa, k8s, general_k8s |
@@ -98,6 +99,8 @@ How this repo was assembled, and where anything older lives, is recorded in
 - [workflows/wait_for_endpoint/](workflows/wait_for_endpoint/) — waits until an
   endpoint is listed and its URL answers, then releases the submitter; the health
   check every endpoint workflow owns
+- [workflows/update_pw_cli/](workflows/update_pw_cli/) — upgrades the `pw` CLI at
+  `~/pw/pw` on the login node; the first preprocessing step of every `emed` variant
 
 The sampler, the optimizer step, the case runner and the study page
 ([doe](workflows/doe/), [dakota](workflows/dakota/),
@@ -122,7 +125,11 @@ until convergence — behind a file contract that `dakota-openfoam` fills with r
 [`if-conditions/`](tutorials/if-conditions/)
 is a short standalone lesson on the `if:` status functions (`success()`, `failure()`,
 `cancelled()`, `always()` and their negations) on steps and on jobs, with what replaces
-the keywords ACTIVATE removed.
+the keywords ACTIVATE removed. [`environment-workflows/`](tutorials/environment-workflows/)
+requests nodes in one workflow, from scheduler settings saved in an environment, and
+runs on them from another while a worker holds them;
+[`environment-workflows-hsp/`](tutorials/environment-workflows-hsp/) is its HSP edition,
+with a DSRC node type (Nautilus `mla`) saved as the environment.
 
 ## Variants
 

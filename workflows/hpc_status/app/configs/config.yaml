@@ -44,7 +44,15 @@ rate_limiting:
   ssh_timeout: 30
   retry_backoff: [5, 15, 60]
   per_cluster:
+    # Minimum seconds between scheduler queries (squeue, sinfo, scontrol,
+    # sacctmgr, sshare, sreport and any site wrapper scripts) to one
+    # cluster. min_interval covers clusters PW provisions;
+    # shared_system_min_interval covers systems a site operates and many
+    # users share. Sweeps in between reuse the last answer. A failed or
+    # timed-out query doubles the wait, up to max_backoff.
     min_interval: 60
+    shared_system_min_interval: 900
+    max_backoff: 3600
     max_commands_per_poll: 5
   circuit_breaker:
     failure_threshold: 3

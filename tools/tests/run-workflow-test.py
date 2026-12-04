@@ -76,6 +76,10 @@ The optional "_test" object is stripped before launch:
                        its own cleanup left nothing: no endpoint, session or worker named for the
                        run, none of the leftover patterns or commands, no queued job. The runner
                        deletes nothing before that check (cluster lane)
+    verify             {name: shell snippet} run on the resource, with RUN_SLUG set, once the run
+                       has passed and before teardown: each must exit 0, or the test fails with
+                       verify:<name>. For what a run leaves on disk that its status cannot show,
+                       such as how many designs an export wrote (cluster lane)
     saved_inputs       name of one of the YAML's `configurations`: its inputs are the base and the
                        test's own inputs are merged over them, group by group, so the test holds
                        only what the configuration leaves open (the resource, the scheduler) and
@@ -121,7 +125,7 @@ COMPUTE_RESOURCES_RE = re.compile(r"^\s*type:\s*compute-resources\s*$", re.M)
 WORKSPACE = {"workspace", "user-workspace"}
 DEFAULTS = {"timeout_s": 1800, "endpoint": True, "warm_marker": "", "setup": "", "resource": "",
             "scheduler": None, "expect": "completed", "endpoint_name": "", "secrets": {}, "ready_job": "",
-            "saved_inputs": "", "session": False, "cancel_when": "",
+            "saved_inputs": "", "session": False, "cancel_when": "", "verify": {},
             "leftover_patterns": ["pw endpoints"], "leftover_commands": {},
             "leftover_kinds": ["deployments", "services", "pods", "persistentvolumeclaims", "secrets"]}
 
@@ -781,6 +785,14 @@ def run_test(test, args, user):
                 else:
                     row["result"] = "pass"
                     log(f"  endpoint {endpoint_name} {url} (URL checked by the workflow)")
+            if row["result"] == "pass":
+                for name, snippet in test.meta["verify"].items():
+                    r = pw("ssh", test.resource, f"export RUN_SLUG={slug}; {snippet}", timeout=300)
+                    if r.returncode != 0:
+                        said = (r.stdout + r.stderr).strip().splitlines()
+                        row["result"], row["error"] = "fail", f"verify:{name} failed: {said[-1][:200] if said else 'no output'}"
+                        break
+                    log(f"  verified: {name}")
             if endpoint_name is None and slug:
                 endpoint_name, _ = endpoint(slug, attempts=1, fixed=test.meta["endpoint_name"])
     except Exception as e:

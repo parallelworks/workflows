@@ -31,10 +31,25 @@ about the export and the export can run after a study or alongside it.
 | Animated flow design | best | the design `flow.usda` animates: best lift to drag, a design name, or none |
 | Software | install under `${HOME}/pw/software` | or commands that load a Python with usd-core 25.11, vtk, numpy and pillow |
 
-The batch job runs on the login node or as a SLURM or PBS job. The first run installs
-the exporter's Python (OpenUSD 25.11, the release Isaac Sim 6.2 reads, with VTK, NumPy
-and Pillow) in about two minutes; an export then takes about two seconds per case at
-`mesh_scale` 2.
+Paths are absolute or start with `~`, your home directory on the cluster.
+
+The batch job runs on the login node or, with **Submit to the scheduler**, as a SLURM or
+PBS job; then the results directory, the stage directory and the install directory must
+be on a file system the compute nodes share. The first run installs the exporter's
+Python (OpenUSD 25.11, the release Isaac Sim 6.2 reads, with VTK, NumPy and Pillow) in
+about two minutes; an export then takes about two seconds per case at `mesh_scale` 2.
+
+Preprocessing checks the whole form on the login node before anything is submitted
+(`app/prepare.sh`): that the directories exist or can be created, that the Python
+imports what the exporter needs, the exporter's own check of its arguments
+(`export_usd.py --check`), and that a submitted export's minutes of following fit in
+its walltime. A value it refuses fails the run there, with nothing queued.
+
+| Variant | Platform | Differs in |
+|---|---|---|
+| `general` | activate.parallel.works and other platforms | |
+| `hsp` | activate.hpc.mil | the hsp submitter and cluster form (account, QoS, node type) |
+| `noaa` | noaa.parallel.works | the noaa submitter and cluster form (account, QoS, tasks, nodes); point the install directory away from the small home |
 
 ## Where a study's cases are
 
@@ -42,7 +57,7 @@ and Pillow) in about two minutes; an export then takes about two seconds per cas
 |---|---|---|
 | openfoam-naca | the case directory | the directory's name |
 | doe-openfoam | `~/pw/jobs/<run>/cases` | `case_3` |
-| dakota-openfoam | `~/pw/jobs/<run>/state` | `iter_2_case_3` |
+| dakota-openfoam | `~/pw/jobs/<run>/state` | `iter_2/case_3` |
 
 Design names are the case paths relative to the results directory. A DOE and an
 optimization can therefore fill one stage side by side. Two DOE runs into one stage
@@ -52,13 +67,22 @@ its own stage directory. A design keeps its grid slot when it is exported again.
 ## Following a study while it runs
 
 With **Keep exporting new cases for** above 0, the export keeps scanning the results
-directory and exports each case as its `results.out` appears; a case the solver failed
-(an `exit_code` without `results.out`) is skipped. It ends when no case has finished
-for that many minutes, or, for a doe-openfoam study, once `results.csv` exists and
-every case has finished. A dakota-openfoam study ends on the idle time, so set it
-longer than one generation takes. Each design file and the study are written to a
-temporary file and renamed into place, so a desktop reloading them never reads a
-partial file.
+directory and exports each case once its solver has finished; a case the solver failed
+(an `exit_code` without `results.out`) is skipped, and a case solved again is exported
+again. It ends when no case has finished for that many minutes, or, for a doe-openfoam
+study, once `results.csv` exists and every case has finished. A dakota-openfoam study
+ends on the idle time, so set it longer than one generation takes. Each design file and
+the study are written to a temporary file and renamed into place, so a desktop
+reloading them never reads a partial file.
+
+A case is finished when its solver has written everything, which is later than its
+`results.out`: openfoam-naca writes the coefficients as soon as it has them and only
+then reconstructs a case solved in parallel, and until that ends the case directory
+holds the initial fields. The export therefore waits for the `exit_code` file that
+openfoam-naca's `case.sh` writes last (or `case/case.foam`, for a case solved with
+`simulator.sh` alone), and a case that still lacks both when the export ends is named in
+a warning. A case solved in parallel whose reconstruction failed is read from its
+`processor*` directories. A case with no time step after 0 is an error, never a design.
 
 Images are named by their content (`velocity-<hash>.png`), and a design exported
 again with different images gets new files while the old ones are removed. When the
@@ -104,7 +128,19 @@ exporter's Python stays under `<install directory>/usd-export` for later runs.
 
 A run fails when a solved case cannot be exported (its warning names the case and the
 error), even though the other cases were exported, and when the results directory
-holds no solved case and the stage is still empty.
+holds no solved case and the stage is still empty. A cancel, a `scancel` or the
+walltime ends the exporter with the job and is recorded as a failed run; the designs
+written until then stay in the stage.
+
+## Tests
+
+`tests/<variant>/` holds the recorded tests (`tools/tests/README.md`). They export a
+doe-openfoam study, which each test's setup copies once from the newest finished study
+under `~/pw/jobs` to `~/pw/tests/usd-export/doe`, so run
+`workflows/doe-openfoam/tests/general/<resource>-mpi2-no-images.json` on a resource
+first: its cases are solved on two MPI ranks, which is what leaves decomposed and
+reconstructed fields to read. The tests give their paths with `~` and verify that every
+solved case became a design.
 
 ## The animated flow
 

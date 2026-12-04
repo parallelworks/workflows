@@ -165,7 +165,7 @@ PYEOF
     fi
     echo "${worker}" > worker.id
     [ "${job}" = - ] && job=""
-    if ! node="$(on_node hostname)"; then
+    if ! node="$(on_node hostname | tail -n 1)"; then
         f_fail "pw ssh worker/${worker} could not run ${node_script} in ${PWD}; the run's directory must be on a file system the compute nodes share"
     fi
     where="${node} (scheduler job ${job:-unknown}, worker ${worker})"

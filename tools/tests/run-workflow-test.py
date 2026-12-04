@@ -804,7 +804,10 @@ def run_test(test, args, user):
         row["result"], row["error"] = "fail", str(e).replace("\n", " | ")[:300]
         # a cancel test's run is built to keep going: it does not outlive a runner error
         if slug and test.meta["cancel_when"] and not test.k8s:
-            log(f"  runs cancel {slug} after the error: {cancel_run(slug)}")
+            try:
+                log(f"  runs cancel {slug} after the error: {cancel_run(slug)}")
+            except Exception as again:
+                log(f"  runs cancel {slug} after the error failed too: {str(again)[:200]}")
     row["duration_s"] = int(time.time() - started)
     if args.keep:
         row["cleanup"] = "kept"

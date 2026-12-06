@@ -2,6 +2,10 @@
 permissions:
   - '*'
 
+# a secret reaches the controller as an environment variable, never through inputs.sh
+env:
+  STUDIO_API_KEY: ${{ inputs.service.studio_api_key }}
+
 jobs:
   preprocessing:
       ssh:
@@ -31,6 +35,8 @@ jobs:
             service_home_city="${{ inputs.service.home_city }}"
             service_home_timezone="${{ inputs.service.home_timezone }}"
             service_subdomain="${{ inputs.service.subdomain }}"
+            service_studio_mcp_url="${{ inputs.service.studio_mcp_url }}"
+            service_studio_model="${{ inputs.service.studio_model }}"
             pw_endpoints_args="--name ${{ inputs.service.name }}-${PW_RUN_SLUG}"
             EOF
             # Remove empty variables
@@ -263,6 +269,43 @@ jobs:
             description: A fixed address, such as speakrail; empty gives the endpoint a random one.
             tooltip: |
               Lowercase letters, digits and dashes. The page is served at https://<subdomain>.<sessions domain>.
+          studio:
+            label: Answer from a Studio
+            type: boolean
+            default: false
+            description: Lets the assistant look things up in an ACTIVATE Studio's libraries while you talk.
+            tooltip: |
+              The assistant gets an ask_studio tool. A question goes to a model on the ACTIVATE AI gateway, which
+              searches and reads the Studio's libraries through the Studio's read-only MCP tools and words a short
+              answer; the assistant keeps talking meanwhile and says the answer when it arrives. The tools only read,
+              so nothing in the Studio changes.
+          studio_mcp_url:
+            label: Studio MCP URL
+            type: string
+            hidden: ${{ inputs.service.studio == false }}
+            ignore: ${{ .hidden }}
+            description: The Studio's /api/mcp address as seen from the host, such as http://127.0.0.1:<port>/api/mcp.
+            tooltip: |
+              A Studio on the same machine answers on its loopback port. The Studio's MCP access must be on
+              (Settings, MCP access); the start script checks that it lists its library tools.
+          studio_model:
+            label: Studio model
+            type: string
+            hidden: ${{ inputs.service.studio == false }}
+            ignore: ${{ .hidden }}
+            description: The ACTIVATE model that searches the Studio and words the answers, as listed by pw ai models ls.
+            tooltip: |
+              A fast model keeps the wait short: each question takes two to four model calls.
+          studio_api_key:
+            label: ACTIVATE API key
+            type: password
+            hidden: ${{ inputs.service.studio == false }}
+            ignore: ${{ .hidden }}
+            description: The key the Studio questions' model calls run on; create one under Account > Authentication > API keys.
+            tooltip: |
+              The platform revokes this run's own key when the run completes, which is as soon as the page is
+              up, so the service needs a key of its own. The controller checks it against the gateway's model
+              list and hands it to the service in a file only the user can read, which the service deletes once read.
           install_dir:
             label: Install directory
             type: string

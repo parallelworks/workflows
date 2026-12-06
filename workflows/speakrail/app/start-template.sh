@@ -7,7 +7,8 @@ set -o pipefail
 # Runs on: the login node, or a compute node when submitted to the scheduler.
 #
 # Inputs (inputs.sh): pw_endpoints_args, service_install_dir, service_setup,
-#   service_voice, service_home_city, service_home_timezone, service_subdomain
+#   service_voice, service_home_city, service_home_timezone, service_subdomain,
+#   service_studio_mcp_url, service_studio_model
 ################################################################################
 
 home=${service_install_dir:-${HOME}/pw/software/speakrail}
@@ -41,12 +42,26 @@ UI_PORT=${ui_port} "${home}/bin/speakrail" doctor --config "${setup}" ${engine_p
     exit 1
 }
 
+# the Studio must answer from where Speakrail runs, which is a compute node when the job is scheduled
+if [ -n "${service_studio_mcp_url}" ]; then
+    curl -fsS -m 15 -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+        -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "${service_studio_mcp_url}" | grep -q '"search_kb"' || {
+        echo "::error title=Speakrail::the Studio at ${service_studio_mcp_url} did not list its library tools from $(hostname); check the address and that the Studio's MCP access is on (Settings, MCP access)"
+        exit 1
+    }
+fi
+
 {
     echo '#!/bin/bash'
     printf 'export SPEAKRAIL_HOME=%q SPEAKRAIL_ENGINES_PATH=%q UI_HOST=127.0.0.1 UI_PORT=%q\n' "${home}" "${SPEAKRAIL_ENGINES_PATH}" "${ui_port}"
     [ -n "${service_voice}" ] && printf 'export VOICE=%q\n' "${service_voice}"
     [ -n "${service_home_city}" ] && printf 'export HOME_CITY=%q\n' "${service_home_city}"
     [ -n "${service_home_timezone}" ] && printf 'export HOME_TIMEZONE=%q\n' "${service_home_timezone}"
+    if [ -n "${service_studio_mcp_url}" ]; then
+        printf 'export STUDIO_MCP_URL=%q STUDIO_MODEL=%q\n' "${service_studio_mcp_url}" "${service_studio_model}"
+        # the controller's copy of the key from the form; read once, then deleted
+        printf 'if [ -f %q ]; then . %q; rm -f %q; fi\n' "${PW_PARENT_JOB_DIR}/studio.env" "${PW_PARENT_JOB_DIR}/studio.env" "${PW_PARENT_JOB_DIR}/studio.env"
+    fi
     printf 'exec %q run --config %q %s\n' "${home}/bin/speakrail" "${setup}" "${engine_params}"
 } > launch-speakrail.sh
 chmod +x launch-speakrail.sh

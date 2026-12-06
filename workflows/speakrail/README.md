@@ -16,8 +16,17 @@ The host (the login node, or a compute node when submitted to the scheduler) nee
 | Voice | a Pocket voice name, or a Breeze reference clip; empty uses the setup's |
 | Home city, Home time zone | "home" for the weather and time tools; Speakrail's default is London |
 | Subdomain | a fixed address such as `speakrail`; empty gives a random one |
+| Answer from a Studio, Studio MCP URL, Studio model, ACTIVATE API key | adds the `ask_studio` tool (below); the URL is the Studio's `/api/mcp` as the host reaches it, the model an ACTIVATE gateway model id, the key the one its calls run on |
 
 Hidden: `install_dir` (default `${HOME}/pw/software/speakrail`) and `version`, the branch or tag of Speakrail installed the first time. Later launches reuse the install and run `speakrail install --config <setup>`, which fetches only what the setup is missing.
+
+## Answering from a Studio
+
+With *Answer from a Studio* on, the assistant can look things up in an ACTIVATE Studio's libraries while the conversation goes on. It gets an `ask_studio` tool, a background tool of the same shape as Speakrail's own `claude_code` and `ask_frontier`: the call returns at once, the assistant keeps talking, and it reports the answer in a sentence or two when it arrives. A question runs a short tool loop in `app/studio_tool.py`: the chosen model, on the ACTIVATE AI gateway, calls the Studio's MCP tools that the Studio marks read-only (`search_kb`, `read_kb_file` and the others) and words a spoken-length answer. Earlier questions of the same conversation go with each new one, so follow-ups work, and `reset_chat` clears them. The Studio must have MCP access on, and the start script checks that it lists its tools from the host before starting.
+
+The model calls need an ACTIVATE API key from the form. The run's own `PW_API_KEY` does not do: the platform revokes it when the run completes, which is as soon as the page is up. The key arrives as the workflow environment variable `STUDIO_API_KEY`, never in `inputs.sh`; `controller.sh` checks it against the gateway's model list with tracing off and writes it to `studio.env` in the job directory (mode 600), and `launch-speakrail.sh` reads that file and deletes it. The platform also writes a workflow's `env:` values into the step scripts it generates in the job directory (mode 600, as it does for the run's own key), so the key stays there until the job directory is removed.
+
+Speakrail has no plugin interface for tools, so `controller.sh` copies `studio_tool.py` into the install's harness and applies `app/studio.patch` (about 25 lines in `session.py`, `server.py` and `qwen_session.py`, declaring the tool next to `ask_frontier`). It applies the patch only when a Studio is set, skips it when already applied, and fails with a message when a new Speakrail commit no longer takes it. The patched harness behaves as the original until `STUDIO_MCP_URL` and `STUDIO_MODEL` are set. A later `speakrail update` needs `git -C <install>/app checkout -- src` first.
 
 ## What the run does and leaves behind
 
@@ -36,3 +45,4 @@ The service outlives the run. `pw endpoints delete speakrail-<run slug>` stops i
 ## Tests
 
 `tests/general/a30-controller.json`: a 24 GB A30 host, Pocket setup, on the login node.
+`tests/general/a30-studio.json`: the same, answering from a Studio on the same host.

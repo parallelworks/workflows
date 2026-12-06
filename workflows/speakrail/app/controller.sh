@@ -71,5 +71,18 @@ if [ -n "${service_studio_mcp_url}" ]; then
         git -C "${home}/app" apply "${app}/studio.patch" \
             || fail "studio.patch does not apply to this Speakrail commit, so the Studio tool cannot be added; the workflow needs updating for it"
     fi
+    # the run's own PW_API_KEY is revoked when the run completes, so the model calls need a key from the
+    # form; no trace here, it would print the key
+    { set +x; } 2>/dev/null
+    [ "${STUDIO_API_KEY}" = "undefined" ] && STUDIO_API_KEY=
+    [ -n "${STUDIO_API_KEY}" ] || fail "answering from a Studio needs an ACTIVATE API key (Account > Authentication > API keys): the run's own key stops working when the run completes"
+    models=$(curl -fsS -m 30 -H "Authorization: Bearer ${STUDIO_API_KEY}" "https://${PW_PLATFORM_HOST#https://}/api/openai/v1/models") \
+        || fail "the ACTIVATE API key does not authenticate on the AI gateway of ${PW_PLATFORM_HOST}"
+    grep -qF "\"${service_studio_model}\"" <<<"${models}" \
+        || fail "the AI gateway lists no model ${service_studio_model} for this key; pw ai models ls shows the ids"
+    (umask 077 && printf 'export STUDIO_API_KEY=%q\n' "${STUDIO_API_KEY}" > "${PW_PARENT_JOB_DIR}/studio.env") \
+        || fail "could not write ${PW_PARENT_JOB_DIR}/studio.env"
+    echo "The key reaches ${service_studio_model} on the AI gateway"
+    set -x
     echo "::endgroup::"
 fi

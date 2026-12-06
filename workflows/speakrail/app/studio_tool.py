@@ -8,8 +8,8 @@ The answer comes from a short tool loop: a model on the ACTIVATE AI gateway (STU
 question can read the libraries and change nothing. The questions and answers of one live session are kept, so a
 follow-up question has the earlier ones; reset_chat clears them.
 
-Off unless STUDIO_MCP_URL and STUDIO_MODEL are set. The gateway key is PW_API_KEY (an ACTIVATE job has it), never logged;
-the gateway is https://$PW_PLATFORM_HOST/api/openai/v1 unless STUDIO_GATEWAY_URL says otherwise. Each task's tool calls,
+Off unless STUDIO_MCP_URL and STUDIO_MODEL are set. The gateway key is STUDIO_API_KEY, else PW_API_KEY, never logged (a
+workflow run's own PW_API_KEY is revoked when the run completes, so a service that outlives its run needs the first); the gateway is https://$PW_PLATFORM_HOST/api/openai/v1 unless STUDIO_GATEWAY_URL says otherwise. Each task's tool calls,
 tokens and timing go to studio_tasks.jsonl in the session folder."""
 from __future__ import annotations
 
@@ -143,7 +143,7 @@ class StudioTasks:
     async def _answer(self, tid, question, user, rec):
         gateway, key = _gateway(), secret("STUDIO_API_KEY") or secret("PW_API_KEY")
         if not gateway or not key:
-            return {"task_id": tid, "error": "no ACTIVATE gateway or key (PW_PLATFORM_HOST, PW_API_KEY)"}
+            return {"task_id": tid, "error": "no ACTIVATE gateway or key (PW_PLATFORM_HOST, STUDIO_API_KEY)"}
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TIMEOUT_S)) as http:
             mcp = MCP(http, self.mcp_url, secret("STUDIO_MCP_TOKEN"))
             await mcp.open()

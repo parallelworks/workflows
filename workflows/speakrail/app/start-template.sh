@@ -57,7 +57,11 @@ fi
     [ -n "${service_voice}" ] && printf 'export VOICE=%q\n' "${service_voice}"
     [ -n "${service_home_city}" ] && printf 'export HOME_CITY=%q\n' "${service_home_city}"
     [ -n "${service_home_timezone}" ] && printf 'export HOME_TIMEZONE=%q\n' "${service_home_timezone}"
-    [ -n "${service_studio_mcp_url}" ] && printf 'export STUDIO_MCP_URL=%q STUDIO_MODEL=%q\n' "${service_studio_mcp_url}" "${service_studio_model}"
+    if [ -n "${service_studio_mcp_url}" ]; then
+        printf 'export STUDIO_MCP_URL=%q STUDIO_MODEL=%q\n' "${service_studio_mcp_url}" "${service_studio_model}"
+        # the controller's copy of the key from the form; read once, then deleted
+        printf 'if [ -f %q ]; then . %q; rm -f %q; fi\n' "${PW_PARENT_JOB_DIR}/studio.env" "${PW_PARENT_JOB_DIR}/studio.env" "${PW_PARENT_JOB_DIR}/studio.env"
+    fi
     printf 'exec %q run --config %q %s\n' "${home}/bin/speakrail" "${setup}" "${engine_params}"
 } > launch-speakrail.sh
 chmod +x launch-speakrail.sh

@@ -2,6 +2,10 @@
 permissions:
   - '*'
 
+# a secret reaches the controller as an environment variable, never through inputs.sh
+env:
+  STUDIO_API_KEY: ${{ inputs.service.studio_api_key }}
+
 jobs:
   preprocessing:
       ssh:
@@ -291,8 +295,17 @@ jobs:
             ignore: ${{ .hidden }}
             description: The ACTIVATE model that searches the Studio and words the answers, as listed by pw ai models ls.
             tooltip: |
-              A fast model keeps the wait short: each question takes two to four model calls. Calls run on this
-              run's ACTIVATE credential.
+              A fast model keeps the wait short: each question takes two to four model calls.
+          studio_api_key:
+            label: ACTIVATE API key
+            type: password
+            hidden: ${{ inputs.service.studio == false }}
+            ignore: ${{ .hidden }}
+            description: The key the Studio questions' model calls run on; create one under Account > Authentication > API keys.
+            tooltip: |
+              The platform revokes this run's own key when the run completes, which is as soon as the page is
+              up, so the service needs a key of its own. The controller checks it against the gateway's model
+              list and hands it to the service in a file only the user can read, which the service deletes once read.
           install_dir:
             label: Install directory
             type: string

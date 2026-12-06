@@ -11,6 +11,7 @@ set -o pipefail
 ################################################################################
 
 home=${service_install_dir:-${HOME}/pw/software/speakrail}
+app="${PW_PARENT_JOB_DIR}/workflows/speakrail/app"
 setup=${service_setup:-nvidia-12b-24gb-highctx}
 export SPEAKRAIL_HOME=${home}
 export SPEAKRAIL_ENGINES_PATH=${home}/pw-engines
@@ -19,7 +20,7 @@ export SPEAKRAIL_ENGINES_PATH=${home}/pw-engines
 echo "SPEAKRAIL_HOME=${home} ${home}/bin/speakrail stop" > cancel.sh
 
 set -x
-assignments=$("${home}/venv/bin/python" -I workflows/speakrail/app/engines.py ports "${home}" "${setup}") || {
+assignments=$("${home}/venv/bin/python" -I "${app}/engines.py" ports "${home}" "${setup}") || {
     echo "::error title=Speakrail::could not read the ports of setup ${setup}"
     exit 1
 }

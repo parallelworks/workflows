@@ -16,6 +16,7 @@ fail() {
 }
 
 home=${service_install_dir:-${HOME}/pw/software/speakrail}
+app="${PW_PARENT_JOB_DIR}/workflows/speakrail/app"
 setup=${service_setup:-nvidia-12b-24gb-highctx}
 version=${service_version:-main}
 
@@ -45,7 +46,7 @@ shim_dir=${home}/pw-shim
 image=$(sed -n 's/^image = "\(.*\)".*/\1/p' "${home}/app/engines/llm/vllm-docker/engine.toml" | head -1)
 [ -n "${image}" ] || fail "no image in ${home}/app/engines/llm/vllm-docker/engine.toml"
 mkdir -p "${shim_dir}"
-cmp -s workflows/speakrail/app/loopback_listen.c "${shim_dir}/loopback_listen.c" || cp workflows/speakrail/app/loopback_listen.c "${shim_dir}/"
+cmp -s "${app}/loopback_listen.c" "${shim_dir}/loopback_listen.c" || cp "${app}/loopback_listen.c" "${shim_dir}/"
 if [ ! -f "${shim_dir}/loopback_listen.so" ] || [ "${shim_dir}/loopback_listen.c" -nt "${shim_dir}/loopback_listen.so" ] \
         || [ "$(cat "${shim_dir}/image" 2>/dev/null)" != "${image}" ]; then
     docker run --rm --user "$(id -u):$(id -g)" --entrypoint gcc -v "${shim_dir}:/pw-shim" "${image}" \
@@ -53,6 +54,6 @@ if [ ! -f "${shim_dir}/loopback_listen.so" ] || [ "${shim_dir}/loopback_listen.c
         || fail "could not compile the loopback shim in ${image}"
     echo "${image}" > "${shim_dir}/image"
 fi
-"${home}/venv/bin/python" -I workflows/speakrail/app/engines.py override "${home}" "${home}/pw-engines" "${shim_dir}" \
+"${home}/venv/bin/python" -I "${app}/engines.py" override "${home}" "${home}/pw-engines" "${shim_dir}" \
     || fail "could not write the vLLM engine override"
 echo "::endgroup::"

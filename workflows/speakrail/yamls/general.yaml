@@ -263,7 +263,6 @@ jobs:
             description: A fixed address, such as speakrail; empty gives the endpoint a random one.
             tooltip: |
               Lowercase letters, digits and dashes. The page is served at https://<subdomain>.<sessions domain>.
-              A subdomain held by another endpoint is taken over by this one.
           install_dir:
             label: Install directory
             type: string

@@ -1,0 +1,157 @@
+diff --git a/src/speakrail/harness/qwen_session.py b/src/speakrail/harness/qwen_session.py
+index d978bca..0cd143e 100644
+--- a/src/speakrail/harness/qwen_session.py
++++ b/src/speakrail/harness/qwen_session.py
+@@ -202,7 +202,7 @@ def _for_qwen(decl: dict) -> dict:
+ class QwenSession(MicroSession):
+     def __init__(self, cfg, hub, send, log_dir=None, mcfg: MicroCfg | None = None):
+         cfg.spec = False                         # speculation forks the context; this brain is append-only
+-        m = replace(mcfg or MicroCfg(), claude=False, frontier=False, notes=False, allow_interject=False, early="off")
++        m = replace(mcfg or MicroCfg(), claude=False, frontier=False, studio=False, notes=False, allow_interject=False, early="off")
+         self.coding = bool(CFG.coding)
+         super().__init__(cfg, hub, send, log_dir, m)   # declares the local tools, reset_chat and web_search (SEARCH set) in self.decls
+         tools = [_for_qwen(d) for d in self.decls]
+diff --git a/src/speakrail/harness/server.py b/src/speakrail/harness/server.py
+index 0131108..afb1996 100644
+--- a/src/speakrail/harness/server.py
++++ b/src/speakrail/harness/server.py
+@@ -67,7 +67,8 @@ def micro_cfg(q, cfg):
+                     notes=ARGS.notes, phrase_cache=not ARGS.no_phrase_cache, safety_yield_s=ARGS.safety_yield_s,
+                     claude=bool(ARGS.claude and key_ok), claude_model=ARGS.claude_model or None,
+                     claude_mode=ARGS.claude_mode, claude_cwd=os.path.expanduser(ARGS.claude_cwd),
+-                    frontier=ARGS.frontier)               # paid, on the user's own Fireworks key; no shell access
++                    frontier=ARGS.frontier,               # paid, on the user's own Fireworks key; no shell access
++                    studio=ARGS.studio)                   # read-only tools of an ACTIVATE Studio (studio_tool.py)
+ 
+ 
+ def brain_class():
+@@ -87,6 +88,7 @@ def make_live_session(send, tools=(), default_tools=False, instructions="", run_
+     if not default_tools:
+         cfg = replace(cfg, search="off")
+     mcfg = replace(micro_cfg({}, cfg), tools=default_tools, reset_tool=default_tools, search=default_tools, claude=False, frontier=default_tools and ARGS.frontier,
++                   studio=default_tools and ARGS.studio,
+                    client_tools=list(tools), client_tool_runner=run_client_tool, instructions=instructions)
+     log_dir = os.path.join(ARGS.sessions_dir, f"session-{time.strftime('%Y%m%d-%H%M%S')}") if ARGS.sessions_dir else None
+     return MicroSession(cfg, HUB, send, log_dir=log_dir, mcfg=mcfg)
+@@ -348,6 +350,9 @@ def main():
+                     help="web search backend for the web_search tool (off by default)")
+     ap.add_argument("--frontier", action="store_true", default=bool(secret("FIREWORKS_API_KEY")),
+                     help="offer ask_frontier (a larger model on Fireworks, paid; on when FIREWORKS_API_KEY is set)")
++    from .studio_tool import enabled as studio_enabled
++    ap.add_argument("--studio", action="store_true", default=studio_enabled(),
++                    help="offer ask_studio (an ACTIVATE Studio's library, read-only; on when STUDIO_MCP_URL and STUDIO_MODEL are set)")
+     ap.add_argument("--claude", action="store_true", help="offer claude_code (Claude Code on this machine: a shell!) to sessions "
+                     "whose page URL carries ?ck=<SPEAKRAIL_ACCESS_KEY>")
+     ap.add_argument("--claude-model", default="", help="claude -p --model (empty: the CLI default)")
+diff --git a/src/speakrail/harness/session.py b/src/speakrail/harness/session.py
+index a291c20..b643d48 100644
+--- a/src/speakrail/harness/session.py
++++ b/src/speakrail/harness/session.py
+@@ -56,6 +56,7 @@ from .tools import CAT, DEFAULT_CITY, LOCAL_TOOLS, RESET_TOOL, RESET_TOOL_SPEC,
+ from .llm_engine import Engine                                # noqa: E402
+ from .claude_tool import CLAUDE_TOOL, CLAUDE_TOOL_SPEC, ClaudeTasks   # noqa: E402
+ from .frontier_tool import FRONTIER_TOOL, FrontierTasks   # noqa: E402
++from .studio_tool import FACT as STUDIO_FACT, STUDIO_TOOL, STUDIO_TOOL_SPEC, StudioTasks   # noqa: E402
+ 
+ TTS_RATE = 24000
+ TOOL_RESPONSE_OPEN = 50
+@@ -148,6 +149,7 @@ class MicroCfg:
+     claude_mode: str = "auto"        # claude -p --permission-mode
+     claude_cwd: str = os.path.expanduser("~")
+     frontier: bool = False           # declare ask_frontier (catalog text), backed by GLM-5.3 Flash on Fireworks (paid)
++    studio: bool = False             # declare ask_studio: questions for an ACTIVATE Studio's library (studio_tool.py)
+     reset_tool: bool = True          # declare reset_chat (wipe the context, optional standing instructions); harness-confirmed
+     allow_interject: bool = True     # offer <interject> at idle calls (live tasks: translate / count / act while the user talks)
+     silence_fallback_ms: int = 0     # >0: this much silence after user words with no head fire -> <complete> (model decides)
+@@ -272,6 +274,7 @@ class MicroSession(Session):
+         if self.m.tools: tools += [P.tool_declaration(n, CAT[n]) for n in LOCAL_TOOLS]
+         if self.m.tools and self.m.reset_tool: tools.append(P.tool_declaration(RESET_TOOL, RESET_TOOL_SPEC))
+         self.claude = None; self.frontier = None; self.async_pending: list[tuple] = []   # results waiting for our reply
++        self.studio = None
+         if self.m.claude:
+             tools.append(P.tool_declaration(CLAUDE_TOOL, CLAUDE_TOOL_SPEC))
+             self.claude = ClaudeTasks(lambda tid, r: self._task_done(CLAUDE_TOOL, tid, r), log_dir=log_dir,
+@@ -279,7 +282,10 @@ class MicroSession(Session):
+         if self.m.frontier:
+             tools.append(P.tool_declaration(FRONTIER_TOOL, FRONTIER_SPEC_LIVE))
+             self.frontier = FrontierTasks(lambda tid, r: self._task_done(FRONTIER_TOOL, tid, r), log_dir=log_dir)
+-        if self.m.claude or self.m.frontier:
++        if self.m.studio:
++            tools.append(P.tool_declaration(STUDIO_TOOL, STUDIO_TOOL_SPEC))
++            self.studio = StudioTasks(lambda tid, r: self._task_done(STUDIO_TOOL, tid, r), log_dir=log_dir)
++        if self.m.claude or self.m.frontier or self.m.studio:
+             tools += [P.tool_declaration("task_status", CAT["task_status"]), P.tool_declaration("cancel_task", CAT["cancel_task"])]
+         self.client_tool_names = {t["name"] for t in self.m.client_tools}
+         if self.client_tool_names:
+@@ -331,6 +337,7 @@ class MicroSession(Session):
+         if self.m.tools and self.m.reset_tool: extra.append("You can wipe this chat and start over when the user asks.")
+         if self.m.claude: extra.append("You can ask Claude, an AI agent working on the user's computer, questions or hand it tasks.")
+         if self.m.frontier: extra.append("For hard questions you can ask a bigger, smarter model.")
++        if self.m.studio: extra.append(STUDIO_FACT)
+         return "".join(f" {k}. {e}" for k, e in enumerate(extra, start=start))
+ 
+     def _system_text(self):
+@@ -355,6 +362,7 @@ class MicroSession(Session):
+         if self.mspec is not None: self._spec_discard(time.monotonic(), "session closed")
+         if self.claude is not None: self.claude.close()
+         if self.frontier is not None: self.frontier.close()
++        if self.studio is not None: self.studio.close()
+         if self.decider: self.decider.cancel()
+         for th in self.think.values():
+             if th["task"] is not None and not th["task"].done(): th["task"].cancel()
+@@ -1291,7 +1299,8 @@ class MicroSession(Session):
+         if name == RESET_TOOL and self.m.tools and self.m.reset_tool:
+             return await self._reset_tool(R, args)
+         if (name == CLAUDE_TOOL and self.claude is not None) or (name == FRONTIER_TOOL and self.frontier is not None) or \
+-                (name in ("task_status", "cancel_task") and (self.claude is not None or self.frontier is not None)):
++                (name == STUDIO_TOOL and self.studio is not None) or \
++                (name in ("task_status", "cancel_task") and (self.claude is not None or self.frontier is not None or self.studio is not None)):
+             return await self._task_tool(R, name, args)
+         if name in LOCAL_TOOLS and self.m.tools:
+             if name in STATEFUL_TOOLS:                            # a speculative reply writes only once adopted
+@@ -1323,19 +1332,21 @@ class MicroSession(Session):
+     # ------------------------------------------------------------------ background tasks: claude_code, ask_frontier 
+     def _registry(self, task_id):
+         tid = str(task_id or "")
+-        return self.claude if tid.startswith("c") else self.frontier if tid.startswith("f") else None
++        return self.claude if tid.startswith("c") else self.frontier if tid.startswith("f") else self.studio if tid.startswith("s") else None
+ 
+     async def _task_tool(self, R: Reply, name: str, args: dict):
+         while R.held:                                             # a speculative reply starts a task only once adopted
+             await asyncio.sleep(0.02)
+         t0 = time.monotonic()
+         conv = "\n".join(self.hist[-30:])
+-        if name in (CLAUDE_TOOL, FRONTIER_TOOL):
++        if name in (CLAUDE_TOOL, FRONTIER_TOOL, STUDIO_TOOL):
+             text = str(args.get("task") or args.get("question") or "").strip()
+             if not text:
+                 result = {"error": "empty " + ("task" if name == CLAUDE_TOOL else "question")}
+             elif name == CLAUDE_TOOL:
+                 result = {"task_id": self.claude.start(text, str(args.get("context") or ""), conv)}
++            elif name == STUDIO_TOOL:
++                result = {"task_id": self.studio.start(text, str(args.get("context") or ""), conv)}
+             else:
+                 result = {"task_id": self.frontier.start(text, str(args.get("context") or ""), str(args.get("depth") or "standard"), conv)}
+         elif name == "task_status":
+@@ -1358,10 +1369,11 @@ class MicroSession(Session):
+ 
+     def _all_tasks(self):
+         out = self.claude.status().get("tasks", []) if self.claude is not None else []
+-        return out + (self.frontier.status_list() if self.frontier is not None else [])
++        return out + (self.frontier.status_list() if self.frontier is not None else []) + \
++            (self.studio.status_list() if self.studio is not None else [])
+ 
+     def _task_done(self, name, tid, result):
+-        reg = self.claude if name == CLAUDE_TOOL else self.frontier
++        reg = {CLAUDE_TOOL: self.claude, FRONTIER_TOOL: self.frontier, STUDIO_TOOL: self.studio}[name]
+         self.send({"type": "tool", "turn": None, "name": name, "args": {"task_id": tid}, "result": result, "t": self._rel(),
+                    "ms": round(reg.tasks[tid].get("elapsed_s", 0) * 1000), "store": {}})
+         self._line(f"    ({name} task {tid} finished: {json.dumps(result, ensure_ascii=False)[:300]})")
+@@ -1448,6 +1460,7 @@ class MicroSession(Session):
+         self.overlap = None; self.IJ = None; self.reset_ask = None
+         self.user_rules = rules
+         if self.claude is not None: self.claude.reset()          # the next Claude task starts a new Claude Code session
++        if self.studio is not None: self.studio.reset()          # the next Studio question starts without the earlier ones
+         self.system = self._system_text()
+         self.ctx = P.Context(); self.ctx.start(self.system, self.decls)
+         if self.turn is not None:

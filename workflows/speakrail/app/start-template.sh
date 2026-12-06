@@ -1,0 +1,65 @@
+set -o pipefail
+
+################################################################################
+# Speakrail start script: picks free loopback ports for the setup's engines,
+# checks the host with speakrail doctor, then runs Speakrail in the foreground
+# behind a pw endpoint on the port it chose for the web page.
+# Runs on: the login node, or a compute node when submitted to the scheduler.
+#
+# Inputs (inputs.sh): pw_endpoints_args, service_install_dir, service_setup,
+#   service_voice, service_home_city, service_home_timezone, service_subdomain
+################################################################################
+
+home=${service_install_dir:-${HOME}/pw/software/speakrail}
+setup=${service_setup:-nvidia-12b-24gb-highctx}
+export SPEAKRAIL_HOME=${home}
+export SPEAKRAIL_ENGINES_PATH=${home}/pw-engines
+
+# speakrail run stops its containers on SIGTERM; this covers a run killed harder than that
+echo "SPEAKRAIL_HOME=${home} ${home}/bin/speakrail stop" > cancel.sh
+
+set -x
+assignments=$("${home}/venv/bin/python" -I workflows/speakrail/app/engines.py ports "${home}" "${setup}") || {
+    echo "::error title=Speakrail::could not read the ports of setup ${setup}"
+    exit 1
+}
+eval "${assignments}"
+
+# shellcheck disable=SC2086  # engine_params is a list of --param flags
+UI_PORT=${ui_port} "${home}/bin/speakrail" doctor --config "${setup}" ${engine_params} || {
+    echo "::error title=Speakrail::speakrail doctor found a problem on $(hostname); its output is above"
+    exit 1
+}
+
+{
+    echo '#!/bin/bash'
+    printf 'export SPEAKRAIL_HOME=%q SPEAKRAIL_ENGINES_PATH=%q UI_HOST=127.0.0.1 UI_PORT=%q\n' "${home}" "${SPEAKRAIL_ENGINES_PATH}" "${ui_port}"
+    [ -n "${service_voice}" ] && printf 'export VOICE=%q\n' "${service_voice}"
+    [ -n "${service_home_city}" ] && printf 'export HOME_CITY=%q\n' "${service_home_city}"
+    [ -n "${service_home_timezone}" ] && printf 'export HOME_TIMEZONE=%q\n' "${service_home_timezone}"
+    printf 'exec %q run --config %q %s\n' "${home}/bin/speakrail" "${setup}" "${engine_params}"
+} > launch-speakrail.sh
+chmod +x launch-speakrail.sh
+cat launch-speakrail.sh
+
+if [ -n "${service_subdomain}" ]; then
+    pw_endpoints_args="${pw_endpoints_args} --subdomain ${service_subdomain}"
+fi
+
+echo "::group::Start Service"
+# --new-tab: the browser grants the microphone to a top-level page, not to one embedded in the platform's page
+# shellcheck disable=SC2086
+pw endpoints run ${pw_endpoints_args} --port "${ui_port}" --new-tab -- ./launch-speakrail.sh
+
+if [ $? -ne 0 ]; then
+    # pw endpoints run also returns non-zero when wait_for_endpoint cancels this job after a
+    # successful launch; only a launch that never registered its endpoint is a failure
+    served_name=$(printf '%s' "${pw_endpoints_args}" | sed -n 's/.*--name[ =]\{1,\}\([^ ]*\).*/\1/p')
+    if [ -n "${served_name}" ] && pw endpoints list 2>/dev/null | awk '{print $1}' | grep -qxF "${served_name}"; then
+        echo "::notice::Endpoint ${served_name} served until this job was cancelled; exiting cleanly"
+        exit 0
+    fi
+    echo "::error title=Error::pw endpoints command failed"
+    exit 1
+fi
+echo "::endgroup::"

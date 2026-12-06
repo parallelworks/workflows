@@ -1,0 +1,17 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "warm_marker": "${HOME}/pw/software/speakrail/bin/speakrail",
+    "leftover_patterns": [
+      "speakrail",
+      "pw endpoints run"
+    ]
+  },
+  "resource": "pw://Matthew.Shaxted/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "service": {
+    "setup": "nvidia-12b-24gb-highctx"
+  }
+}

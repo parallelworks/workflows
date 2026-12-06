@@ -16,8 +16,17 @@ setup=${service_setup:-nvidia-12b-24gb-highctx}
 export SPEAKRAIL_HOME=${home}
 export SPEAKRAIL_ENGINES_PATH=${home}/pw-engines
 
-# speakrail run stops its containers on SIGTERM; this covers a run killed harder than that
-echo "SPEAKRAIL_HOME=${home} ${home}/bin/speakrail stop" > cancel.sh
+# speakrail run stops its containers one by one on SIGTERM, and pw endpoints run kills the tree
+# before the last ones are down; their docker run clients are in sessions of their own, so the
+# containers that mount this install are stopped here by name
+cat > cancel.sh <<EOF
+SPEAKRAIL_HOME=${home} ${home}/bin/speakrail stop
+for c in \$(docker ps --format '{{.Names}}' --filter name=^speakrail-); do
+    if docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "\${c}" | grep -q "${home}/"; then
+        docker stop -t 10 "\${c}"
+    fi
+done
+EOF
 
 set -x
 assignments=$("${home}/venv/bin/python" -I "${app}/engines.py" ports "${home}" "${setup}") || {

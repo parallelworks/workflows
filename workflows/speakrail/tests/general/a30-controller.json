@@ -3,8 +3,9 @@
     "timeout_s": 3600,
     "warm_marker": "${HOME}/pw/software/speakrail/bin/speakrail",
     "leftover_patterns": [
-      "speakrail",
-      "pw endpoints run"
+      "speakrail run --config",
+      "launch-speakrail",
+      "--name speakrail-"
     ]
   },
   "resource": "pw://Matthew.Shaxted/a30gpuserver",

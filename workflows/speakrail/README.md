@@ -6,7 +6,7 @@ The endpoint opens in its own browser tab, since a browser grants the microphone
 
 ## Requirements
 
-The host (the login node, or a compute node when submitted to the scheduler) needs x86_64 Linux, an NVIDIA GPU with 12 GB or more for the setup chosen, a working `nvidia-smi`, and Docker with the NVIDIA Container Toolkit that the user can reach. Speakrail's engines run as containers on the host network. The first launch of a setup downloads its models (15 to 25 GB) into the install directory and its container images (about 35 GB) into Docker; later launches start in three to four minutes, the first in six to seven because Speakrail measures the machine and renders its phrase cache once.
+The host (the login node, or a compute node when submitted to the scheduler) needs x86_64 Linux, an NVIDIA GPU with 12 GB or more for the setup chosen, a working `nvidia-smi`, and Docker with the NVIDIA Container Toolkit that the user can reach. Speakrail's engines run as containers on the host network. The first launch of a setup downloads its models (15 to 25 GB) into the install directory and its container images (about 35 GB) into Docker; later launches are serving in about three minutes, the first in six to seven, because Speakrail measures the machine and renders its phrase cache once.
 
 ## Form
 

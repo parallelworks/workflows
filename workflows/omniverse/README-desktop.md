@@ -124,3 +124,26 @@ Changes made in the app, such as a field picked in the Property panel, go to tha
 layer, so they survive the study's reloads and the study file is never written. Save
 them with File > Save As. Opening another stage from the File menu ends the following.
 The script is `app/stage-follow.py`, which `isaac-sim-gui.sh` hands to Kit's exec option.
+
+## Tests
+
+`tests/general-desktop/` holds the recorded tests (`tools/tests/README.md`); a desktop
+test sets `_test.session`, so its pass is the run completing with the session listed,
+and its teardown is `pw sessions stop`.
+
+| Test | What it shows |
+|---|---|
+| `<resource>` | Isaac Sim ready in a session on the login node |
+| `-stage` | the same, following a usd-export stage given as a path under `~` |
+| `-no-image` | a SIF that does not exist fails the run before any session |
+| `-cancel` | a cancel once Isaac Sim was started leaves no session or process |
+| `-compute-no-gpu` | the compute-node route on a node without a GPU: the session scheduled, Isaac Sim started on the node, the failed run leaving no session, worker or job |
+| `-compute-no-gpu-cancel` | a cancel once Isaac Sim was started on the compute node |
+| `-compute-cancel-queued` | a cancel while the session's scheduler job was still queued |
+| `-compute`, `-compute-cancel` | Isaac Sim ready on a GPU compute node, and a cancel there |
+
+The last row has no passing row yet: on the day the others were recorded the cloud had
+no capacity for a GPU compute node, and the one run that waited for it was canceled.
+What it would add to the rows above is Isaac Sim reaching its window on a compute
+node's GPU, with the launcher and image that reach it on the login node's.
+

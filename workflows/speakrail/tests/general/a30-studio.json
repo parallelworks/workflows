@@ -1,0 +1,24 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "warm_marker": "${HOME}/pw/software/speakrail/bin/speakrail",
+    "leftover_patterns": [
+      "speakrail run --config",
+      "launch-speakrail",
+      "--name speakrail-"
+    ],
+    "secrets": {
+      "service.studio_api_key": "STUDIO_API_KEY"
+    }
+  },
+  "resource": "pw://Matthew.Shaxted/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "service": {
+    "setup": "nvidia-12b-24gb-highctx",
+    "studio": true,
+    "studio_mcp_url": "http://127.0.0.1:4180/api/mcp",
+    "studio_model": "Matthew.Shaxted:codex/gpt-6-luna"
+  }
+}

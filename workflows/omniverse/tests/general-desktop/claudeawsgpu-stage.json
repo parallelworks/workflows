@@ -1,6 +1,6 @@
 {
   "_test": {
-    "timeout_s": 3600,
+    "timeout_s": 2400,
     "session": true,
     "warm_marker": [
       "${HOME}/pw/software/omniverse/containers/isaac-sim-6.2.0.1.sif",
@@ -12,15 +12,12 @@
       "desktop-node.sh run"
     ]
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
-    "scheduler": true,
-    "environment": "gpu",
-    "time": "01:00:00",
-    "cpus": 8,
-    "gpus": 0
+    "scheduler": false
   },
   "desktop": {
-    "app": "physx"
+    "app": "physx",
+    "stage": "~/pw/tests/usd-export/stage-login"
   }
 }

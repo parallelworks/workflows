@@ -9,7 +9,7 @@
     ],
     "cancel_when": "squeue -h -u \"$USER\" -t RUNNING | grep -q . && grep -q \"exported case_\" \"${HOME}\"/pw/jobs/$RUN_SLUG/run.*.out"
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
     "scheduler": true,
     "slurm": {

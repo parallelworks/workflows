@@ -7,7 +7,7 @@
       "export_usd.py"
     ]
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
     "scheduler": false
   },

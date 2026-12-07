@@ -5,7 +5,7 @@
     "warm_marker": "${HOME}/pw/software/openfoam-naca/miniforge/envs/openfoam",
     "leftover_patterns": ["pw endpoints", "design-explorer-server.py", "simpleFoam", "potentialFoam", "blockMesh", "reconstructPar", "mpirun", "hydra_pmi_proxy"]
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
     "scheduler": false,
     "cores_per_case": 2

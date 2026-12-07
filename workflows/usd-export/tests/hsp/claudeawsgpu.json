@@ -12,7 +12,7 @@
       "the stage is under the home directory": "test -s \"${HOME}/pw/tests/usd-export/stage-hsp/study.usda\" && ! ls -d \"${HOME}\"/pw/jobs/$RUN_SLUG/'~' 2> /dev/null"
     }
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
     "scheduler": false
   },

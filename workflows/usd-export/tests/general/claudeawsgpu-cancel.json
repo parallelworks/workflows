@@ -9,7 +9,7 @@
     ],
     "cancel_when": "pgrep -u \"$(id -u)\" -f \"export_usd[.]py --source\" > /dev/null && grep -q \"designs exported\\|exported case_\" \"${HOME}\"/pw/jobs/$RUN_SLUG/run.*.out"
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
     "scheduler": false
   },

@@ -9,7 +9,7 @@
       "desktop-node.sh run"
     ]
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
     "scheduler": false
   },

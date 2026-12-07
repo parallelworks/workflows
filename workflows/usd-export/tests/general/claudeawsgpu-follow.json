@@ -13,7 +13,7 @@
       "the case that finished during the run was exported after it finished": "c=\"${HOME}/pw/tests/usd-export/follow/case_2\"; f=\"${HOME}/pw/tests/usd-export/stage-follow/designs/case_2.usdc\"; test -s \"$f\" && test -s \"$c/released\" && test \"$(stat -c %Y \"$f\")\" -ge \"$(cat \"$c/released\")\""
     }
   },
-  "resource": "pw://alvaro/awsgpu",
+  "resource": "pw://alvaro/claudeawsgpu",
   "cluster": {
     "scheduler": false
   },

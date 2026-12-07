@@ -46,9 +46,6 @@ Paths are absolute or start with `~`, your home directory on the cluster.
 
 ## On a compute node
 
-> Not yet run end to end: the recorded tests under `tests/general-desktop/` cover the
-> login node, and the `*-compute` tests have no passing row until a scheduler runs them.
-
 The platform schedules a desktop session itself: with **Submit to the scheduler**, the
 workflow runs `pw sessions create --environment <name>` with the walltime, the cores,
 the directives and the other parameters as `--param` values, the platform submits the
@@ -67,7 +64,10 @@ environments.
 The install directory, a stage to follow and the run's directory must be on a file
 system the compute nodes share, since the step on the login node and Isaac Sim on the
 compute node meet in files there. On a cloud cluster the node boots first, which adds a
-few minutes before the session starts.
+few minutes before the session starts; while the scheduler holds the job, the run's log
+says so once a minute, with the job's state. A node the cloud cannot create keeps the
+job waiting until the scheduler gives up on it (`pw cluster view <cluster>` shows why);
+canceling the run then removes the session and its job.
 
 ## The session
 
@@ -89,7 +89,9 @@ cleanup runs), also while the scheduler job is still queued.
 Isaac Sim renders on the GPU in its container and draws its window through the
 session's X server, which needs the GLX extension. The launcher checks for it before
 starting Kit, since NVIDIA's driver crashes without it; desktops started by an older
-platform agent lack it. On the login node the session's display is the one VNC server
+platform agent lack it. A GPU whose memory other processes hold leaves Isaac Sim
+running and never ready: the run fails a minute after the renderer first reports it is
+out of GPU memory, and its log lists the GPUs and what holds them. On the login node the session's display is the one VNC server
 that appears while `pw sessions create` runs, so when two desktops start there at the
 same moment the run fails and asks to be run again.
 

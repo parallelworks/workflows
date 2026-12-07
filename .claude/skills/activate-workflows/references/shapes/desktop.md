@@ -10,14 +10,12 @@ session outlives the run until `pw sessions stop <name>`. Copy
 node it schedules itself. The rule is in AGENTS.md, "Desktops"; the Isaac Sim facts are
 in [../software/omniverse-isaac-sim.md](../software/omniverse-isaac-sim.md).
 
-**What is proven** (2026-12-04): the login-node route up to the application's start,
-its failure path and its cancel, on real runs. The compute-node route is written and
-was checked two ways short of a run: against a session the platform had queued (its
-record, its scheduler job, stopping it), and with the platform calls stubbed on a real
-node (the display picked among three, the application started and stopped through the
-worker). No scheduler was up to run it end to end, so read every compute-node
-statement below as the design until `tests/general-desktop/*-compute.csv` has a
-passing row.
+**What is proven** (2026-12-07, `workflows/omniverse/tests/general-desktop/`): on the
+login node, the application ready, a stage followed, the failure path and a cancel. On
+a compute node, the whole route as recorded runs on a node without a GPU (the session
+scheduled, the node reached through the worker, the display found, the application
+started there, the failed run and a canceled one leaving nothing) and a cancel while
+the scheduler job was still queued. PBS has not been run.
 
 ## The jobs
 

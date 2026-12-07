@@ -34,8 +34,7 @@ about the export and the export can run after a study or alongside it.
 Paths are absolute or start with `~`, your home directory on the cluster.
 
 The batch job runs on the login node or, with **Submit to the scheduler**, as a SLURM or
-PBS job (the scheduler mode has no passing recorded row yet: `tests/*/*-compute.json`);
-then the results directory, the stage directory and the install directory must
+PBS job; then the results directory, the stage directory and the install directory must
 be on a file system the compute nodes share. The first run installs the exporter's
 Python (OpenUSD 25.11, the release Isaac Sim 6.2 reads, with VTK, NumPy and Pillow) in
 about two minutes; an export then takes about two seconds per case at `mesh_scale` 2.
@@ -143,7 +142,10 @@ under `~/pw/jobs` to `~/pw/tests/usd-export/doe`, so run
 `workflows/doe-openfoam/tests/general/<resource>-mpi2-no-images.json` on a resource
 first: its cases are solved on two MPI ranks, which is what leaves decomposed and
 reconstructed fields to read. The tests give their paths with `~` and verify that every
-solved case became a design.
+solved case became a design. Each variant has a login-node and a scheduler test
+(`*-compute`); `general` also has the two failure paths (a missing directory, a study
+with nothing solved), a case that finishes while the export follows, and cancels on
+the login node and under the scheduler. PBS has not been run.
 
 ## The animated flow
 

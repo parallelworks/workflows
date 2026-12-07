@@ -259,12 +259,19 @@ November 2026):
   scheduler job, the step reads `scheduling.workerId` and `scheduling.schedulerJobId`
   from the session's record, runs `desktop-node.sh` on the node through
   `pw ssh worker/<id>`, and takes as the session's display the Xvnc whose environment
-  carries that job id (reference §12). Checked 2026-12-04 with the platform calls
-  stubbed on a real node (the right display among three, the launcher started and
-  stopped through the worker, a failure and a cancel) and against a queued session on
-  the platform; **not yet run end to end**, no scheduler being up that day. The
+  carries that job id (reference §12). Run on an AWS SLURM cluster 2026-12-07: the
+  worker's display had GLX, the launcher started Kit on the node, and a failed, a
+  canceled and a queued-then-canceled run each left no session, worker or job. The
   install directory, a followed stage and the run's directory must be on a file system
-  the compute node shares.
+  the compute node shares. While the job waits, the step prints the queue once a
+  minute; a cloud node that cannot be created keeps it waiting for the scheduler's
+  resume timeout.
+- **A renderer out of GPU memory keeps Kit alive and never ready**: `Out of GPU memory
+  allocating resource`, `VkResult: ERROR_OUT_OF_DEVICE_MEMORY`, then
+  `multiTickRateRender() returned null` every frame, with no `app ready` (a shared A30
+  with 400 MB free, 2026-12-07; Kit takes GPU 0 whatever a second GPU has free). The
+  desktop step fails a minute after the first such line with `nvidia-smi`'s table of
+  the GPUs and who holds them, instead of at its 15 minute budget.
 - **A driver newer than its loaded kernel module stops Kit at the GPU**, not at the
   window: the log repeats `Could not initialize NVML: return code 18
   (NVML_ERROR_LIB_RM_VERSION_MISMATCH)`, then `vkEnumeratePhysicalDevices failed. No

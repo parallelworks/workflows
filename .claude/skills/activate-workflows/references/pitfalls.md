@@ -532,6 +532,12 @@
   recommended, three had none either). When it is capacity, probe with a placeholder job
   (`sbatch --wrap "sleep 1500"`) instead of a whole run, and read the node's status
   ten seconds later.
+- **A cloud compute node that was up for one test is gone for the next** (2026-12-07,
+  an AWS GPU cluster): `SuspendTime` is 300 s, so the GPU node that ran the first check
+  powered down during twenty minutes of login-node tests, and AWS then had no capacity
+  to create it again. Run the tests that need a node back to back, or hold the node
+  with a placeholder job (`sbatch -p <partition> --wrap "sleep 1500"`) and cancel it
+  just before the test that wants the node to itself.
 - **`pw cluster definition set` changes the partitions of a running cluster only while
   its queue is empty and its nodes are idle** (2026-12-02): `Cannot update cluster while
   there are jobs running` counts a pending or held job too, so cancel the run first.

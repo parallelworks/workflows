@@ -1030,7 +1030,8 @@ The platform's own way to put a desktop, and a scheduler job, behind a name. Doc
 [environments](https://parallelworks.com/docs/compute/environments),
 [workers](https://parallelworks.com/docs/run/workers). A workflow uses them from a plain
 step with `permissions: ['*']`; the shape is [shapes/desktop.md](shapes/desktop.md).
-Verified 2026-12-04 on an `existing` SLURM cluster, CLI and agent v7.143.
+Verified 2026-12-04 on an `existing` SLURM cluster and 2026-12-07 on an AWS SLURM
+cluster, CLI v7.141 and agent v7.143.
 
 ```bash
 pw sessions create --type desktop --name <name> --wait <resource>          # on the login node
@@ -1049,17 +1050,33 @@ pw ssh worker/<worker id> "<command>"        # on the worker's node; the remote 
   (required, capped by the environment's maximum; a session scheduled without one got
   the environment's default), `account`, `qos`, `exclusive` (on by default) and
   `schedulerDirectives` (`#SBATCH` or `#PBS` lines).
-- **A session scheduled through an environment gets a worker of its own**, named after
-  the session. The scheduler job is `pw-worker-<worker id>`: `--nodes=1 --ntasks=1
-  --exclusive`, the walltime, and one command, `~/pw/pw agent start-worker` (read from
-  the queued job's script). The session's VNC server is therefore expected to be a
-  process of that job and to carry its `SLURM_JOB_ID`, which is how
-  `workflows/omniverse/app/desktop-node.sh` picks the display; **not yet seen running**:
-  the job stayed pending, the cluster's only node being down that day.
+- **A session scheduled through an environment gets a worker of its own.** The
+  scheduler job is `pw-worker-<worker id>`: `--nodes=1 --ntasks=1 --exclusive`, the
+  walltime, and one command, `pw agent start-worker`. The session's VNC server and the
+  shell `pw ssh worker/<id>` opens are children of that agent, so both are processes of
+  the job and carry its `SLURM_JOB_ID` (seen on an AWS cluster, 2026-12-07: `Xvnc`
+  under `pw agent start-worker` under `slurm_script` under `slurmstepd: [N.batch]`).
+  That is how `workflows/omniverse/app/desktop-node.sh` picks the session's display,
+  and why whatever the step starts through the worker dies with the job. The display
+  had GLX, and `cpusPerTask=8` with the default `exclusive` gave the shell all 16 cores.
 - **The session's record says where it is**: `scheduling.workerId`,
-  `scheduling.schedulerJobId`, `scheduling.environmentName` and `scheduling.status`
-  (`queued` while the job waits, with the session itself `scheduling`). A login-node
-  session has no `scheduling` block. Neither record names the X display.
+  `scheduling.schedulerJobId`, `scheduling.environmentName`, `scheduling.status`
+  (`queued` while the job waits, with the session itself `scheduling`; `connected` once
+  it runs) and then `scheduling.nodeHostname`. A login-node session has no `scheduling`
+  block. Neither record names the X display. In `pw workers ls` a queued worker is
+  listed under the session's name and a connected one under its node's name, so the id
+  in the session's record is the only lasting link between the two.
+- **`pw ssh worker/<id> "<command>"` works from a workflow step on the login node** (the
+  run's key, `permissions: ['*']`), returns the command's exit status, and returns at
+  once after `setsid ... > file 2>&1 < /dev/null &` (3 s). The compute nodes of a cloud
+  cluster refuse plain `ssh` from the login node, so this is the way in.
+- **A cloud compute node powers down after the scheduler's `SuspendTime`** (300 s on the
+  cloud clusters) and has to be created again for the next job. When the provider has
+  no capacity the job sits in `CONFIGURING` for the whole `ResumeTimeout` (1200 s) and a
+  session scheduled onto it stays `scheduling`; `pw cluster view <cluster>` shows the
+  node as failed with the provider's message. `pw sessions create --wait` waits through
+  all of it without a word, which is why the desktop step prints the queue once a
+  minute.
 - **Stopping the session is the teardown, queued or running**: `pw sessions stop` on a
   session whose job was still pending removed the session and cancelled the job within
   ten seconds; its worker stays listed as `stopped` for about an hour, so a check for

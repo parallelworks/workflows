@@ -105,14 +105,16 @@ fips=()
 if [ "$(cat /proc/sys/crypto/fips_enabled 2> /dev/null)" = 1 ]; then
     fips=(--env OPENSSL_FORCE_FIPS_MODE=0)
 fi
-# --nv binds the driver libraries listed in the runtime's nvliblist.conf, which in
-# apptainer 1.3 leaves out libnvidia-ngx.so.1; without it RTX has no DLSS denoiser
-# ("Failed to create NGX context") and lit surfaces render grainy
+# --nv binds the driver libraries listed in the runtime's nvliblist.conf, which leaves
+# out libnvidia-ngx.so.1; without it RTX has no DLSS denoiser ("Failed to create NGX
+# context") and lit surfaces render grainy. --containlibs adds it the way --nv adds its
+# own. A --bind onto /.singularity.d/libs does not: singularity in a user namespace
+# cannot create the destination and refuses to start the container
 ngx=()
 ngx_lib=$(ldconfig -p 2> /dev/null | awk '/libnvidia-ngx\.so\.1 \(.*x86-64/ && !n {print $NF; n=1}' || true)
 ngx_conf=$(singularity buildcfg 2> /dev/null | sed -n 's/^SYSCONFDIR=//p' || true)
 if [ -r "${ngx_lib}" ] && ! grep -qs '^libnvidia-ngx' "${ngx_conf}"/{apptainer,singularity}/nvliblist.conf; then
-    ngx=(--bind "${ngx_lib}:/.singularity.d/libs/libnvidia-ngx.so.1")
+    ngx=(--containlibs "${ngx_lib}")
 fi
 # NVIDIA's driver crashes while Kit opens its window on an X server without GLX, so
 # that is checked first, with the image's own Python and Xlib

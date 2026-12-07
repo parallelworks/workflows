@@ -548,12 +548,23 @@ def sessions(slug):
     return [s["name"] for s in listed("sessions", "ls") if str(s.get("name", "")).endswith(f"-{slug}")]
 
 
-def workers(slug):
-    """IDs of the compute workers still held for the run's sessions: the platform names
-    the worker of a scheduled session after the session, and lists a stopped one for
-    about an hour."""
+def session_workers(slug, known):
+    """Adds to `known` the ids of the workers the run's sessions were scheduled on. A
+    connected worker is listed under its node's name, so the session's record is the
+    only link, and it goes with the session: the ids are collected while it exists."""
+    for s in listed("sessions", "ls"):
+        worker = (s.get("scheduling") or {}).get("workerId")
+        if worker and str(s.get("name", "")).endswith(f"-{slug}"):
+            known.add(worker)
+    return known
+
+
+def workers(slug, known=()):
+    """IDs of the compute workers still held for the run's sessions: those collected
+    from its sessions, and any still queued, which is listed under the session's name.
+    A stopped worker stays listed for about an hour."""
     return [w.get("id", "") for w in listed("workers", "ls")
-            if any(str(w.get(key, "")).endswith(f"-{slug}") for key in ("displayName", "name"))
+            if (w.get("id") in known or any(str(w.get(key, "")).endswith(f"-{slug}") for key in ("displayName", "name")))
             and w.get("status") not in ("stopped", "error")]
 
 
@@ -588,10 +599,12 @@ def remove(test, slug, endpoint_name=None):
         log(f"  sessions stop {name}: rc={r.returncode} {(r.stdout + r.stderr).strip()[:120]}")
 
 
-def teardown(test, slug, endpoint_name, preexisting, strict=False):
+def teardown(test, slug, endpoint_name, preexisting, strict=False, held=None):
     # `strict` is the cancel test: the run's own cleanup must have removed everything,
-    # so nothing is deleted here before the checks
+    # so nothing is deleted here before the checks. `held` are the workers the run's
+    # sessions were seen on while it ran.
     watch = strict or test.meta["session"]
+    held = session_workers(slug, set(held or ())) if watch else set()
     if not strict:
         remove(test, slug, endpoint_name)
     # The checker's own shell is in the user's process list, so nothing in this
@@ -618,7 +631,7 @@ def teardown(test, slug, endpoint_name, preexisting, strict=False):
         counts = dict(re.findall(r"^(\S+)=(\d+)\s*$", r.stdout, re.M))
         leftovers = [names.get(k, k) for k, c in counts.items() if int(c) > 0] or (["unchecked"] if not counts else [])
         if watch:
-            leftovers += ["session"] * bool(sessions(slug)) + ["worker"] * bool(workers(slug))
+            leftovers += ["session"] * bool(sessions(slug)) + ["worker"] * bool(workers(slug, held))
         if strict and endpoint(slug, attempts=1, fixed=test.meta["endpoint_name"])[0]:
             leftovers.append("endpoint")
         if not leftovers:
@@ -698,7 +711,7 @@ def run_test(test, args, user):
     row["date"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     log(f"  version {row['workflow_tree']} (submitter {row['submitter_tree']}, tools {row['tools_tree']}) "
         f"commit {row['commit']} phase {row['phase'] or 'n/a'}")
-    started, slug, endpoint_name, detail, preexisting = time.time(), "", None, "", []
+    started, slug, endpoint_name, detail, preexisting, held = time.time(), "", None, "", [], set()
     try:
         if test.k8s:
             if test.meta["setup"] or test.meta["warm_marker"]:
@@ -729,6 +742,8 @@ def run_test(test, args, user):
             def cancel_once():
                 # the snippet's exit status is the signal; a pw ssh that fails or hangs is
                 # not one, and the next poll asks again
+                if test.meta["session"]:
+                    session_workers(slug, held)
                 if canceled:
                     return
                 try:
@@ -815,7 +830,8 @@ def run_test(test, args, user):
         row["cleanup"] = teardown_k8s(test, slug)
     elif slug:
         left = cancel_run(slug) if test.meta["ready_job"] else "completed"
-        row["cleanup"] = teardown(test, slug, endpoint_name, preexisting, strict=bool(test.meta["cancel_when"]))
+        row["cleanup"] = teardown(test, slug, endpoint_name, preexisting, strict=bool(test.meta["cancel_when"]),
+                                  held=held)
         if left not in FINAL_STATUSES:
             others = row["cleanup"][len("leftover:"):] if row["cleanup"].startswith("leftover:") else ""
             row["cleanup"] = "leftover:" + "+".join(filter(None, [f"run:{left}", others]))

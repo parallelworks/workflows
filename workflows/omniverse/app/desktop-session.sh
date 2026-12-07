@@ -203,10 +203,20 @@ budget=$(( ${ready_minutes:-15} * 60 ))
 start=${SECONDS}
 # the wait is not traced: one line every five seconds for minutes
 set +x
+starved=""
 until grep -q "app ready" "${log}" 2> /dev/null; do
     if [ -f isaac-sim.exit ]; then
         tail -n 20 "${log}"
         f_fail "Isaac Sim exited with status $(cat isaac-sim.exit) before its window opened; its output is in ${log}"
+    fi
+    # A renderer that cannot allocate keeps Kit alive and never ready: a minute after
+    # the first such line the run fails with what holds the GPU, not at the full budget
+    if grep -q "Out of GPU memory" "${log}" 2> /dev/null; then
+        starved="${starved:-${SECONDS}}"
+        if (( SECONDS - starved > 60 )); then
+            on_node gpus || true
+            f_fail "Isaac Sim ran out of GPU memory on ${where} and is not rendering; the GPUs and what they hold are above, and its output is in ${log}"
+        fi
     fi
     if (( SECONDS - start > budget )); then
         tail -n 20 "${log}"

@@ -5,6 +5,8 @@
 #
 #   desktop-node.sh hostname
 #       This node's name, which also proves the run's directory is visible here.
+#   desktop-node.sh gpus
+#       This node's GPUs with their memory in use, and the processes that hold it.
 #   desktop-node.sh displays [scheduler job id]
 #       This user's VNC servers on this node, one "<display> <X authority file>" per
 #       line; with a job id, only those started inside that scheduler job.
@@ -28,6 +30,10 @@ shift
 case "${command}" in
     hostname)
         hostname
+        ;;
+    gpus)
+        nvidia-smi --query-gpu=index,name,memory.used,memory.total --format=csv,noheader || true
+        nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv,noheader || true
         ;;
     displays)
         job="${1:-}"
@@ -88,7 +94,7 @@ case "${command}" in
         done
         ;;
     *)
-        echo "usage: $0 hostname | displays [job id] | start <session> <display> <xauth> | stop <session>" >&2
+        echo "usage: $0 hostname | gpus | displays [job id] | start <session> <display> <xauth> | stop <session>" >&2
         exit 1
         ;;
 esac

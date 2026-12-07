@@ -85,7 +85,8 @@ default_environment() {
 queue_watch() {
     set +x
     local jobs
-    while sleep 60; do
+    # ends with the step, however the step ends
+    while sleep 60 && kill -0 $$ 2> /dev/null; do
         case "${resource_scheduler_type}" in
             slurm) jobs="$(squeue -h -u "$(id -un)" -o '%j job %i %T for %M on %R' 2> /dev/null | sed -n 's/^pw-worker-[^ ]* //p' | paste -sd ';' - || true)" ;;
             pbs) jobs="$(qstat -u "$(id -un)" 2> /dev/null | awk '/pw-worker/ {print "job", $1, "state", $10}' | paste -sd ';' - || true)" ;;
@@ -242,13 +243,21 @@ until grep -q "app ready" "${log}" 2> /dev/null; do
         tail -n 20 "${log}"
         f_fail "Isaac Sim exited with status $(cat isaac-sim.exit) before its window opened; its output is in ${log}"
     fi
-    # A renderer that cannot allocate keeps Kit alive and never ready: a minute after
-    # the first such line the run fails with what holds the GPU, not at the full budget
+    # A renderer that cannot allocate keeps Kit alive and never ready. When it is still
+    # failing frames a minute after its first such line, the run fails with what holds
+    # the GPU, not at the full budget; a renderer that recovered fails no more frames
     if grep -q "Out of GPU memory" "${log}" 2> /dev/null; then
-        starved="${starved:-${SECONDS}}"
-        if (( SECONDS - starved > 60 )); then
-            on_node gpus || true
-            f_fail "Isaac Sim ran out of GPU memory on ${where} and is not rendering; the GPUs and what they hold are above, and its output is in ${log}"
+        failing=$(grep -c "Rendering failed" "${log}" 2> /dev/null || true)
+        if [ -z "${starved}" ]; then
+            starved="${SECONDS}"
+            failed_then="${failing}"
+        elif (( SECONDS - starved > 60 )); then
+            if [ "${failing}" -gt "${failed_then}" ]; then
+                on_node gpus || true
+                f_fail "Isaac Sim ran out of GPU memory on ${where} and is not rendering; the GPUs and what they hold are above, and its output is in ${log}"
+            fi
+            starved="${SECONDS}"
+            failed_then="${failing}"
         fi
     fi
     if (( SECONDS - start > budget )); then

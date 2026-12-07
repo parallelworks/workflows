@@ -9,7 +9,8 @@
     "leftover_patterns": [
       "isaac-sim-gui.sh",
       "kit/kit",
-      "desktop-node.sh run"
+      "desktop-node.sh run",
+      "desktop-session.sh"
     ],
     "cancel_when": "squeue -h -u \"$USER\" -t PENDING,CONFIGURING -o %j | grep -q \"^pw-worker\"",
     "note": "Cancels while the session's scheduler job is still queued or its node is booting, so it needs a gpu node that is not already up: on a cloud cluster, one that has been idle past the scheduler's SuspendTime."

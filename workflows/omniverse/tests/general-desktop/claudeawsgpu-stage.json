@@ -9,7 +9,8 @@
     "leftover_patterns": [
       "isaac-sim-gui.sh",
       "kit/kit",
-      "desktop-node.sh run"
+      "desktop-node.sh run",
+      "desktop-session.sh"
     ]
   },
   "resource": "pw://alvaro/claudeawsgpu",

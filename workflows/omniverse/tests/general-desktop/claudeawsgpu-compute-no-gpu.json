@@ -10,7 +10,8 @@
     "leftover_patterns": [
       "isaac-sim-gui.sh",
       "kit/kit",
-      "desktop-node.sh run"
+      "desktop-node.sh run",
+      "desktop-session.sh"
     ],
     "note": "The session is scheduled on a node without a GPU: the whole compute-node route runs (the worker, the display, Isaac Sim started on the node), Isaac Sim stops at the GPU, and the failed run must leave no session, worker or scheduler job."
   },

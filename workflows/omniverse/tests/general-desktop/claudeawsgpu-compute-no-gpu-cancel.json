@@ -9,7 +9,8 @@
     "leftover_patterns": [
       "isaac-sim-gui.sh",
       "kit/kit",
-      "desktop-node.sh run"
+      "desktop-node.sh run",
+      "desktop-session.sh"
     ],
     "cancel_when": "grep -q \"^Starting isaac-sim\" \"${HOME}/pw/jobs/$RUN_SLUG/isaac-sim.log\" 2> /dev/null",
     "note": "Cancels once Isaac Sim has been started on the compute node, within the minute it runs there before stopping at the missing GPU."

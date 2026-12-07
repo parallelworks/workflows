@@ -742,14 +742,14 @@ def run_test(test, args, user):
             def cancel_once():
                 # the snippet's exit status is the signal; a pw ssh that fails or hangs is
                 # not one, and the next poll asks again
-                if test.meta["session"]:
-                    session_workers(slug, held)
-                if canceled:
-                    return
                 try:
+                    if test.meta["session"]:
+                        session_workers(slug, held)
+                    if canceled:
+                        return
                     r = pw("ssh", test.resource, f"export RUN_SLUG={slug}; {cancel_when}", timeout=120)
                 except subprocess.TimeoutExpired:
-                    log("  cancel condition: pw ssh timed out; asking again at the next poll")
+                    log("  cancel condition: a pw call timed out; asking again at the next poll")
                     return
                 if r.returncode == 0:
                     c = pw("workflows", "runs", "cancel", slug, timeout=90)

@@ -50,10 +50,17 @@
 - The NVIDIA NGX library (`libnvidia-ngx.so`) reaches neither container by default (the
   Docker toolkit's `all` capabilities and apptainer 1.3's `nvliblist.conf` both leave it
   out), so DLSS fails (`Failed to create NGX context`) and the real-time renderers come
-  out speckled. Singularity: `--bind <host lib>:/.singularity.d/libs/libnvidia-ngx.so.1`
-  (the host path from `ldconfig -p`) gives clean real-time frames; the omniverse
-  workflow's `isaac-sim-gui.sh` and `omniverse-singularity/runtime.sh` add it when the
-  host has the library and the runtime's list lacks it. On an A30 (no RT cores) Kit
+  out speckled. Singularity: `--containlibs <host lib>` (the host path from
+  `ldconfig -p`) puts it in `/.singularity.d/libs` the way `--nv` puts its own, which
+  gives clean real-time frames; the omniverse workflow's `isaac-sim-gui.sh` and
+  `omniverse-singularity/runtime.sh` add it when the host has the library and the
+  runtime's list lacks it. **Not `--bind <host lib>:/.singularity.d/libs/libnvidia-ngx.so.1`**:
+  that works under Apptainer 1.3 with setuid, and stops singularity-ce 4.4 in a user
+  namespace before the container exists (`container creation failed: ... destination
+  /.singularity.d/libs/libnvidia-ngx.so.1 doesn't exist in container`), which is how the
+  launcher failed on its first run on an AWS GPU cluster (2026-12-07) after working on
+  an A30 server. `--containlibs` was checked on both (singularity-ce 4.4.2 and 4.5.1,
+  apptainer 1.3.4). On an A30 (no RT cores) Kit
   still warns that DLSS-RR is unsupported for that GPU. Without the library: `carb.settings.get_settings().set("/rtx/post/aa/op", 1)` (TAA) plus
   `rep.orchestrator.step(rt_subframes=32)` converges the lighting: clean frames at about
   0.5 to 1 s each at 1280x720 on an L4. Path tracing (64 spp, the OptiX denoiser, which

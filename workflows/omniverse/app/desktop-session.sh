@@ -78,6 +78,32 @@ default_environment() {
     esac
 }
 
+# While the scheduler holds the session's job the step only waits, and nothing else in
+# the run says on what: once a minute, the worker jobs this user has in the queue. A
+# cloud node that cannot be created shows as CONFIGURING here for as long as the
+# scheduler's resume timeout, and as failed in pw cluster view <cluster>
+queue_watch() {
+    set +x
+    local jobs
+    while sleep 60; do
+        case "${resource_scheduler_type}" in
+            slurm) jobs="$(squeue -h -u "$(id -un)" -o '%j job %i %T for %M on %R' 2> /dev/null | sed -n 's/^pw-worker-[^ ]* //p' | paste -sd ';' - || true)" ;;
+            pbs) jobs="$(qstat -u "$(id -un)" 2> /dev/null | awk '/pw-worker/ {print "job", $1, "state", $10}' | paste -sd ';' - || true)" ;;
+            *) jobs="" ;;
+        esac
+        echo "Waiting for the scheduler, $(( SECONDS / 60 )) min so far; this user's session jobs in the queue: ${jobs:-none listed}"
+    done
+}
+watcher=""
+stop_watch() {
+    if [ -n "${watcher}" ]; then
+        pkill -P "${watcher}" 2> /dev/null || true
+        kill "${watcher}" 2> /dev/null || true
+        watcher=""
+    fi
+}
+trap stop_watch EXIT
+
 if ! [ -f "${service_parent_install_dir}/omniverse/isaac-sim-gui.sh" ]; then
     echo "::error title=Error::No ${service_parent_install_dir}/omniverse/isaac-sim-gui.sh; the controller step installs it"
     exit 1
@@ -133,7 +159,14 @@ else
     echo "Starting the desktop session ${session_name} on ${session_resource}"
 fi
 
-if ! "${create[@]}" "${session_resource}"; then
+if [ "${cluster_scheduler:-false}" = true ]; then
+    queue_watch &
+    watcher=$!
+fi
+created=0
+"${create[@]}" "${session_resource}" || created=$?
+stop_watch
+if [ "${created}" -ne 0 ]; then
     if [ "${cluster_scheduler:-false}" = true ]; then
         pw environments ls --cluster "${session_resource}" || true
         pw environments get --cluster "${session_resource}" "${environment}" || true

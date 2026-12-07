@@ -21,7 +21,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: omniverse-usd-export-alvaro
+          branch: canary
           sparse_checkout:
             - workflows/omniverse/app
             - workflows/omniverse/${{ inputs.software.runtime }}
@@ -93,7 +93,7 @@ jobs:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
       - name: Session Runner
-        uses: github/parallelworks/workflows@omniverse-usd-export-alvaro
+        uses: github/parallelworks/workflows@canary
         early-cancel: any-job-failed
         with:
           $yaml: workflows/script_submitter/v3.6/general.yaml
@@ -140,7 +140,7 @@ jobs:
     steps:
       - name: Wait for endpoint
         early-cancel: any-job-failed
-        uses: github/parallelworks/workflows@omniverse-usd-export-alvaro
+        uses: github/parallelworks/workflows@canary
         with:
           $yaml: workflows/wait_for_endpoint/general.yaml
           endpoint_name: ${{ inputs.service.name }}-${PW_RUN_SLUG}

@@ -8,7 +8,7 @@ set -o pipefail
 #
 # Inputs (inputs.sh): pw_endpoints_args, service_install_dir, service_setup,
 #   service_voice, service_home_city, service_home_timezone, service_subdomain,
-#   service_studio_mcp_url, service_studio_model
+#   service_studio_mcp_url, service_studio_model, service_port
 ################################################################################
 
 home=${service_install_dir:-${HOME}/pw/software/speakrail}
@@ -30,8 +30,9 @@ done
 EOF
 
 set -x
-assignments=$("${home}/venv/bin/python" -I "${app}/engines.py" ports "${home}" "${setup}") || {
-    echo "::error title=Speakrail::could not read the ports of setup ${setup}"
+# a fixed page port (service_port) lets an ACTIVATE Studio on this host reach the voice service
+assignments=$("${home}/venv/bin/python" -I "${app}/engines.py" ports "${home}" "${setup}" "${service_port:-}") || {
+    echo "::error title=Speakrail::could not assign the ports of setup ${setup}; the reason is above"
     exit 1
 }
 eval "${assignments}"

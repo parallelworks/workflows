@@ -37,6 +37,7 @@ jobs:
             service_subdomain="${{ inputs.service.subdomain }}"
             service_studio_mcp_url="${{ inputs.service.studio_mcp_url }}"
             service_studio_model="${{ inputs.service.studio_model }}"
+            service_port="${{ inputs.service.port }}"
             pw_endpoints_args="--name ${{ inputs.service.name }}-${PW_RUN_SLUG}"
             EOF
             # Remove empty variables
@@ -306,6 +307,17 @@ jobs:
               The platform revokes this run's own key when the run completes, which is as soon as the page is
               up, so the service needs a key of its own. The controller checks it against the gateway's model
               list and hands it to the service in a file only the user can read, which the service deletes once read.
+          port:
+            label: Page port
+            type: number
+            optional: true
+            min: 1024
+            max: 65535
+            description: A fixed loopback port for the page; empty picks a free one at each launch.
+            tooltip: |
+              ACTIVATE Studio's voice preview reaches the service from the same host at http://127.0.0.1:<port>,
+              so a Studio needs the port to stay the same across launches. The page itself still opens through
+              the endpoint.
           install_dir:
             label: Install directory
             type: string

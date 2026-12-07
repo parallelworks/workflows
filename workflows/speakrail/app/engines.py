@@ -2,7 +2,7 @@
 
     engines.py override HOME DIR SHIM_DIR   copy the vllm-docker engine into DIR/llm/vllm-docker with its internal
                                             listeners kept on the loopback (environment + the loopback_listen shim)
-    engines.py ports HOME SETUP             print shell assignments: ui_port and engine_params (--param flags
+    engines.py ports HOME SETUP [UI_PORT]   print shell assignments: ui_port (UI_PORT when given) and engine_params (--param flags
                                             moving every port of SETUP's engines to a free loopback port)
 
 Speakrail reads engines from <app>/engines, <home>/engines and $SPEAKRAIL_ENGINES_PATH, later ones overriding
@@ -61,7 +61,7 @@ def manifest(home: Path, engine_id: str) -> dict:
     return tomllib.loads(found.read_text())
 
 
-def ports(home: Path, setup: str) -> None:
+def ports(home: Path, setup: str, ui_port: int | None = None) -> None:
     config = None
     for root in (home / "app" / "configs", home / "configs"):
         if (root / f"{setup}.toml").is_file():
@@ -71,7 +71,16 @@ def ports(home: Path, setup: str) -> None:
     engines = tomllib.loads(config.read_text()).get("engines", {})
     wanted = [(eid, key) for eid in engines.values() for key in manifest(home, eid).get("ports", {})]
     held = []
-    for _ in range(len(wanted) + 1):
+    if ui_port is not None:
+        # a fixed page port (the form's Page port): held while the engines' ports are picked, so none gets it
+        s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)          # as the page's server binds: a closed one's TIME_WAIT is no conflict
+        try:
+            s.bind(("127.0.0.1", ui_port))
+        except OSError:
+            die(f"page port {ui_port} is in use on this host: stop what holds it, or pick another")
+        held.append(s)
+    for _ in range(len(wanted) + (0 if ui_port is not None else 1)):
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         held.append(s)
@@ -86,7 +95,7 @@ def ports(home: Path, setup: str) -> None:
 if __name__ == "__main__":
     if len(sys.argv) == 5 and sys.argv[1] == "override":
         override(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
-    elif len(sys.argv) == 4 and sys.argv[1] == "ports":
-        ports(Path(sys.argv[2]), sys.argv[3])
+    elif len(sys.argv) in (4, 5) and sys.argv[1] == "ports":
+        ports(Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]) if len(sys.argv) == 5 and sys.argv[4] else None)
     else:
         die(__doc__)

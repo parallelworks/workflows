@@ -16,6 +16,7 @@ The host (the login node, or a compute node when submitted to the scheduler) nee
 | Voice | a Pocket voice name, or a Breeze reference clip; empty uses the setup's |
 | Home city, Home time zone | "home" for the weather and time tools; Speakrail's default is London |
 | Subdomain | a fixed address such as `speakrail`; empty gives a random one |
+| Page port | a fixed loopback port for the page, for an ACTIVATE Studio on the same host (Settings, Feature previews, Voice); empty picks a free one |
 | Answer from a Studio, Studio MCP URL, Studio model, ACTIVATE API key | adds the `ask_studio` tool (below); the URL is the Studio's `/api/mcp` as the host reaches it, the model an ACTIVATE gateway model id, the key the one its calls run on |
 
 Hidden: `install_dir` (default `${HOME}/pw/software/speakrail`) and `version`, the branch or tag of Speakrail installed the first time. Later launches reuse the install and run `speakrail install --config <setup>`, which fetches only what the setup is missing.

@@ -51,16 +51,12 @@
   Docker toolkit's `all` capabilities and apptainer 1.3's `nvliblist.conf` both leave it
   out), so DLSS fails (`Failed to create NGX context`) and the real-time renderers come
   out speckled. Singularity: `--containlibs <host lib>` (the host path from
-  `ldconfig -p`) puts it in `/.singularity.d/libs` the way `--nv` puts its own, which
-  gives clean real-time frames; the omniverse workflow's `isaac-sim-gui.sh` and
+  `ldconfig -p`) adds it the way `--nv` adds its own, which gives clean real-time
+  frames; the omniverse workflow's `isaac-sim-gui.sh` and
   `omniverse-singularity/runtime.sh` add it when the host has the library and the
-  runtime's list lacks it. **Not `--bind <host lib>:/.singularity.d/libs/libnvidia-ngx.so.1`**:
-  that works under Apptainer 1.3 with setuid, and stops singularity-ce 4.4 in a user
-  namespace before the container exists (`container creation failed: ... destination
-  /.singularity.d/libs/libnvidia-ngx.so.1 doesn't exist in container`), which is how the
-  launcher failed on its first run on an AWS GPU cluster (2026-12-07) after working on
-  an A30 server. `--containlibs` was checked on both (singularity-ce 4.4.2 and 4.5.1,
-  apptainer 1.3.4). On an A30 (no RT cores) Kit
+  runtime's list lacks it. Not a `--bind` onto `/.singularity.d/libs/`: singularity-ce
+  in a user namespace then fails before the container exists (`destination ... doesn't
+  exist in container`; 2026-12-07). On an A30 (no RT cores) Kit
   still warns that DLSS-RR is unsupported for that GPU. Without the library: `carb.settings.get_settings().set("/rtx/post/aa/op", 1)` (TAA) plus
   `rep.orchestrator.step(rt_subframes=32)` converges the lighting: clean frames at about
   0.5 to 1 s each at 1280x720 on an L4. Path tracing (64 spp, the OptiX denoiser, which
@@ -236,53 +232,36 @@ November 2026):
   for GLX before starting Kit, with `ctypes` and `libX11.so.6` in the image's
   `/isaac-sim/kit/python/bin/python3` (the image has no `xdpyinfo`), and fails with a
   message where it is missing.
-- **The workflow starts the session itself** (`app/desktop-session.sh`):
+- **The workflow starts the session itself** (`app/desktop-session.sh`; the shape is
+  [../shapes/desktop.md](../shapes/desktop.md)):
   `pw sessions create --type desktop --name omniverse-${PW_RUN_SLUG} --wait <resource>`
   from a plain step, which `pw` authenticates from the job's environment. Neither the
   session record nor the VNC server says which X display the session got: the
-  desktop name TigerVNC reports through the session's socket is `user@host`, the VNC
-  server's command line and environment carry no session id, and the agent's log line
-  `Xvnc started display=N ... sessionId=<id>` is root-only on managed clusters
-  (`pw agent logs`). On the login node the display is the one Xvnc of the user
+  desktop name TigerVNC reports through the session's socket is `user@host`, and the
+  agent's log line `Xvnc started display=N ... sessionId=<id>` is root-only on managed
+  clusters (`pw agent logs`). On the login node the display is the one Xvnc of the user
   (`pgrep -x Xvnc`, `-auth` from its command line) that was not running before the
-  create; two at once fail the run. `app/desktop-node.sh` starts the launcher on that
-  display as the leader of a process session of its own (`setsid`), whose command line
-  names the platform session, and writes Isaac Sim's exit status to a file when it
-  ends; the step waits for Kit's `app ready` line (45 s on warm shader caches) or that
-  file. `cancel.sh`, written first and run by the step's `cleanup:`, kills that process
-  session (found by command line, TERM then KILL) and stops the platform session unless
-  a marker file says Kit got ready. A cancel during start-up stopped the session
-  within seconds (verified 2026-11-19); a run whose Isaac Sim died at start left no
-  process, VNC server or session (verified 2026-12-04).
+  create; two at once fail the run. The launcher goes on that display with `setsid`, the
+  step waits for Kit's `app ready` line (45 s on warm shader caches), and a step
+  `cleanup:` ends Isaac Sim and stops the session unless a marker file says Kit got
+  there. A cancel during start-up stopped the session within seconds (verified
+  2026-11-19).
 - **On a compute node the platform schedules the session** (`cluster.scheduler` in the
-  form): `pw sessions create --environment <env> --param ...` submits the worker's
-  scheduler job, the step reads `scheduling.workerId` and `scheduling.schedulerJobId`
-  from the session's record, runs `desktop-node.sh` on the node through
-  `pw ssh worker/<id>`, and takes as the session's display the Xvnc whose environment
-  carries that job id (reference §12). Run on an AWS SLURM cluster 2026-12-07: the
-  worker's display had GLX, the launcher started Kit on the node, and a failed, a
-  canceled and a queued-then-canceled run each left no session, worker or job. The
-  install directory, a followed stage and the run's directory must be on a file system
-  the compute node shares. While the job waits, the step prints the queue once a
-  minute; a cloud node that cannot be created keeps it waiting for the scheduler's
-  resume timeout.
+  form; reference §12): the worker's display had GLX and Kit started on the node (a
+  cloud SLURM cluster, 2026-12-07). The install directory, a followed stage and the
+  run's directory must be on a file system the compute node shares.
 - **A renderer out of GPU memory keeps Kit alive and never ready**: `Out of GPU memory
-  allocating resource`, `VkResult: ERROR_OUT_OF_DEVICE_MEMORY`, then
-  `multiTickRateRender() returned null` every frame, with no `app ready` (a shared A30
-  with 400 MB free, 2026-12-07; Kit takes GPU 0 whatever a second GPU has free). The
-  desktop step fails a minute after the first such line with `nvidia-smi`'s table of
-  the GPUs and who holds them, instead of at its 15 minute budget.
-- **A driver newer than its loaded kernel module stops Kit at the GPU**, not at the
-  window: the log repeats `Could not initialize NVML: return code 18
-  (NVML_ERROR_LIB_RM_VERSION_MISMATCH)`, then `vkEnumeratePhysicalDevices failed. No
-  physical device is found`, and Kit exits about 35 s in; `nvidia-smi` on the host says
-  `Driver/library version mismatch` (an A30 server 2026-12-04, packages 580.196 over a
-  loaded 580.178 after an unattended upgrade). Nothing in the workflow can work around
-  it: the module has to be reloaded or the node rebooted.
-- **Kit takes the directories under its working directory for extension folders**
-  and warns once for each (`Extensions config 'extension.toml' doesn't exist`), so a
-  launcher started in a run's directory logs one warning per `logs/`, `tools/` and
-  `workflows/`; harmless.
+  allocating resource`, then `multiTickRateRender() returned null` every frame, with no
+  `app ready` (2026-12-07). Kit takes GPU 0 whatever a second GPU has free. The desktop
+  step fails a minute later with `nvidia-smi`'s table instead of at its 15 minute budget.
+- **A driver newer than its loaded kernel module stops Kit at the GPU**: the log
+  repeats `Could not initialize NVML: return code 18`, then `vkEnumeratePhysicalDevices
+  failed. No physical device is found`, and `nvidia-smi` on the host says
+  `Driver/library version mismatch` (2026-12-04, after an unattended driver upgrade).
+  Reload the module or reboot the node; the workflow cannot work around it.
+- **Kit warns once per directory under its working directory** (`Extensions config
+  'extension.toml' doesn't exist`), so a launcher started in a run's directory logs one
+  for `logs/`, `tools/` and `workflows/`; harmless.
 - **Stopping the session ends Isaac Sim**: Kit prints `X connection to :N broken` and
   exits within 5 s, and nothing of the container is left.
 - **Reading a session's screen from the node**: `DISPLAY=:N XAUTHORITY=~/.vnc/xauth-N`

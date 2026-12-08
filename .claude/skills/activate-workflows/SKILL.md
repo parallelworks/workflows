@@ -240,9 +240,8 @@ job (`squeue`/`qstat` when `scheduler: true`), no container instances
 in `pw endpoints list` (a cancel while a service starts can leave a `stopped` one), no
 session or worker (`pw sessions ls`, `pw workers ls`) for a desktop. If
 anything survives, fix the cleanup (`cancel.sh`, the submitter's cleanup script) before
-calling the workflow done. Record the check as a test: `_test.cancel_when` names the
-moment on the resource at which the runner cancels the run, and its `cleanup` column is
-the verdict (`tools/tests/README.md`). Test the failure path too: a deliberate failure (an `exit 1`
+calling the workflow done. Record the check as a test with `_test.cancel_when`
+(`tools/tests/README.md`). Test the failure path too: a deliberate failure (an `exit 1`
 before the service starts, an input the form forbids) must end the run in `error`; the
 success path never exercises those steps.
 

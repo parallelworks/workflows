@@ -56,15 +56,13 @@
 
 ## Inputs and expressions
 
-- **A path typed with `~` reaches the scripts as typed** (verified 2026-12-04,
-  `workflows/usd-export`, `workflows/omniverse`): a form value lands between double
-  quotes, in `inputs.sh` or in a step's `VAR="${{ inputs.x }}"`, where the shell expands
-  `${HOME}` and leaves `~` alone. `realpath -m "~/pw/x"` then makes
-  `<job dir>/~/pw/x`, and `[ -d "~/pw/x" ]` is false for a directory that exists. A
-  form whose defaults, tooltips or README show `~` paths expands it itself, in the one
-  script that checks the form (`case "$p" in "~") p="${HOME}" ;; "~/"*)
-  p="${HOME}/${p#\~/}" ;; esac`), and hands the expanded value on (appended to
-  `inputs.sh`, or baked into the script it writes). The test gives its paths with `~`.
+- **A path typed with `~` reaches the scripts as typed** (verified 2026-12-04): a form
+  value lands between double quotes (`inputs.sh`, a step's `VAR="${{ inputs.x }}"`),
+  where the shell expands `${HOME}` and leaves `~` alone, so `[ -d "~/pw/x" ]` is false
+  and `realpath -m` makes `<job dir>/~/pw/x`. A form that shows `~` paths expands them
+  in the one script that checks the form (`case "$p" in "~") p="${HOME}" ;; "~/"*)
+  p="${HOME}/${p#\~/}" ;; esac`) and hands the expanded value on. Give the test its
+  paths with `~`.
 
 - **A shown input without `label:` renders as its key name capitalized**
   (`Scheduler_directives`; verified 2026-10-19 on activate.parallel.works). `description:`
@@ -532,12 +530,10 @@
   recommended, three had none either). When it is capacity, probe with a placeholder job
   (`sbatch --wrap "sleep 1500"`) instead of a whole run, and read the node's status
   ten seconds later.
-- **A cloud compute node that was up for one test is gone for the next** (2026-12-07,
-  an AWS GPU cluster): `SuspendTime` is 300 s, so the GPU node that ran the first check
-  powered down during twenty minutes of login-node tests, and AWS then had no capacity
-  to create it again. Run the tests that need a node back to back, or hold the node
-  with a placeholder job (`sbatch -p <partition> --wrap "sleep 1500"`) and cancel it
-  just before the test that wants the node to itself.
+- **A cloud compute node powers down after the scheduler's `SuspendTime`** (300 s;
+  2026-12-07) and has to be created again, which fails when the provider has no
+  capacity left. Run the tests that need a node back to back, or hold it with a
+  placeholder job (`sbatch -p <partition> --wrap "sleep 1500"`) until the test starts.
 - **`pw cluster definition set` changes the partitions of a running cluster only while
   its queue is empty and its nodes are idle** (2026-12-02): `Cannot update cluster while
   there are jobs running` counts a pending or held job too, so cancel the run first.
@@ -880,20 +876,14 @@
 ## Code delivery and tests
 
 - **A value first checked in the submitted script fails after the queue, not before
-  it** (verified 2026-12-04, `workflows/usd-export`): the exporter's own argument
-  parser was the only check of four form values, so a bad one cost a scheduler wait
-  and showed up as "the export exited with status 2". Give the program a check-only
-  mode (`export_usd.py --check`: parse and validate the arguments, import everything
-  the real run imports, exit) and run it in preprocessing with the very arguments the
-  job will get, in the environment the job will use. One parser, no second list of
-  rules in shell, and a missing Python package fails there too.
-- **A test whose run cannot fail proves nothing about what it left** (verified
-  2026-12-04): an export "completes" with five designs or six. `_test.verify` snippets
-  run on the resource after a passing run and before teardown and fail the test by
-  name; `_test.cancel_when` cancels a run at a moment the test names and makes the
-  `cleanup` column the verdict. A cancel test needs work that is still going: an
-  export following a finished study ended by itself before the cancel
-  (`a30gpuserver-cancel`, first row).
+  it** (verified 2026-12-04): give the program a check-only mode that parses its
+  arguments and imports what the real run imports (`usd-export`'s
+  `export_usd.py --check`), and run it in preprocessing with the job's arguments and
+  environment. One parser, no second list of rules in shell.
+- **A run that completes proves nothing about what it left** (verified 2026-12-04):
+  assert it with `_test.verify` snippets, and record a cancel with `_test.cancel_when`
+  (`tools/tests/README.md`). A cancel test needs work that is still going when the
+  cancel lands; one whose work ended by itself first fails.
 - **Code-delivery mistakes:** don't base64-embed; if you used the no-write-access
   copy step, remember it must be swapped for the (currently commented) checkout once
   the branch is merged.

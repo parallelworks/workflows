@@ -1025,13 +1025,12 @@ command instead: `pw ssh c "echo <b64> | base64 -d | curl --data-binary @- http:
 
 ## 12. Desktop sessions, environments and workers
 
-The platform's own way to put a desktop, and a scheduler job, behind a name. Docs:
+How the platform puts a desktop, and the scheduler job behind it, under one name. Docs:
 [desktop sessions](https://parallelworks.com/docs/run/sessions/desktops),
 [environments](https://parallelworks.com/docs/compute/environments),
-[workers](https://parallelworks.com/docs/run/workers). A workflow uses them from a plain
+[workers](https://parallelworks.com/docs/run/workers). A workflow calls them from a plain
 step with `permissions: ['*']`; the shape is [shapes/desktop.md](shapes/desktop.md).
-Verified 2026-12-04 on an `existing` SLURM cluster and 2026-12-07 on an AWS SLURM
-cluster, CLI v7.141 and agent v7.143.
+Verified 2026-12-07 on SLURM (an `existing` cluster and a cloud cluster), CLI v7.141.
 
 ```bash
 pw sessions create --type desktop --name <name> --wait <resource>          # on the login node
@@ -1046,52 +1045,27 @@ pw ssh worker/<worker id> "<command>"        # on the worker's node; the remote 
 
 - **An environment is a partition or queue with limits and defaults.** The platform
   detects one per partition, named after it; owners add others. `pw environments get`
-  lists the parameters `--param` takes: `numNodes`, `ntasks`, `cpusPerTask`, `walltime`
-  (required, capped by the environment's maximum; a session scheduled without one got
-  the environment's default), `account`, `qos`, `exclusive` (on by default) and
-  `schedulerDirectives` (`#SBATCH` or `#PBS` lines).
-- **A session scheduled through an environment gets a worker of its own.** The
-  scheduler job is `pw-worker-<worker id>`: `--nodes=1 --ntasks=1 --exclusive`, the
-  walltime, and one command, `pw agent start-worker`. The session's VNC server and the
-  shell `pw ssh worker/<id>` opens are children of that agent, so both are processes of
-  the job and carry its `SLURM_JOB_ID` (seen on an AWS cluster, 2026-12-07: `Xvnc`
-  under `pw agent start-worker` under `slurm_script` under `slurmstepd: [N.batch]`).
-  That is how `workflows/omniverse/app/desktop-node.sh` picks the session's display,
-  and why whatever the step starts through the worker dies with the job. The display
-  had GLX, and `cpusPerTask=8` with the default `exclusive` gave the shell all 16 cores.
+  lists what `--param` takes: `numNodes`, `ntasks`, `cpusPerTask`, `walltime` (the
+  environment's default when omitted), `account`, `qos`, `exclusive` (on by default)
+  and `schedulerDirectives` (`#SBATCH` or `#PBS` lines).
+- **A session scheduled through an environment gets a worker of its own**: the
+  scheduler job `pw-worker-<worker id>`, whose one command is the platform's agent. The
+  session's VNC server and the shells `pw ssh worker/<id>` opens are processes of that
+  job and carry its `SLURM_JOB_ID`, so what a step starts through the worker ends with
+  the job.
 - **The session's record says where it is**: `scheduling.workerId`,
   `scheduling.schedulerJobId`, `scheduling.environmentName`, `scheduling.status`
-  (`queued` while the job waits, with the session itself `scheduling`; `connected` once
-  it runs) and then `scheduling.nodeHostname`. A login-node session has no `scheduling`
-  block. Neither record names the X display. In `pw workers ls` a queued worker is
-  listed under the session's name and a connected one under its node's name, so the id
-  in the session's record is the only lasting link between the two.
-- **`pw ssh worker/<id> "<command>"` works from a workflow step on the login node** (the
-  run's key, `permissions: ['*']`), returns the command's exit status, and returns at
-  once after `setsid ... > file 2>&1 < /dev/null &` (3 s). The compute nodes of a cloud
-  cluster refuse plain `ssh` from the login node, so this is the way in.
-- **A cloud compute node powers down after the scheduler's `SuspendTime`** (300 s on the
-  cloud clusters) and has to be created again for the next job. When the provider has
-  no capacity the job sits in `CONFIGURING` for the whole `ResumeTimeout` (1200 s) and a
-  session scheduled onto it stays `scheduling`; `pw cluster view <cluster>` shows the
-  node as failed with the provider's message. `pw sessions create --wait` waits through
-  all of it without a word, which is why the desktop step prints the queue once a
-  minute.
-- **Stopping the session is the teardown, queued or running**: `pw sessions stop` on a
-  session whose job was still pending removed the session and cancelled the job within
-  ten seconds; its worker stays listed as `stopped` for about an hour, so a check for
-  leftovers looks at the status, not at the list being empty. A worker requested with
-  `pw workers create` is the opposite: it outlives its sessions until `pw workers
-  delete`, so a workflow that wants the session to be the only handle lets the session
-  create the worker.
-- **A login-node session's VNC server is a child of the cluster's agent**
-  (`pw agent start-existing` on an `existing` cluster), started as
-  `Xvnc :N -auth ~/.vnc/xauth-N -rfbunixpath ~/.vnc/pw-rfb-N.sock`; the desktop gets
-  `DISPLAY`, `XAUTHORITY` and `PW_GPU_MODE`. The session's websocket socket is
-  `~/.vnc/pw-websockify-<session id>.sock`, the only file that carries its id.
-- **The CLI's upgrade notice goes to stderr**, so `$(pw ssh ... )` and `-o json` output
-  stay clean when a newer CLI exists.
-- **A dry run needs the resource up**: `pw workflows run --dry-run` against a stopped
-  cluster fails with `Compute resource is stopped or disconnected`, before it looks at
-  the YAML.
-
+  (`queued`, then `connected`) and `scheduling.nodeHostname`; a login-node session has
+  no `scheduling` block. No record names the X display (shapes/desktop.md, "Finding the
+  display"). `pw workers ls` lists a worker under the session's name while queued and
+  under its node's name once connected, so match it by the id.
+- **`pw ssh worker/<id> "<command>"` works from a step on the login node** and returns
+  the command's exit status. Cloud compute nodes refuse plain `ssh` from the login
+  node, so this is the way in.
+- **`pw sessions create --wait` prints nothing while the scheduler job is pending**, so
+  the step reports the queue itself. A node the cloud cannot create keeps the session
+  `scheduling` for the scheduler's `ResumeTimeout`; `pw cluster view <cluster>` shows why.
+- **Stopping the session is the teardown, queued or running**: `pw sessions stop`
+  removes the session and cancels its job. The worker stays listed as `stopped` for
+  about an hour, so a leftover check reads the status. A worker made with
+  `pw workers create` instead outlives its sessions until `pw workers delete`.

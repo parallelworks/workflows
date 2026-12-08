@@ -26,12 +26,10 @@ exit_code     written by the runner when it ran to its end; without results.out 
 images/*.png  optional, written by the runner
 ```
 
-`results.out` says the outputs are known, `exit_code` that the runner is done with the
-directory. A driver needs only the first. Anything that reads what else the runner
-leaves there (its fields, its mesh) waits for the second: openfoam-naca writes
-`results.out` as soon as it has the coefficients and only then reconstructs a case
-solved in parallel, and between the two the case directory holds the initial fields
-(`workflows/usd-export/app/export_usd.py`, `case_state`).
+`results.out` says the outputs are known; `exit_code` says the runner is done with the
+directory. A driver needs only the first. A reader of what else the runner leaves there
+(fields, mesh) waits for the second: openfoam-naca writes `results.out` before it
+reconstructs a case solved in parallel, and until then the case holds the initial fields.
 
 The driver passes the runner two paths: `case.params_file` (the `params.in`) and
 `case.case_dir` (where to solve and leave the results). Paths built from

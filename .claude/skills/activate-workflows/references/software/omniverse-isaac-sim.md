@@ -47,10 +47,17 @@
   `/etc/docker/daemon.json` (keep the `nvidia` runtime entry) and `systemctl restart
   containerd docker` moved them to the 160 GB `/home`; `docker info` then shows the new
   root and the check reads containerd's root from the config file.
-- The NVIDIA NGX library (`libnvidia-ngx.so`) reaches neither container (the Docker
-  toolkit's `all` capabilities and Singularity's `nvliblist.conf` both leave it out), so
-  DLSS fails (`Failed to create NGX context`) and the real-time renderers come out
-  speckled. `carb.settings.get_settings().set("/rtx/post/aa/op", 1)` (TAA) plus
+- The NVIDIA NGX library (`libnvidia-ngx.so`) reaches neither container by default (the
+  Docker toolkit's `all` capabilities and apptainer 1.3's `nvliblist.conf` both leave it
+  out), so DLSS fails (`Failed to create NGX context`) and the real-time renderers come
+  out speckled. Singularity: `--containlibs <host lib>` (the host path from
+  `ldconfig -p`) adds it the way `--nv` adds its own, which gives clean real-time
+  frames; the omniverse workflow's `isaac-sim-gui.sh` and
+  `omniverse-singularity/runtime.sh` add it when the host has the library and the
+  runtime's list lacks it. Not a `--bind` onto `/.singularity.d/libs/`: singularity-ce
+  in a user namespace then fails before the container exists (`destination ... doesn't
+  exist in container`; 2026-12-07). On an A30 (no RT cores) Kit
+  still warns that DLSS-RR is unsupported for that GPU. Without the library: `carb.settings.get_settings().set("/rtx/post/aa/op", 1)` (TAA) plus
   `rep.orchestrator.step(rt_subframes=32)` converges the lighting: clean frames at about
   0.5 to 1 s each at 1280x720 on an L4. Path tracing (64 spp, the OptiX denoiser, which
   is bound) is clean at 1 pass, about 2 s a frame.
@@ -190,27 +197,76 @@
   no site packages on its path). `pxr` is not importable without Kit: a standalone USD
   script on the login node takes `pip install usd-core` in a venv.
 
-## The GUI in a VNC desktop
+## Animated scenes for RTX
+
+Found building usd-export's `flow.usda` (particles moving through a solved flow field,
+November 2026):
+
+- RTX draws a `UsdGeom.Points` prim's spheres with texture coordinates of its own, so a
+  per-point `st` into a colormap texture is ignored and every point takes one color. A
+  `PointInstancer` whose prototypes are colored spheres (one per color band) with
+  time-sampled `positions`, `protoIndices` and `invisibleIds` animates and colors per
+  particle.
+- `primvars:doNotCastShadows` (bool, constant) is Omniverse RTX's own switch to keep a
+  prim out of shadows; thin tubes and particles otherwise speckle the surfaces under them.
+- A Replicator camera (`rep.functional.create.camera`) has USD's default clipping range
+  (1, 1e6) in stage units; for a model one unit across, anything nearer than 1 is cut
+  away and the inside of the mesh shows black. Set `clippingRange` on the camera prim.
+- The viewport's timeline follows the stage's time metadata on the layer Kit opened; an
+  in-memory root over a file layer needs `startTimeCode`, `endTimeCode`,
+  `timeCodesPerSecond` and `framesPerSecond` copied onto it (`stage-follow.py` does),
+  and `omni.timeline.get_timeline_interface()` `set_looping(True)` and `play()` start it.
+- Isaac Sim 6.2 on an A30 played the scene (about 1,600 instances, 45k tube faces) at
+  about 19 frames a second in a 1280x720 viewport. The A30 has no RT cores, so treat it
+  as a floor: Isaac Sim's system requirements call for RTX GPUs, which have them.
+
+## The GUI in a platform desktop session
 
 - **Isaac Sim's GUI needs an X server with the GLX extension, even though Kit renders
-  with Vulkan** (verified 2026-10-23 on the AWS GPU cluster, driver 610.43.02). On the platform's
-  desktop sessions (TigerVNC 1.14.1 Xvnc, `/opt/pw/software/verified/tigervnc`, built
-  without GLX: `xdpyinfo` lists DRI3 and Present but no GLX, and `+extension GLX` is a
-  no-op) `isaac-sim.sh` dies about 25 s in: Xlib logs `extension "GLX" missing`, then a
-  call to a null address from `libnvidia-eglcore.so` under
-  `libcarb.graphics-vulkan.plugin.so` (seen with an `LD_PRELOAD`ed SIGSEGV handler that
-  prints the return addresses on the stack through `dladdr`; breakpad's own backtrace
-  shows nothing). `--no-window` on the same display runs. A client-side `libxcb` 1.17
-  bound over the container's 1.15, or `/dev/null` bound over `libxcb-dri3.so.0`, change
-  nothing: it is the X server. On KasmVNC's Xvnc (GLX present) the same command showed
-  the window and rendered the viewport at about 27 fps, so the fix is an Xvnc with GLX
-  (Mesa's libglx), a platform-side change. `app/isaac-sim-gui.sh` is the launcher the
-  Singularity controller installs beside the SIF for a desktop session's terminal; it
-  binds the session's X authority file (`~/.vnc/xauth-<display>` when `XAUTHORITY` is
-  unset) at `/tmp/.Xauthority`, passes `DISPLAY` through `--cleanenv`, and the X socket
-  comes with the default `/tmp` bind.
-- How the earlier KasmVNC check was done, for the next time a VNC X server has to be
-  reached from outside its container: the job's `container_tmp/` holds the X socket
-  directory and `.Xauthority`; `xwininfo -root -tree` and `xdpyinfo` on the login node
-  reach it through a symlink `/tmp/.X11-unix/X<N>` to the socket; a screenshot without
-  `xwd` comes from libX11 through ctypes in the container's Python (PIL is there).
+  with Vulkan.** Without it `isaac-sim.sh` dies about 25 s in: Xlib logs `extension
+  "GLX" missing`, then a call to a null address from `libnvidia-eglcore.so` under
+  `libcarb.graphics-vulkan.plugin.so` (verified 2026-10-23, AWS GPU cluster, driver
+  610.43.02, when the platform's desktop sessions ran TigerVNC 1.14.1 without GLX).
+  Desktop sessions have GLX since (verified 2026-11-19: the window opened and rendered
+  the viewport at 43 to 52 fps on an A30). `app/isaac-sim-gui.sh` checks the display
+  for GLX before starting Kit, with `ctypes` and `libX11.so.6` in the image's
+  `/isaac-sim/kit/python/bin/python3` (the image has no `xdpyinfo`), and fails with a
+  message where it is missing.
+- **The workflow starts the session itself** (`app/desktop-session.sh`; the shape is
+  [../shapes/desktop.md](../shapes/desktop.md)):
+  `pw sessions create --type desktop --name omniverse-${PW_RUN_SLUG} --wait <resource>`
+  from a plain step, which `pw` authenticates from the job's environment. Neither the
+  session record nor the VNC server says which X display the session got: the
+  desktop name TigerVNC reports through the session's socket is `user@host`, and the
+  agent's log line `Xvnc started display=N ... sessionId=<id>` is root-only on managed
+  clusters (`pw agent logs`). On the login node the display is the one Xvnc of the user
+  (`pgrep -x Xvnc`, `-auth` from its command line) that was not running before the
+  create; two at once fail the run. The launcher goes on that display with `setsid`, the
+  step waits for Kit's `app ready` line (45 s on warm shader caches), and a step
+  `cleanup:` ends Isaac Sim and stops the session unless a marker file says Kit got
+  there. A cancel during start-up stopped the session within seconds (verified
+  2026-11-19).
+- **On a compute node the platform schedules the session** (`cluster.scheduler` in the
+  form; reference §12): the worker's display had GLX and Kit started on the node (a
+  cloud SLURM cluster, 2026-12-07). The install directory, a followed stage and the
+  run's directory must be on a file system the compute node shares.
+- **A renderer out of GPU memory keeps Kit alive and never ready**: `Out of GPU memory
+  allocating resource`, then `multiTickRateRender() returned null` every frame, with no
+  `app ready` (2026-12-07). Kit takes GPU 0 whatever a second GPU has free. The desktop
+  step fails a minute later with `nvidia-smi`'s table instead of at its 15 minute budget.
+- **A driver newer than its loaded kernel module stops Kit at the GPU**: the log
+  repeats `Could not initialize NVML: return code 18`, then `vkEnumeratePhysicalDevices
+  failed. No physical device is found`, and `nvidia-smi` on the host says
+  `Driver/library version mismatch` (2026-12-04, after an unattended driver upgrade).
+  Reload the module or reboot the node; the workflow cannot work around it.
+- **Kit warns once per directory under its working directory** (`Extensions config
+  'extension.toml' doesn't exist`), so a launcher started in a run's directory logs one
+  for `logs/`, `tools/` and `workflows/`; harmless.
+- **Stopping the session ends Isaac Sim**: Kit prints `X connection to :N broken` and
+  exits within 5 s, and nothing of the container is left.
+- **Reading a session's screen from the node**: `DISPLAY=:N XAUTHORITY=~/.vnc/xauth-N`
+  with `ffmpeg -f x11grab -video_size WxH -i :N -frames:v 1 out.png` (no `xwd` to PNG
+  converter on the host); `xdpyinfo -queryExtensions | grep GLX` checks the extension.
+- The platform agent logs a GPU mode per desktop session (`software`, or
+  `accelerated` through VirtualGL when the cluster allows it); Isaac Sim renders
+  through Vulkan in its container and does not depend on it.

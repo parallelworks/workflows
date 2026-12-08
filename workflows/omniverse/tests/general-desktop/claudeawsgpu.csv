@@ -1,0 +1,4 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-07T15:39:03Z,cold,fail,ok,7e32fec,8702bf5,5d85841,a8c28ba,a8c28ba,omniverse-usd-export-alvaro,alvaro,artistic-prawn,176,"run error, expected completed: desktop > Desktop Session with Isaac Sim (error, 0s)"
+2026-12-07T15:46:49Z,partial,pass,ok,c140d02,8702bf5,5d85841,d516de8,d516de8,omniverse-usd-export-alvaro,alvaro,hardy-starfish,208,
+2026-12-07T16:40:36Z,warm,pass,ok,86e3032,8702bf5,2c038e3,cd4cc28,cd4cc28,omniverse-usd-export-alvaro,alvaro,daring-humpback,98,

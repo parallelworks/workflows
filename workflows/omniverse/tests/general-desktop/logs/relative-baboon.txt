@@ -1,0 +1,63 @@
+Run relative-baboon: error (2m2s)
+
+Error annotations:
+
+  Error: Isaac Sim ran out of GPU memory on gpu.parallel.works and is not rendering; the GPUs and what they hold are above, and its output is in /home/alvaro/pw/jobs/relative-baboon/isaac-sim.log
+    in desktop → Desktop Session with Isaac Sim
+
+Failed jobs/steps:
+
+  desktop > Desktop Session with Isaac Sim (error, 0s)
+    Error: Isaac Sim ran out of GPU memory on gpu.parallel.works and is not rendering; the GPUs and what they hold are above, and its output is in /home/alvaro/pw/jobs/relative-baboon/isaac-sim.log
+    + for pid in $(pgrep -u "$(id -u)" -x Xvnc || true)
+    + '[' -n '' ']'
+    + display=
+    + auth=
+    + previous=
+    + '[' -n 2 ']'
+    + echo '2 /home/alvaro/.vnc/xauth-2'
+    + new='2 /home/alvaro/.vnc/xauth-2'
+    + '[' -n '2 /home/alvaro/.vnc/xauth-2' ']'
+    + break
+    + '[' -z '2 /home/alvaro/.vnc/xauth-2' ']'
+    ++ echo '2 /home/alvaro/.vnc/xauth-2'
+    ++ wc -l
+    + '[' 1 -gt 1 ']'
+    + display=2
+    + auth=/home/alvaro/.vnc/xauth-2
+    + echo 'The session'\''s display is :2'
+    The session's display is :2
+    + on_node start omniverse-relative-baboon 2 /home/alvaro/.vnc/xauth-2
+    + '[' -s worker.id ']'
+    + bash workflows/omniverse/app/desktop-node.sh start omniverse-relative-baboon 2 /home/alvaro/.vnc/xauth-2
+    + command=start
+    + shift
+    + case "${command}" in
+    + session=omniverse-relative-baboon
+    + display=2
+    + auth=/home/alvaro/.vnc/xauth-2
+    + rm -f isaac-sim.exit
+    + setsid bash workflows/omniverse/app/desktop-node.sh run omniverse-relative-baboon 2 /home/alvaro/.vnc/xauth-2
+    ++ hostname
+    + echo 'Isaac Sim started on gpu.parallel.works, display :2 (pid 3578890)'
+    Isaac Sim started on gpu.parallel.works, display :2 (pid 3578890)
+    + echo 'Isaac Sim'\''s output goes to /home/alvaro/pw/jobs/relative-baboon/isaac-sim.log'
+    Isaac Sim's output goes to /home/alvaro/pw/jobs/relative-baboon/isaac-sim.log
+    + budget=900
+    + start=3
+    + set +x
+    + command=gpus
+    + shift
+    + case "${command}" in
+    + nvidia-smi --query-gpu=index,name,memory.used,memory.total --format=csv,noheader
+    0, NVIDIA A30, 24161 MiB, 24576 MiB
+    1, NVIDIA GeForce RTX 3050, 1343 MiB, 6144 MiB
+    + nvidia-smi --query-compute-apps=pid,used_memory,process_name --format=csv,noheader
+    1803361, 5792 MiB, /app/audiocpp_server
+    1813655, 16920 MiB, VLLM::EngineCore
+    3579100, 1372 MiB, /isaac-sim/kit/kit
+    1704636, 1143 MiB, /isaac-sim/kit/kit
+    3579100, 62 MiB, /isaac-sim/kit/kit
+    ✗ Error: Isaac Sim ran out of GPU memory on gpu.parallel.works and is not rendering; the GPUs and what they hold are above, and its output is in /home/alvaro/pw/jobs/relative-baboon/isaac-sim.log
+
+Summary: 1 job(s) failed, 1 step(s) failed

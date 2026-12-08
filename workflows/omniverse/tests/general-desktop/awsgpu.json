@@ -1,16 +1,16 @@
 {
   "_test": {
     "timeout_s": 2400,
+    "session": true,
     "warm_marker": [
       "${HOME}/pw/software/omniverse/containers/isaac-sim-6.2.0.1.sif",
-      "${HOME}/pw/software/containers/kasmvnc-rocky9-gpu.sif"
+      "${HOME}/pw/software/omniverse/cache/.cache/ov"
     ],
     "leftover_patterns": [
-      "Xvnc",
-      "kasmvnc",
-      "pw endpoints http",
       "isaac-sim-gui.sh",
-      "kit/kit"
+      "kit/kit",
+      "desktop-node.sh run",
+      "desktop-session.sh"
     ]
   },
   "resource": "pw://alvaro/awsgpu",

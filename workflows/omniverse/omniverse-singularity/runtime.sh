@@ -38,6 +38,18 @@ runtime_setup() {
         echo "::error title=Error::singularity cannot run ${container_sif} on $(hostname), with or without --userns"
         exit 1
     fi
+    # --nv binds the driver libraries listed in the runtime's nvliblist.conf, which leaves
+    # out libnvidia-ngx.so.1; without it RTX has no DLSS denoiser ("Failed to create NGX
+    # context") and lit surfaces render grainy. --containlibs adds it the way --nv adds
+    # its own; a --bind onto /.singularity.d/libs stops singularity in a user namespace,
+    # which cannot create the destination
+    ngx_libs=()
+    local ngx_lib ngx_conf
+    ngx_lib=$(ldconfig -p 2> /dev/null | awk '/libnvidia-ngx\.so\.1 \(.*x86-64/ && !n {print $NF; n=1}' || true)
+    ngx_conf=$(singularity buildcfg 2> /dev/null | sed -n 's/^SYSCONFDIR=//p' || true)
+    if [ -r "${ngx_lib}" ] && ! grep -qs '^libnvidia-ngx' "${ngx_conf}"/{apptainer,singularity}/nvliblist.conf; then
+        ngx_libs=("${ngx_lib}")
+    fi
     container_image_label="${container_sif}"
 }
 
@@ -68,6 +80,9 @@ container_run() {
     fi
     for item in "${container_binds[@]}"; do
         args+=(--bind "${item}")
+    done
+    for item in "${ngx_libs[@]}"; do
+        args+=(--containlibs "${item}")
     done
     singularity "${args[@]}" "${container_sif}" "$@"
 }

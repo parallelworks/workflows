@@ -1,0 +1,63 @@
+Run artistic-prawn: error (2m44s)
+
+Error annotations:
+
+  Error: Isaac Sim exited with status 255 before its window opened; its output is in /home/alvaro/pw/jobs/artistic-prawn/isaac-sim.log
+    in desktop → Desktop Session with Isaac Sim
+
+Failed jobs/steps:
+
+  desktop > Desktop Session with Isaac Sim (error, 0s)
+    Error: Isaac Sim exited with status 255 before its window opened; its output is in /home/alvaro/pw/jobs/artistic-prawn/isaac-sim.log
+    + '[' -n '1 /home/alvaro/.vnc/xauth-1' ']'
+    + break
+    + '[' -z '1 /home/alvaro/.vnc/xauth-1' ']'
+    ++ echo '1 /home/alvaro/.vnc/xauth-1'
+    ++ wc -l
+    + '[' 1 -gt 1 ']'
+    + display=1
+    + auth=/home/alvaro/.vnc/xauth-1
+    + echo 'The session'\''s display is :1'
+    The session's display is :1
+    + on_node start omniverse-artistic-prawn 1 /home/alvaro/.vnc/xauth-1
+    + '[' -s worker.id ']'
+    + bash workflows/omniverse/app/desktop-node.sh start omniverse-artistic-prawn 1 /home/alvaro/.vnc/xauth-1
+    + command=start
+    + shift
+    + case "${command}" in
+    + session=omniverse-artistic-prawn
+    + display=1
+    + auth=/home/alvaro/.vnc/xauth-1
+    + rm -f isaac-sim.exit
+    + setsid bash workflows/omniverse/app/desktop-node.sh run omniverse-artistic-prawn 1 /home/alvaro/.vnc/xauth-1
+    ++ hostname
+    + echo 'Isaac Sim started on alvaro-claudeawsgpu-00001-mgmt, display :1 (pid 128671)'
+    Isaac Sim started on alvaro-claudeawsgpu-00001-mgmt, display :1 (pid 128671)
+    + echo 'Isaac Sim'\''s output goes to /home/alvaro/pw/jobs/artistic-prawn/isaac-sim.log'
+    Isaac Sim's output goes to /home/alvaro/pw/jobs/artistic-prawn/isaac-sim.log
+    + budget=900
+    + start=3
+    + set +x
+    ++ export session_name=omniverse-artistic-prawn
+    ++ session_name=omniverse-artistic-prawn
+    ++ export cluster_directives_file=/home/alvaro/pw/jobs/artistic-prawn/scheduler-directives.txt
+    ++ cluster_directives_file=/home/alvaro/pw/jobs/artistic-prawn/scheduler-directives.txt
+    ++ export cluster_parameters_file=/home/alvaro/pw/jobs/artistic-prawn/scheduling-parameters.txt
+    ++ cluster_parameters_file=/home/alvaro/pw/jobs/artistic-prawn/scheduling-parameters.txt
+    ++ export session_resource=pw://alvaro/claudeawsgpu
+    ++ session_resource=pw://alvaro/claudeawsgpu
+    + launcher=/home/alvaro/pw/software/omniverse/isaac-sim-gui.sh
+    + status=0
+    + DISPLAY=:1
+    + XAUTHORITY=/home/alvaro/.vnc/xauth-1
+    + OMNIVERSE_SIF=/home/alvaro/pw/software/omniverse/containers/isaac-sim-6.2.0.1.sif
+    + bash /home/alvaro/pw/software/omniverse/isaac-sim-gui.sh physx ''
+    Starting isaac-sim from /home/alvaro/pw/software/omniverse/containers/isaac-sim-6.2.0.1.sif on display :1; the window takes a few minutes
+    INFO:    Mounting image with FUSE.
+    FATAL:   container creation failed: mount /lib64/libnvidia-ngx.so.1->/.singularity.d/libs/libnvidia-ngx.so.1 error: while mounting /lib64/libnvidia-ngx.so.1: destination /.singularity.d/libs/libnvidia-ngx.so.1 doesn't exist in container
+    + status=255
+    + echo 255
+    + exit 255
+    ✗ Error: Isaac Sim exited with status 255 before its window opened; its output is in /home/alvaro/pw/jobs/artistic-prawn/isaac-sim.log
+
+Summary: 1 job(s) failed, 1 step(s) failed

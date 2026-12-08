@@ -26,6 +26,11 @@ exit_code     written by the runner when it ran to its end; without results.out 
 images/*.png  optional, written by the runner
 ```
 
+`results.out` says the outputs are known; `exit_code` says the runner is done with the
+directory. A driver needs only the first. A reader of what else the runner leaves there
+(fields, mesh) waits for the second: openfoam-naca writes `results.out` before it
+reconstructs a case solved in parallel, and until then the case holds the initial fields.
+
 The driver passes the runner two paths: `case.params_file` (the `params.in`) and
 `case.case_dir` (where to solve and leave the results). Paths built from
 `matrix.job_id` are the only way to hand per-slot data to a `uses:` step

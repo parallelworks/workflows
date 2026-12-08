@@ -1,0 +1,29 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "session": true,
+    "warm_marker": [
+      "${HOME}/pw/software/omniverse/containers/isaac-sim-6.2.0.1.sif",
+      "${HOME}/pw/software/omniverse/cache/.cache/ov"
+    ],
+    "leftover_patterns": [
+      "isaac-sim-gui.sh",
+      "kit/kit",
+      "desktop-node.sh run",
+      "desktop-session.sh"
+    ],
+    "cancel_when": "squeue -h -u \"$USER\" -t PENDING,CONFIGURING -o %j | grep -q \"^pw-worker\"",
+    "note": "Cancels while the session's scheduler job is still queued or its node is booting, so it needs a gpu node that is not already up: on a cloud cluster, one that has been idle past the scheduler's SuspendTime."
+  },
+  "resource": "pw://alvaro/claudeawsgpu",
+  "cluster": {
+    "scheduler": true,
+    "environment": "gpu",
+    "time": "01:00:00",
+    "cpus": 8,
+    "gpus": 0
+  },
+  "desktop": {
+    "app": "physx"
+  }
+}

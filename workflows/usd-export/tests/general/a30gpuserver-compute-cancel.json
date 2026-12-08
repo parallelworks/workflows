@@ -1,0 +1,28 @@
+{
+  "_test": {
+    "timeout_s": 2400,
+    "endpoint": false,
+    "warm_marker": "${HOME}/pw/software/usd-export/miniforge/envs/usd",
+    "setup": "d=\"${HOME}/pw/tests/usd-export\"; mkdir -p \"$d\"; if [ ! -f \"$d/doe/results.csv\" ]; then src=$(ls -t \"${HOME}\"/pw/jobs/*/cases/results.csv 2> /dev/null | head -n 1); if [ -z \"$src\" ]; then echo \"no finished doe-openfoam study under ~/pw/jobs: run workflows/doe-openfoam/tests/general/<resource>-mpi2-no-images.json first\"; exit 1; fi; rm -rf \"$d/doe\"; cp -r \"${src%/results.csv}\" \"$d/doe\"; fi; rm -rf \"$d/stage-compute-cancel\"; rm -rf \"$d/open\"; cp -r \"$d/doe\" \"$d/open\"; rm -f \"$d/open/results.csv\"",
+    "leftover_patterns": [
+      "export_usd.py"
+    ],
+    "cancel_when": "squeue -h -u \"$USER\" -t RUNNING | grep -q . && grep -q \"exported case_\" \"${HOME}\"/pw/jobs/$RUN_SLUG/run.*.out"
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": true,
+    "slurm": {
+      "is_enabled": true,
+      "partition": "debug",
+      "time": "00:20:00"
+    }
+  },
+  "results": {
+    "source": "~/pw/tests/usd-export/open",
+    "follow_minutes": 15
+  },
+  "stage": {
+    "directory": "~/pw/tests/usd-export/stage-compute-cancel"
+  }
+}

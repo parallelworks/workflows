@@ -27,7 +27,7 @@ file):
 | [references/activate-platform.md](references/activate-platform.md) | Any YAML or CLI question: schema, inputs and expressions, DAG / matrix / retries, `script_submitter`, `pw` CLI, job-dir layout, endpoints, LLM services. Numbered sections, contents at the top. |
 | [references/pitfalls.md](references/pitfalls.md) | **A run misbehaves**: grep it for the symptom text before debugging from scratch. Every surprise a real run taught, grouped by theme, dated. |
 | [references/pw-auth.md](references/pw-auth.md) | The workflow's scripts call `pw` or the platform API: where `pw` is signed in on its own, the run's key and when it dies, the credential a service uses after the run completes, a key handed through the form. |
-| [references/shapes/](references/shapes/) | The jobs after preprocessing for each workflow shape (endpoint service, batch job, callable step, composed workflow): what "done" means, the teardown, the test. Step 2 picks one. |
+| [references/shapes/](references/shapes/) | The jobs after preprocessing for each workflow shape (endpoint service, batch job, callable step, composed workflow, desktop session): what "done" means, the teardown, the test. Step 2 picks one. |
 | [references/k8s-workflows.md](references/k8s-workflows.md) | The target is a Kubernetes cluster: no login node, no `script_submitter`, its own dev loop, tests and debugging. |
 | [references/design-parameters.md](references/design-parameters.md) | A driver (`doe`, `dakota`) and a runner (`openfoam-naca`) exchange designs: the `params.in` / `results.out` contract. |
 | [references/oidc-sign-in.md](references/oidc-sign-in.md) | The served app signs users in with their ACTIVATE account (OIDC): registering the app, pinning the subdomain, what the session proxy does to the sign-in and the proxy to put in front, testing without a browser. |
@@ -180,6 +180,7 @@ checks:
 | **Batch job** | the script finishes; the run fails when it fails | `script_submitter` once, then a step that reads the exit file the script wrote | `workflows/activate-batch`, `workflows/benchmarks` | [shapes/batch.md](references/shapes/batch.md) |
 | **Callable step** (login node only) | its steps finish; one `general.yaml` for every platform | plain `run:` steps; a detached `pw endpoints run` with a `!success()` handler when it serves | `workflows/doe`, `workflows/design-explorer` | [shapes/composed.md](references/shapes/composed.md) |
 | **Composed** | the study or loop finishes | `uses:` of the rows above: a matrix of evaluators, retry-as-loop, a live page | `workflows/doe-openfoam`, `workflows/dakota-openfoam` | [shapes/composed.md](references/shapes/composed.md) |
+| **Desktop session** | the application in a platform desktop session reports ready; the session outlives the run until `pw sessions stop` | one plain `run:` step on the login node: `pw sessions create --type desktop` (`--environment` for a compute node the platform schedules), the application on the session's display, a step `cleanup:` that ends both before that point | `workflows/omniverse/yamls/general-desktop.yaml` | [shapes/desktop.md](references/shapes/desktop.md) |
 | **Kubernetes** | never: cancelling the run is the teardown | the sidecar pod jobs; no submitter, nothing checked out | `workflows/mlflow/yamls/k8s.yaml`, `workflows/openvscode/yamls/general_k8s.yaml` (hybrid) | [k8s-workflows.md](references/k8s-workflows.md) |
 
 A simulation that must survive its walltime, a preempted or lost node, or a cancel is
@@ -236,9 +237,11 @@ mid-flight (`pw workflows runs cancel <slug>` while the service is starting or s
 and confirm nothing survived: no service or worker processes (`ps -x`), no scheduler
 job (`squeue`/`qstat` when `scheduler: true`), no container instances
 (`singularity instance list`, `docker ps`), no stray listeners, no endpoint record left
-in `pw endpoints list` (a cancel while a service starts can leave a `stopped` one). If
+in `pw endpoints list` (a cancel while a service starts can leave a `stopped` one), no
+session or worker (`pw sessions ls`, `pw workers ls`) for a desktop. If
 anything survives, fix the cleanup (`cancel.sh`, the submitter's cleanup script) before
-calling the workflow done. Test the failure path too: a deliberate failure (an `exit 1`
+calling the workflow done. Record the check as a test with `_test.cancel_when`
+(`tools/tests/README.md`). Test the failure path too: a deliberate failure (an `exit 1`
 before the service starts, an input the form forbids) must end the run in `error`; the
 success path never exercises those steps.
 
@@ -316,8 +319,8 @@ existing one.
   `pw ssh <resource> "cat ${PW_PARENT_JOB_DIR}/<file>"`, the same path on every resource
   of a run (reference §6).
 - **Pin subworkflow versions** (`v3.6`); pull ghcr artifacts through
-  `tools/oras/libs.sh:oras_pull_file` (it retries rate-limited anonymous pulls) and keep
-  the packages public.
+  `tools/oras/libs.sh:oras_pull_file` (it retries rate-limited anonymous pulls, and a
+  pull canceled midway leaves nothing under the final name) and keep the packages public.
 - **Registered workflows pin one YAML path** (`pw workflows get <name> -o json` →
   `remote.yaml`); the form and its defaults come from that file, so a default the UI
   ignores usually means the registration points at the wrong variant.

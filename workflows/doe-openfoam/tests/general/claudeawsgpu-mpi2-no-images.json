@@ -1,0 +1,22 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "endpoint": false,
+    "warm_marker": "${HOME}/pw/software/openfoam-naca/miniforge/envs/openfoam",
+    "leftover_patterns": ["pw endpoints", "design-explorer-server.py", "simpleFoam", "potentialFoam", "blockMesh", "reconstructPar", "mpirun", "hydra_pmi_proxy"]
+  },
+  "resource": "pw://alvaro/claudeawsgpu",
+  "cluster": {
+    "scheduler": false,
+    "cores_per_case": 2
+  },
+  "doe": {
+    "method": "sobol",
+    "n_cases": 6,
+    "max_parallel": 3,
+    "mesh_scale": 1
+  },
+  "postprocessing": {
+    "generate_images": false
+  }
+}

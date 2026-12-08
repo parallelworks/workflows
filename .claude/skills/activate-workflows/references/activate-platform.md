@@ -34,6 +34,7 @@ documented here, **trust the docs and fix this file** (Step 5 of the methodology
 9. Getting your workflow code onto the node (`parallelworks/checkout`)
 10. Endpoints: `pw endpoints run`, tokens, naming, lifecycle, probing, path-based endpoints
 11. AI agents and LLM-backed services: the platform LLM endpoint, `PW_API_KEY` (pw-auth.md), `--openai`, Ollama
+12. Desktop sessions, environments and workers: `pw sessions`, where a session runs, what its record holds, the scheduler job behind one
 
 ---
 
@@ -1019,3 +1020,52 @@ command instead: `pw ssh c "echo <b64> | base64 -d | curl --data-binary @- http:
   platform with `"<model> does not support tools"` (its plain
   `/v1/chat/completions` works fine) — this is the agentic client, not a tunnel
   failure. Verify agentic chat with a tools-capable model (e.g. `qwen3:0.6b`).
+
+---
+
+## 12. Desktop sessions, environments and workers
+
+How the platform puts a desktop, and the scheduler job behind it, under one name. Docs:
+[desktop sessions](https://parallelworks.com/docs/run/sessions/desktops),
+[environments](https://parallelworks.com/docs/compute/environments),
+[workers](https://parallelworks.com/docs/run/workers). A workflow calls them from a plain
+step with `permissions: ['*']`; the shape is [shapes/desktop.md](shapes/desktop.md).
+Verified 2026-12-07 on SLURM (an `existing` cluster and a cloud cluster), CLI v7.141.
+
+```bash
+pw sessions create --type desktop --name <name> --wait <resource>          # on the login node
+pw sessions create --type desktop --name <name> --wait \
+    --environment <env> --param walltime=01:00:00 --param cpusPerTask=8 <resource>   # on a compute node
+pw sessions ls -o json            # a line of text, not JSON, when there are none
+pw sessions stop <name>
+pw environments ls --cluster <resource>;  pw environments get --cluster <resource> <env>
+pw workers ls [-o json];  pw workers get -o json <id>;  pw workers delete <id>
+pw ssh worker/<worker id> "<command>"        # on the worker's node; the remote exit status comes back
+```
+
+- **An environment is a partition or queue with limits and defaults.** The platform
+  detects one per partition, named after it; owners add others. `pw environments get`
+  lists what `--param` takes: `numNodes`, `ntasks`, `cpusPerTask`, `walltime` (the
+  environment's default when omitted), `account`, `qos`, `exclusive` (on by default)
+  and `schedulerDirectives` (`#SBATCH` or `#PBS` lines).
+- **A session scheduled through an environment gets a worker of its own**: the
+  scheduler job `pw-worker-<worker id>`, whose one command is the platform's agent. The
+  session's VNC server and the shells `pw ssh worker/<id>` opens are processes of that
+  job and carry its `SLURM_JOB_ID`, so what a step starts through the worker ends with
+  the job.
+- **The session's record says where it is**: `scheduling.workerId`,
+  `scheduling.schedulerJobId`, `scheduling.environmentName`, `scheduling.status`
+  (`queued`, then `connected`) and `scheduling.nodeHostname`; a login-node session has
+  no `scheduling` block. No record names the X display (shapes/desktop.md, "Finding the
+  display"). `pw workers ls` lists a worker under the session's name while queued and
+  under its node's name once connected, so match it by the id.
+- **`pw ssh worker/<id> "<command>"` works from a step on the login node** and returns
+  the command's exit status. Cloud compute nodes refuse plain `ssh` from the login
+  node, so this is the way in.
+- **`pw sessions create --wait` prints nothing while the scheduler job is pending**, so
+  the step reports the queue itself. A node the cloud cannot create keeps the session
+  `scheduling` for the scheduler's `ResumeTimeout`; `pw cluster view <cluster>` shows why.
+- **Stopping the session is the teardown, queued or running**: `pw sessions stop`
+  removes the session and cancels its job. The worker stays listed as `stopped` for
+  about an hour, so a leftover check reads the status. A worker made with
+  `pw workers create` instead outlives its sessions until `pw workers delete`.

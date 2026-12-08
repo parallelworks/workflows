@@ -1,0 +1,63 @@
+Run tops-glider: error (15m19s)
+
+Error annotations:
+
+  Error: Isaac Sim was not ready after 15 minutes; its output is in /home/alvaro/pw/jobs/tops-glider/isaac-sim.log
+    in desktop → Desktop Session with Isaac Sim
+
+Failed jobs/steps:
+
+  desktop > Desktop Session with Isaac Sim (error, 0s)
+    Error: Isaac Sim was not ready after 15 minutes; its output is in /home/alvaro/pw/jobs/tops-glider/isaac-sim.log
+    + '[' -n '2 /home/alvaro/.vnc/xauth-2' ']'
+    + break
+    + '[' -z '2 /home/alvaro/.vnc/xauth-2' ']'
+    ++ echo '2 /home/alvaro/.vnc/xauth-2'
+    ++ wc -l
+    + '[' 1 -gt 1 ']'
+    + display=2
+    + auth=/home/alvaro/.vnc/xauth-2
+    + echo 'The session'\''s display is :2'
+    The session's display is :2
+    + on_node start omniverse-tops-glider 2 /home/alvaro/.vnc/xauth-2
+    + '[' -s worker.id ']'
+    + bash workflows/omniverse/app/desktop-node.sh start omniverse-tops-glider 2 /home/alvaro/.vnc/xauth-2
+    + command=start
+    + shift
+    + case "${command}" in
+    + session=omniverse-tops-glider
+    + display=2
+    + auth=/home/alvaro/.vnc/xauth-2
+    + rm -f isaac-sim.exit
+    + setsid bash workflows/omniverse/app/desktop-node.sh run omniverse-tops-glider 2 /home/alvaro/.vnc/xauth-2
+    ++ hostname
+    + echo 'Isaac Sim started on gpu.parallel.works, display :2 (pid 3430476)'
+    Isaac Sim started on gpu.parallel.works, display :2 (pid 3430476)
+    + echo 'Isaac Sim'\''s output goes to /home/alvaro/pw/jobs/tops-glider/isaac-sim.log'
+    Isaac Sim's output goes to /home/alvaro/pw/jobs/tops-glider/isaac-sim.log
+    + budget=900
+    + start=3
+    + set +x
+    2026-12-07T15:31:17Z [904,989ms] [Error] [omni.rtx] NGX CreateFeature failed: 0xbad00002
+    2026-12-07T15:31:17Z [904,989ms] [Error] [omni.rtx] Failed to create feature: 13
+    2026-12-07T15:31:17Z [904,989ms] [Error] [gpu.foundation.plugin] RenderOp 'DLSS RenderOp' failed with error: Unknown Error
+    2026-12-07T15:31:17Z [904,999ms] [Warning] [rtx.hydra] Rendering failed.
+    2026-12-07T15:31:17Z [904,999ms] [Error] [omni.usd.multitick.render] multiTickRateRender() returned null (partition 1/1); skipping partition and closing frame
+    2026-12-07T15:31:17Z [905,024ms] [Error] [omni.rtx] NGX CreateFeature failed: 0xbad00002
+    2026-12-07T15:31:17Z [905,024ms] [Error] [omni.rtx] Failed to create feature: 13
+    2026-12-07T15:31:17Z [905,024ms] [Error] [gpu.foundation.plugin] RenderOp 'DLSS RenderOp' failed with error: Unknown Error
+    2026-12-07T15:31:17Z [905,034ms] [Warning] [rtx.hydra] Rendering failed.
+    2026-12-07T15:31:17Z [905,034ms] [Error] [omni.usd.multitick.render] multiTickRateRender() returned null (partition 1/1); skipping partition and closing frame
+    2026-12-07T15:31:17Z [905,058ms] [Error] [omni.rtx] NGX CreateFeature failed: 0xbad00002
+    2026-12-07T15:31:17Z [905,058ms] [Error] [omni.rtx] Failed to create feature: 13
+    2026-12-07T15:31:17Z [905,058ms] [Error] [gpu.foundation.plugin] RenderOp 'DLSS RenderOp' failed with error: Unknown Error
+    2026-12-07T15:31:17Z [905,067ms] [Warning] [rtx.hydra] Rendering failed.
+    2026-12-07T15:31:17Z [905,067ms] [Error] [omni.usd.multitick.render] multiTickRateRender() returned null (partition 1/1); skipping partition and closing frame
+    2026-12-07T15:31:17Z [905,091ms] [Error] [omni.rtx] NGX CreateFeature failed: 0xbad00002
+    2026-12-07T15:31:17Z [905,091ms] [Error] [omni.rtx] Failed to create feature: 13
+    2026-12-07T15:31:17Z [905,091ms] [Error] [gpu.foundation.plugin] RenderOp 'DLSS RenderOp' failed with error: Unknown Error
+    2026-12-07T15:31:17Z [905,101ms] [Warning] [rtx.hydra] Rendering failed.
+    2026-12-07T15:31:17Z [905,101ms] [Error] [omni.usd.multitick.render] multiTickRateRender() returned null (partition 1/1); skipping partition and closing frame
+    ✗ Error: Isaac Sim was not ready after 15 minutes; its output is in /home/alvaro/pw/jobs/tops-glider/isaac-sim.log
+
+Summary: 1 job(s) failed, 1 step(s) failed

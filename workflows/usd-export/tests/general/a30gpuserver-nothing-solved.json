@@ -1,0 +1,22 @@
+{
+  "_test": {
+    "timeout_s": 900,
+    "endpoint": false,
+    "expect": "error",
+    "setup": "d=\"${HOME}/pw/tests/usd-export\"; if [ ! -s \"$d/stage-login/designs.json\" ]; then echo \"no earlier export in $d/stage-login: run a30gpuserver.json first\"; exit 1; fi; mkdir -p \"$d/unsolved/case_1\"; printf \"0.02 max_camber\\n0.4 camber_position\\n0.12 thickness\\n\" > \"$d/unsolved/case_1/params.in\"",
+    "leftover_patterns": [
+      "export_usd.py"
+    ]
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "results": {
+    "source": "~/pw/tests/usd-export/unsolved",
+    "follow_minutes": 0
+  },
+  "stage": {
+    "directory": "~/pw/tests/usd-export/stage-login"
+  }
+}

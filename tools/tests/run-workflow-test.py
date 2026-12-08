@@ -18,7 +18,10 @@ The lane is picked from the inputs:
                    checked over `pw ssh`. A workflow whose run stays open while it serves
                    names the job that proves it works in _test.ready_job: pass = that job
                    completes with the run still running, teardown = `pw workflows runs
-                   cancel` first.
+                   cancel` first. A workflow that leaves a platform desktop session sets
+                   _test.session: the session takes the endpoint's place in the pass check
+                   and the teardown (`pw sessions stop`). A test with _test.cancel_when
+                   cancels its run mid-flight and passes when nothing is left behind.
     k8s lane       resource is an object with type "kubernetes" (hybrid *_k8s.yaml; the
                    runner fills in its id and uri from `pw kube ls`) or the inputs carry
                    k8s.cluster (standalone k8s.yaml). Pass = the run is still running when
@@ -63,6 +66,20 @@ The optional "_test" object is stripped before launch:
                        that input (dotted path, e.g. api_key or service.token) at launch, so a
                        password input never sits in the test file; the test is skipped when a
                        variable is unset (both lanes)
+    session            true for a workflow that leaves a platform desktop session instead of an
+                       endpoint (omniverse's desktop): pass = the run completes and `pw sessions ls`
+                       shows one named *-<run-slug>; teardown = `pw sessions stop`, after which the
+                       session, the worker of a scheduled one and its scheduler job must be gone
+                       (cluster lane; default false)
+    cancel_when        shell snippet run on the resource at every poll with RUN_SLUG set; the first
+                       time it exits 0 the runner cancels the run. Pass = the run ends canceled and
+                       its own cleanup left nothing: no endpoint, session or worker named for the
+                       run, none of the leftover patterns or commands, no queued job. The runner
+                       deletes nothing before that check (cluster lane)
+    verify             {name: shell snippet} run on the resource, with RUN_SLUG set, once the run
+                       has passed and before teardown: each must exit 0, or the test fails with
+                       verify:<name>. For what a run leaves on disk that its status cannot show,
+                       such as how many designs an export wrote (cluster lane)
     saved_inputs       name of one of the YAML's `configurations`: its inputs are the base and the
                        test's own inputs are merged over them, group by group, so the test holds
                        only what the configuration leaves open (the resource, the scheduler) and
@@ -108,7 +125,7 @@ COMPUTE_RESOURCES_RE = re.compile(r"^\s*type:\s*compute-resources\s*$", re.M)
 WORKSPACE = {"workspace", "user-workspace"}
 DEFAULTS = {"timeout_s": 1800, "endpoint": True, "warm_marker": "", "setup": "", "resource": "",
             "scheduler": None, "expect": "completed", "endpoint_name": "", "secrets": {}, "ready_job": "",
-            "saved_inputs": "",
+            "saved_inputs": "", "session": False, "cancel_when": "", "verify": {},
             "leftover_patterns": ["pw endpoints"], "leftover_commands": {},
             "leftover_kinds": ["deployments", "services", "pods", "persistentvolumeclaims", "secrets"]}
 
@@ -185,6 +202,8 @@ class Test:
         if self.meta["saved_inputs"]:
             data = merge(saved_inputs(self.yaml, self.meta["saved_inputs"]), data)
         self.inputs = data
+        if self.meta["cancel_when"] and (self.meta["ready_job"] or self.meta["expect"] != "completed"):
+            raise SystemExit(f"{self.id}: _test.cancel_when cannot be combined with _test.ready_job or _test.expect")
         ready_job = self.meta["ready_job"]
         if ready_job and not re.search(rf"^\s+{re.escape(ready_job)}:\s*$", self.yaml.read_text(), re.M):
             raise SystemExit(f"{self.id}: _test.ready_job {ready_job!r} is not a job of {self.yaml.name}")
@@ -442,10 +461,11 @@ def describe(data):
     return status, jobs
 
 
-def wait(slug, timeout_s, ready=None):
+def wait(slug, timeout_s, ready=None, tick=None):
     # `ready` is for a run that stays open while it serves: the verdict then comes
     # while the run is still running, as "ready", once its jobs satisfy it. A final
     # status always wins, so a run that ends before it is ready reports that status.
+    # `tick` runs at every poll of a run that is still going (the cancel of a cancel test).
     deadline, last, data = time.time() + timeout_s, None, {}
     while time.time() < deadline:
         current = view(slug)
@@ -459,6 +479,8 @@ def wait(slug, timeout_s, ready=None):
                 return status, data
             if ready and ready(jobs):
                 return "ready", data
+            if tick:
+                tick()
         time.sleep(POLL_S)
     return "timeout", data
 
@@ -512,6 +534,40 @@ def endpoints(slug, fixed=""):
     return names
 
 
+def listed(*command):
+    # `pw <things> ls -o json` prints a line of text, not JSON, when there are none
+    try:
+        data = parse_json(pw(*command, "-o", "json", timeout=90).stdout)
+    except ValueError:
+        return []
+    return [item for item in data if isinstance(item, dict)] if isinstance(data, list) else []
+
+
+def sessions(slug):
+    """Names of the platform sessions named for the run."""
+    return [s["name"] for s in listed("sessions", "ls") if str(s.get("name", "")).endswith(f"-{slug}")]
+
+
+def session_workers(slug, known):
+    """Adds to `known` the ids of the workers the run's sessions were scheduled on. A
+    connected worker is listed under its node's name, so the session's record is the
+    only link, and it goes with the session: the ids are collected while it exists."""
+    for s in listed("sessions", "ls"):
+        worker = (s.get("scheduling") or {}).get("workerId")
+        if worker and str(s.get("name", "")).endswith(f"-{slug}"):
+            known.add(worker)
+    return known
+
+
+def workers(slug, known=()):
+    """IDs of the compute workers still held for the run's sessions: those collected
+    from its sessions, and any still queued, which is listed under the session's name.
+    A stopped worker stays listed for about an hour."""
+    return [w.get("id", "") for w in listed("workers", "ls")
+            if (w.get("id") in known or any(str(w.get(key, "")).endswith(f"-{slug}") for key in ("displayName", "name")))
+            and w.get("status") not in ("stopped", "error")]
+
+
 def errors(slug):
     text = pw("workflows", "runs", "errors", slug, "-o", "text", timeout=90).stdout
     lines = [l.strip() for l in text.splitlines() if l.strip()]
@@ -532,12 +588,25 @@ def preexisting_pids(test):
     return [t for t in r.stdout.split() if t.isdigit()] if r.returncode == 0 else []
 
 
-def teardown(test, slug, endpoint_name, preexisting):
+def remove(test, slug, endpoint_name=None):
     # A multi-service workflow (librechat general-all) registers one endpoint per
     # service, every one ending in the run slug: all of them come down.
     for name in endpoints(slug, test.meta["endpoint_name"]) or ([endpoint_name] if endpoint_name else []):
         r = pw("endpoints", "delete", name, timeout=90)
         log(f"  endpoints delete {name}: rc={r.returncode} {(r.stdout + r.stderr).strip()[:120]}")
+    for name in sessions(slug):
+        r = pw("sessions", "stop", name, timeout=90)
+        log(f"  sessions stop {name}: rc={r.returncode} {(r.stdout + r.stderr).strip()[:120]}")
+
+
+def teardown(test, slug, endpoint_name, preexisting, strict=False, held=None):
+    # `strict` is the cancel test: the run's own cleanup must have removed everything,
+    # so nothing is deleted here before the checks. `held` are the workers the run's
+    # sessions were seen on while it ran.
+    watch = strict or test.meta["session"]
+    held = session_workers(slug, set(held or ())) if watch else set()
+    if not strict:
+        remove(test, slug, endpoint_name)
     # The checker's own shell is in the user's process list, so nothing in this
     # command may contain a pattern verbatim: keys are indexes and the grep
     # pattern brackets its first character.
@@ -561,11 +630,18 @@ def teardown(test, slug, endpoint_name, preexisting):
             return "unknown"
         counts = dict(re.findall(r"^(\S+)=(\d+)\s*$", r.stdout, re.M))
         leftovers = [names.get(k, k) for k, c in counts.items() if int(c) > 0] or (["unchecked"] if not counts else [])
+        if watch:
+            leftovers += ["session"] * bool(sessions(slug)) + ["worker"] * bool(workers(slug, held))
+        if strict and endpoint(slug, attempts=1, fixed=test.meta["endpoint_name"])[0]:
+            leftovers.append("endpoint")
         if not leftovers:
             break
         log(f"  waiting for cleanup: {leftovers}")
         time.sleep(15)
-    if endpoint(slug, attempts=1, fixed=test.meta["endpoint_name"])[0]:
+    if strict:
+        if leftovers:
+            remove(test, slug)
+    elif endpoint(slug, attempts=1, fixed=test.meta["endpoint_name"])[0]:
         leftovers.append("endpoint")
     return "ok" if not leftovers else "leftover:" + "+".join(leftovers)
 
@@ -635,7 +711,7 @@ def run_test(test, args, user):
     row["date"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     log(f"  version {row['workflow_tree']} (submitter {row['submitter_tree']}, tools {row['tools_tree']}) "
         f"commit {row['commit']} phase {row['phase'] or 'n/a'}")
-    started, slug, endpoint_name, detail, preexisting = time.time(), "", None, "", []
+    started, slug, endpoint_name, detail, preexisting, held = time.time(), "", None, "", [], set()
     try:
         if test.k8s:
             if test.meta["setup"] or test.meta["warm_marker"]:
@@ -661,14 +737,42 @@ def run_test(test, args, user):
                 summary, detail = errors(slug)
                 row["result"], row["error"] = "fail", f"run {status} before the endpoint came online: {summary}"
         else:
-            ready_job = test.meta["ready_job"]
+            ready_job, cancel_when, canceled = test.meta["ready_job"], test.meta["cancel_when"], []
+
+            def cancel_once():
+                # the snippet's exit status is the signal; a pw ssh that fails or hangs is
+                # not one, and the next poll asks again
+                try:
+                    if test.meta["session"]:
+                        session_workers(slug, held)
+                    if canceled:
+                        return
+                    r = pw("ssh", test.resource, f"export RUN_SLUG={slug}; {cancel_when}", timeout=120)
+                except subprocess.TimeoutExpired:
+                    log("  cancel condition: a pw call timed out; asking again at the next poll")
+                    return
+                if r.returncode == 0:
+                    c = pw("workflows", "runs", "cancel", slug, timeout=90)
+                    log(f"  cancel condition met; runs cancel {slug}: rc={c.returncode} "
+                        f"{(c.stdout + c.stderr).strip()[:120]}")
+                    canceled.append(time.time())
+
             status, _ = wait(slug, test.meta["timeout_s"],
-                             (lambda jobs: jobs.get(ready_job) == "completed") if ready_job else None)
+                             (lambda jobs: jobs.get(ready_job) == "completed") if ready_job else None,
+                             cancel_once if cancel_when else None)
             # a run that is ready while still running has reached what a completed one has
             reached = "completed" if status == "ready" else status
             if status == "timeout":
                 pw("workflows", "runs", "cancel", slug)
                 row["result"], row["error"] = "fail", f"timeout after {test.meta['timeout_s']}s; run canceled"
+            elif cancel_when:
+                if canceled and status == "canceled":
+                    row["result"] = "pass"
+                    log(f"  run canceled {int(time.time() - canceled[0])}s after the cancel; its own cleanup is checked next")
+                elif canceled:
+                    row["result"], row["error"] = "fail", f"run {status} after the cancel, expected canceled"
+                else:
+                    row["result"], row["error"] = "fail", f"run {status} before the cancel condition was met"
             elif ready_job and status == "completed":
                 row["result"], row["error"] = "fail", f"run completed; it was expected to keep running after {ready_job}"
             elif reached != test.meta["expect"] and not (test.meta["expect"] == "error" and reached == "faulted"):
@@ -678,6 +782,18 @@ def run_test(test, args, user):
             elif test.meta["expect"] != "completed":
                 row["result"] = "pass"
                 log(f"  run {reached} as expected: {errors(slug)[0]}")
+            elif test.meta["session"]:
+                names = []
+                for attempt in range(6):
+                    names = sessions(slug)
+                    if names:
+                        break
+                    time.sleep(5)
+                if not names:
+                    row["result"], row["error"] = "fail", "run completed but no session listed"
+                else:
+                    row["result"] = "pass"
+                    log(f"  session {names[0]} (its application checked by the workflow)")
             elif not test.meta["endpoint"]:
                 row["result"] = "pass"
                 log(f"  {ready_job} completed with the run still running; no endpoint expected" if ready_job
@@ -689,10 +805,24 @@ def run_test(test, args, user):
                 else:
                     row["result"] = "pass"
                     log(f"  endpoint {endpoint_name} {url} (URL checked by the workflow)")
+            if row["result"] == "pass":
+                for name, snippet in test.meta["verify"].items():
+                    r = pw("ssh", test.resource, f"export RUN_SLUG={slug}; {snippet}", timeout=300)
+                    if r.returncode != 0:
+                        said = (r.stdout + r.stderr).strip().splitlines()
+                        row["result"], row["error"] = "fail", f"verify:{name} failed: {said[-1][:200] if said else 'no output'}"
+                        break
+                    log(f"  verified: {name}")
             if endpoint_name is None and slug:
                 endpoint_name, _ = endpoint(slug, attempts=1, fixed=test.meta["endpoint_name"])
     except Exception as e:
         row["result"], row["error"] = "fail", str(e).replace("\n", " | ")[:300]
+        # a cancel test's run is built to keep going: it does not outlive a runner error
+        if slug and test.meta["cancel_when"] and not test.k8s:
+            try:
+                log(f"  runs cancel {slug} after the error: {cancel_run(slug)}")
+            except Exception as again:
+                log(f"  runs cancel {slug} after the error failed too: {str(again)[:200]}")
     row["duration_s"] = int(time.time() - started)
     if args.keep:
         row["cleanup"] = "kept"
@@ -700,7 +830,8 @@ def run_test(test, args, user):
         row["cleanup"] = teardown_k8s(test, slug)
     elif slug:
         left = cancel_run(slug) if test.meta["ready_job"] else "completed"
-        row["cleanup"] = teardown(test, slug, endpoint_name, preexisting)
+        row["cleanup"] = teardown(test, slug, endpoint_name, preexisting, strict=bool(test.meta["cancel_when"]),
+                                  held=held)
         if left not in FINAL_STATUSES:
             others = row["cleanup"][len("leftover:"):] if row["cleanup"].startswith("leftover:") else ""
             row["cleanup"] = "leftover:" + "+".join(filter(None, [f"run:{left}", others]))

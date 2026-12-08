@@ -320,8 +320,8 @@ Everything a run did is in its job dir on the execution node:
   subworkflow's required inputs, not unknown fields or a wrong variant; only a real run
   tests a workflow.
 - **Single-attempt ghcr pulls** — ghcr intermittently rate-limits anonymous pulls;
-  use `tools/oras/libs.sh:oras_pull_file` (it retries, and leaves no partial file
-  when a pull is canceled) and keep packages public.
+  use `tools/oras/libs.sh:oras_pull_file` (it retries, and a pull canceled midway
+  leaves nothing under the final name) and keep packages public.
 - **A registered workflow ignoring your defaults** — the registration pins one YAML
   path (`pw workflows get <name>` → `remote.yaml`); if it points at the wrong variant,
   the form (and its defaults) are the wrong variant's.

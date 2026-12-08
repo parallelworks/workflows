@@ -30,8 +30,9 @@ The first run of each stage on a cluster also installs its software, once: OpenF
 
 ## Before you start
 
-- A cluster that is running, with an NVIDIA GPU on its login node and `singularity` or
-  `apptainer`. All three stages run on the login node.
+- A cluster that is running, with an NVIDIA GPU, `singularity` or `apptainer`, and six
+  free cores on its login node. All three stages run there, and Stage 1 solves three
+  designs at a time on two cores each.
 - This repository cloned, and the `pw` CLI signed in. Run the commands from the
   repository's root.
 - Your cluster's URI, as `pw cluster ls` prints it, in place of `pw://<user>/<cluster>`

@@ -26,13 +26,17 @@
   midway would leave a partial file, and a controller that tests `[ -f "${sif}" ]`
   would take it for the image on every later run. `oras_pull_file` therefore pulls
   into a directory of its own beside the destination (`.oras-pull-*`) and moves the
-  finished file in, and the next pull into that directory removes what a dead one
-  left (2026-12-08, a 1.4 GB pull killed midway: nothing under the final name, where
-  the helper before it left 87 MB). A script that runs `oras pull` itself does the
-  same (`workflows/llm-server/app/controller.sh`). Two runs that start cold at once
-  each download the file; where the image is too large for that, the controller
-  takes a `flock` around its test and pull, so the second run waits and finds the
-  image (`workflows/omniverse/omniverse-singularity/controller.sh`, 11 GB).
+  finished file in (2026-12-08, a 1.4 GB pull killed midway: nothing under the final
+  name, where the helper before it left 87 MB). What a dead pull left in its
+  directory is removed by the same user's next pull into that directory: at once
+  when the dead pull ran on the same node and the file system has `flock`, otherwise
+  after an hour without a write. Nothing removes it when no pull follows there, as
+  when a second run delivered the image meanwhile.
+  `workflows/llm-server/app/controller.sh` runs `oras pull` itself and also pulls
+  aside and moves, without that removal. Two runs that start cold at once each
+  download the file; where the image is too large for that, the controller takes a
+  `flock` around its test and pull, so the second run waits and finds the image
+  (`workflows/omniverse/omniverse-singularity/controller.sh`, 11 GB).
 
 ## Why SIF instead of a tarballed sandbox
 

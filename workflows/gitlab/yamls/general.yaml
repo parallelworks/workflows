@@ -84,7 +84,7 @@ jobs:
       - name: Controller Preprocessing
         run: mode="${{ inputs.mode }}" container_runtime="${{ inputs.service.container_runtime }}" bash workflows/gitlab/lib/preprocess.sh controller
       - name: Create Service Script
-        run: mode="${{ inputs.mode }}" container_runtime="${{ inputs.service.container_runtime }}" service_name="${{ inputs.service.name }}" bash workflows/gitlab/lib/preprocess.sh service-script
+        run: mode="${{ inputs.mode }}" container_runtime="${{ inputs.service.container_runtime }}" service_name="${{ inputs.service.name }}" service_endpoint_name="${{ inputs.service.endpoint_name }}" bash workflows/gitlab/lib/preprocess.sh service-script
 
   session_runner:
     needs:
@@ -197,6 +197,13 @@ jobs:
             default: gitlab
             tooltip: |
               GitLab builds its clone URLs and the Sign in with ACTIVATE redirect URI from this address, so it is pinned instead of taking a random subdomain. Lowercase letters, digits and dashes; reserve it with 'pw subdomains reserve <label>' so nobody else takes it. Two GitLabs of yours (two clusters) need two labels.
+          endpoint_name:
+            label: Endpoint name
+            description: Name of the GitLab session in the sessions list and in 'pw endpoints delete <name>'; empty uses gitlab-<run slug>.
+            type: string
+            optional: true
+            tooltip: |
+              Lowercase letters, digits and dashes. A name set here is the same on every run, so the workflow refuses to start while a session of that name is listed, running or stopped: delete that one first with 'pw endpoints delete <name>'.
           rundir:
             label: Run directory
             description: Keeps the repositories, database and settings; reuse it to keep them, delete it to start over, put it on a persistent disk to keep them across cluster restarts. A run directory belongs to one runtime.

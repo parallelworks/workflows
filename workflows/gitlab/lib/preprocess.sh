@@ -16,6 +16,8 @@
 #   - mode: gitlab or runner
 #   - container_runtime: gitlab-singularity or gitlab-docker (gitlab mode)
 #   - service_name: the endpoint name prefix (gitlab mode)
+#   - service_endpoint_name: optional; the endpoint's whole name, in place of
+#     <service_name>-<run slug> (gitlab mode)
 #   - OUTPUTS, PW_JOB_ID, PW_RUN_SLUG: the platform's
 ################################################################################
 
@@ -33,7 +35,11 @@ case "${mode}" in
     *)
         controller="workflows/gitlab/${container_runtime}/controller.sh"
         template="workflows/gitlab/${container_runtime}/start-template.sh"
-        endpoint_name="${service_name:-gitlab}-${PW_RUN_SLUG}"
+        endpoint_name=$(printf '%s' "${service_endpoint_name}" | tr '[:upper:]' '[:lower:]' \
+            | sed 's/[^a-z0-9-]/-/g; s/-\{2,\}/-/g' | cut -c1-63 | sed 's/^-//; s/-$//')
+        if [ -z "${endpoint_name}" ] || [ "${endpoint_name}" = "undefined" ]; then
+            endpoint_name="${service_name:-gitlab}-${PW_RUN_SLUG}"
+        fi
         health_path=/users/sign_in
         ;;
 esac
@@ -46,6 +52,13 @@ case "$1" in
         bash "controller-${PW_JOB_ID}.sh"
         ;;
     service-script)
+        # A name from the form can be one already listed: pw endpoints run would
+        # take that endpoint over, and the wait job would take its answer for
+        # this run's
+        if PATH="${HOME}/pw:${PATH}" pw endpoints list 2>/dev/null | awk '{print $1}' | grep -qxF "${endpoint_name}"; then
+            echo "::error title=Error::An endpoint named ${endpoint_name} exists already. Delete it with 'pw endpoints delete ${endpoint_name}', or run again with another endpoint name"
+            exit 1
+        fi
         rm -f HOSTNAME SESSION_PORT job.ended job.started
         echo "export pw_endpoints_args=\"--name ${endpoint_name}\"" >> inputs.sh
         # This script starts the service

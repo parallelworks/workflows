@@ -33,7 +33,9 @@ The first run of each stage on a cluster also installs its software, once: OpenF
 - A cluster that is running, with an NVIDIA GPU on its login node and `singularity` or
   `apptainer`. All three stages run on the login node.
 - This repository cloned, and the `pw` CLI signed in. Run the commands from the
-  repository's root, with your cluster in place of `pw://<user>/<cluster>`.
+  repository's root.
+- Your cluster's URI, as `pw cluster ls` prints it, in place of `pw://<user>/<cluster>`
+  in every command: `pw://jdoe/gpucluster`, not the bare name `gpucluster`.
 - Starting Isaac Sim accepts NVIDIA's
   [Isaac Sim license](https://www.nvidia.com/en-us/agreements/enterprise-software/isaac-sim-additional-software-and-materials-license/).
 

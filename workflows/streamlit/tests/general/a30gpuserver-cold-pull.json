@@ -1,0 +1,23 @@
+{
+  "_test": {
+    "timeout_s": 1800,
+    "setup": "rm -rf \"${HOME}/pw/tests/streamlit/software\"",
+    "warm_marker": "${HOME}/pw/tests/streamlit/software/containers/ghcr.io_parallelworks_streamlit_1.0/streamlit.sif",
+    "verify": {
+      "image_runs": "singularity exec \"${HOME}/pw/tests/streamlit/software/containers/ghcr.io_parallelworks_streamlit_1.0/streamlit.sif\" /bin/true",
+      "nothing_left_of_the_pull": "test -z \"$(find \"${HOME}/pw/tests/streamlit/software/containers\" -mindepth 1 ! -name ghcr.io_parallelworks_streamlit_1.0 ! -name streamlit.sif)\""
+    },
+    "leftover_patterns": [
+      "streamlit",
+      "pw endpoints run"
+    ]
+  },
+  "resource": "pw://alvaro/a30gpuserver",
+  "cluster": {
+    "scheduler": false
+  },
+  "service": {
+    "registry": "ghcr.io/parallelworks/streamlit:1.0",
+    "parent_install_dir": "${HOME}/pw/tests/streamlit/software"
+  }
+}

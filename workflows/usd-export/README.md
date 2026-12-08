@@ -15,6 +15,9 @@ doe-openfoam, dakota-openfoam ──► case directories ──► usd-export �
                                   results.out, case/                  designs/
 ```
 
+The [omniverse tutorial](../omniverse/TUTORIAL.md) runs the three in a row, from an
+empty cluster to the study open in Isaac Sim.
+
 The workflows share only files. The export reads the case directories and writes the
 stage directory, and the desktop reads the stage directory, so neither driver knows
 about the export and the export can run after a study or alongside it.

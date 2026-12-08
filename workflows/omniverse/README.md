@@ -10,6 +10,9 @@ Sim, in a container, headless or in a platform desktop session. Three workflows:
 | **Build** | Builds a USD scene from a manifest: meshes converted, URDF and MJCF robots imported, physics applied; a batch job | [README-build.md](README-build.md) |
 | **Desktop** | Isaac Sim's own window in a platform desktop session on the login node or a compute node, from the same image, optionally following a stage that usd-export writes | [README-desktop.md](README-desktop.md) |
 
+New to these tools? The [tutorial](TUTORIAL.md) goes from nothing to an airfoil study
+open in Isaac Sim, in three runs.
+
 Running any of them accepts NVIDIA's
 [Isaac Sim license](https://www.nvidia.com/en-us/agreements/enterprise-software/isaac-sim-additional-software-and-materials-license/).
 

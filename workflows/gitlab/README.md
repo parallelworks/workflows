@@ -47,6 +47,10 @@ the sign-in page answers and the runners are registered (until then the page ans
 503 to the platform's probe). GitLab and its runners keep running until the session is
 deleted. Adding runners takes under a minute.
 
+The GitLab session is named `gitlab-<run slug>`, or what **Endpoint name** in the form
+says. A name set there is the same on every run, so the workflow refuses to start while
+a session of that name is listed: delete it first (`pw endpoints delete <name>`).
+
 ## Two ways to run it
 
 | Run container using | What runs | Needs |

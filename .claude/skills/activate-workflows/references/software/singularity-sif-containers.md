@@ -22,13 +22,17 @@
   403 `unauthorized`; verify with an anonymous manifest request before shipping a
   workflow that references it.
 - **`oras pull` writes the file under its final name while it downloads** (seen
-  2026-12-04: an 11 GB SIF growing in place for three minutes). A run canceled during
-  the pull leaves a partial file, and a controller that tests `[ -s "${sif}" ]` takes it
-  for the image on every later run. Pull into a directory of its own beside the
-  destination and `mv` the finished file into place, under a `flock` so a second run
-  started meanwhile waits instead of pulling too
-  (`workflows/omniverse/omniverse-singularity/controller.sh`). `oras_pull_file` itself
-  does not do this yet, so the other controllers that call it still pull in place.
+  2026-12-04: an 11 GB SIF growing in place for three minutes), so a pull canceled
+  midway would leave a partial file, and a controller that tests `[ -f "${sif}" ]`
+  would take it for the image on every later run. `oras_pull_file` therefore pulls
+  into a directory of its own beside the destination (`.oras-pull-*`) and moves the
+  finished file in, and the next pull into that directory removes what a dead one
+  left (2026-12-08, a 1.4 GB pull killed midway: nothing under the final name, where
+  the helper before it left 87 MB). A script that runs `oras pull` itself does the
+  same (`workflows/llm-server/app/controller.sh`). Two runs that start cold at once
+  each download the file; where the image is too large for that, the controller
+  takes a `flock` around its test and pull, so the second run waits and finds the
+  image (`workflows/omniverse/omniverse-singularity/controller.sh`, 11 GB).
 
 ## Why SIF instead of a tarballed sandbox
 

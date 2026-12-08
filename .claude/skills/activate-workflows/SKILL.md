@@ -320,8 +320,8 @@ existing one.
   `pw ssh <resource> "cat ${PW_PARENT_JOB_DIR}/<file>"`, the same path on every resource
   of a run (reference §6).
 - **Pin subworkflow versions** (`v3.6`); pull ghcr artifacts through
-  `tools/oras/libs.sh:oras_pull_file` (it retries rate-limited anonymous pulls) and keep
-  the packages public.
+  `tools/oras/libs.sh:oras_pull_file` (it retries rate-limited anonymous pulls and
+  leaves no partial file when a pull is canceled) and keep the packages public.
 - **Registered workflows pin one YAML path** (`pw workflows get <name> -o json` →
   `remote.yaml`); the form and its defaults come from that file, so a default the UI
   ignores usually means the registration points at the wrong variant.

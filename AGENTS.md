@@ -246,8 +246,9 @@ To convert an older session-tunnel workflow to the endpoint shape, follow
 - Shared tools are referenced as `tools/oras/...` / `tools/utils/...` relative to the
   run directory (the YAML sparse-checkouts them alongside `workflows/<name>`).
 - Pull ghcr/ORAS artifacts through `tools/oras/libs.sh:oras_pull_file` (it retries —
-  ghcr intermittently rate-limits anonymous pulls) and keep the packages **public**;
-  verify anonymous access before shipping.
+  ghcr intermittently rate-limits anonymous pulls — and moves the file in whole, so a
+  pull canceled midway leaves nothing under the final name) and keep the packages
+  **public**; verify anonymous access before shipping.
 - A Singularity runtime follows
   `.claude/skills/activate-workflows/references/software/singularity-sif-containers.md`:
   the SIF first, probes on the node that runs the service, the documented fallbacks.

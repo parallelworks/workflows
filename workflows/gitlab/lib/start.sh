@@ -93,6 +93,15 @@ if [ -n "${in_use}" ]; then
 fi
 pw_endpoints_args="${pw_endpoints_args} --subdomain ${service_subdomain}"
 
+# A GitLab read by the platform (a remote workflow YAML, a run's checkout) is
+# reached through the endpoint's tunnel with the reader's own GitLab token, and
+# the platform may only relay connections to an endpoint that allows it
+if pw endpoints run --help 2>&1 | grep -q -- '--allow-connect'; then
+    pw_endpoints_args="${pw_endpoints_args} --allow-connect"
+else
+    echo "::warning::This pw client ($(pw version 2>/dev/null | head -n 1)) has no --allow-connect flag: the platform cannot read workflows from this GitLab"
+fi
+
 # The platform's embedded session view is an iframe on another site, where the
 # browser withholds the platform cookie and Sign in with ACTIVATE cannot
 # complete, so the session opens in a browser tab of its own (pw 7.136 and later)

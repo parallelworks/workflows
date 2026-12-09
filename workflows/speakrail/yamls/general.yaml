@@ -328,5 +328,5 @@ jobs:
             label: Speakrail version
             type: string
             hidden: true
-            default: main
-            tooltip: A branch or tag of github.com/speakrail/speakrail, used for the first install only.
+            default: aba4e7d130e7f34cccf375523186401307f797b0
+            tooltip: A commit of github.com/speakrail/speakrail, which every launch moves the install to, or a branch or tag, used for the first install only.

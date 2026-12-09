@@ -19,7 +19,8 @@ fail() {
 home=${service_install_dir:-${HOME}/pw/software/speakrail}
 app="${PW_PARENT_JOB_DIR}/workflows/speakrail/app"
 setup=${service_setup:-nvidia-12b-24gb-highctx}
-version=${service_version:-main}
+# the Speakrail commit installed, which the patches below are made for and an ACTIVATE Studio's own install pins too
+version=${service_version:-aba4e7d130e7f34cccf375523186401307f797b0}
 
 [ "$(uname -s)-$(uname -m)" = "Linux-x86_64" ] || fail "Speakrail's NVIDIA setups run on x86_64 Linux; $(hostname) is $(uname -s)-$(uname -m)."
 command -v docker >/dev/null 2>&1 || fail "Speakrail runs its engines in Docker, which is not installed on $(hostname)."
@@ -29,7 +30,21 @@ nvidia-smi --query-gpu=index,name,memory.total,memory.used --format=csv,noheader
     || fail "nvidia-smi failed on $(hostname). After a driver update this is usually a library and kernel module mismatch, fixed by reloading the nvidia modules or rebooting."
 
 echo "::group::Install Speakrail"
-if [ ! -x "${home}/bin/speakrail" ]; then
+move=
+# a commit is installed as it is, and an install at another commit moves to it; a branch or tag is for the first install only
+if [[ "${version}" =~ ^[0-9a-f]{40}$ ]] && [ "$(git -C "${home}/app" rev-parse HEAD 2>/dev/null)" != "${version}" ]; then
+    move=1
+fi
+if [ ! -x "${home}/bin/speakrail" ] || [ -n "${move}" ]; then
+    if [ -n "${move}" ]; then
+        # the installer clones a branch, or fetches a commit into the checkout it finds, so a first install gets
+        # an empty one; an earlier run's patches come off, and are applied again below
+        [ -d "${home}/app/.git" ] || git init -q "${home}/app" || fail "could not make ${home}/app"
+        git -C "${home}/app" remote get-url origin >/dev/null 2>&1 \
+            || git -C "${home}/app" remote add origin https://github.com/speakrail/speakrail.git
+        git -C "${home}/app" rev-parse -q --verify HEAD >/dev/null && { git -C "${home}/app" checkout -q -f HEAD \
+            || fail "could not take the workflow's patches off ${home}/app"; }
+    fi
     mkdir -p "$(dirname "${home}")"
     curl -fsSL "https://raw.githubusercontent.com/speakrail/speakrail/${version}/install.sh" -o install-speakrail.sh \
         || fail "could not download Speakrail's installer for version ${version}"

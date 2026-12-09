@@ -52,12 +52,19 @@ if [ -n "${service_studio_mcp_url}" ]; then
     }
 fi
 
+# the endpoint's name, as the platform's session proxy names it in the token it adds to a request
+served_name=$(printf '%s' "${pw_endpoints_args}" | sed -n 's/.*--name[ =]\{1,\}\([^ ]*\).*/\1/p')
+
 {
     echo '#!/bin/bash'
     printf 'export SPEAKRAIL_HOME=%q SPEAKRAIL_ENGINES_PATH=%q UI_HOST=127.0.0.1 UI_PORT=%q\n' "${home}" "${SPEAKRAIL_ENGINES_PATH}" "${ui_port}"
     [ -n "${service_voice}" ] && printf 'export VOICE=%q\n' "${service_voice}"
     [ -n "${service_home_city}" ] && printf 'export HOME_CITY=%q\n' "${service_home_city}"
     [ -n "${service_home_timezone}" ] && printf 'export HOME_TIMEZONE=%q\n' "${service_home_timezone}"
+    # the live API accepts the person who runs this, as the session proxy vouches for them (session_proxy.py)
+    if [ -n "${PW_USER}" ] && [ -n "${PW_PLATFORM_HOST}" ] && [ -n "${served_name}" ]; then
+        printf 'export SPEAKRAIL_ACTIVATE_HOST=%q SPEAKRAIL_ACTIVATE_ENDPOINT=%q\n' "${PW_PLATFORM_HOST#https://}" "${PW_USER}/${served_name}"
+    fi
     if [ -n "${service_studio_mcp_url}" ]; then
         printf 'export STUDIO_MCP_URL=%q STUDIO_MODEL=%q\n' "${service_studio_mcp_url}" "${service_studio_model}"
         # the controller's copy of the key from the form; read once, then deleted
@@ -80,7 +87,6 @@ pw endpoints run ${pw_endpoints_args} --port "${ui_port}" --new-tab -- ./launch-
 if [ $? -ne 0 ]; then
     # pw endpoints run also returns non-zero when wait_for_endpoint cancels this job after a
     # successful launch; only a launch that never registered its endpoint is a failure
-    served_name=$(printf '%s' "${pw_endpoints_args}" | sed -n 's/.*--name[ =]\{1,\}\([^ ]*\).*/\1/p')
     if [ -n "${served_name}" ] && pw endpoints list 2>/dev/null | awk '{print $1}' | grep -qxF "${served_name}"; then
         echo "::notice::Endpoint ${served_name} served until this job was cancelled; exiting cleanly"
         exit 0

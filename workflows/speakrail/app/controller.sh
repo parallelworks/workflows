@@ -59,27 +59,32 @@ fi
     || fail "could not write the vLLM engine override"
 echo "::endgroup::"
 
-# the harness patches, on every run, in this order:
+# the harness patches, on every run, in this order, each building on the one before:
 #   studio.patch, the ask_studio tool (studio_tool.py next to the harness's other background tools, declared
 #     in the harness); inert until the start script sets STUDIO_MCP_URL and STUDIO_MODEL
 #   live-async.patch, background client tools on the live API (session.speakrail.async_tools, speakrail.interrupt),
 #     which ACTIVATE Studio's voice mode needs: its requests run in the person's chat and can take minutes
+#   session-proxy.patch, the live API also accepts the session proxy's signed token for the person who runs the
+#     service (session_proxy.py), so a Studio on another computer needs no token of Speakrail's; inert until the
+#     start script sets SPEAKRAIL_ACTIVATE_HOST and SPEAKRAIL_ACTIVATE_ENDPOINT
 echo "::group::Patch the harness"
 cp "${app}/studio_tool.py" "${home}/app/src/speakrail/harness/studio_tool.py"
-# live-async.patch builds on studio.patch, so once it is in, both are
-if git -C "${home}/app" apply --reverse --check "${app}/live-async.patch" 2>/dev/null; then
-    echo "studio.patch and live-async.patch are already applied"
-else
-    for p in studio live-async; do
-        if [ "${p}" = studio ] && git -C "${home}/app" apply --reverse --check "${app}/${p}.patch" 2>/dev/null; then
-            echo "${p}.patch is already applied"
-            continue
-        fi
-        git -C "${home}/app" apply "${app}/${p}.patch" \
-            || fail "${p}.patch does not apply to this Speakrail commit; the workflow needs updating for it"
-        echo "applied ${p}.patch"
-    done
-fi
+cp "${app}/session_proxy.py" "${home}/app/src/speakrail/gateway/session_proxy.py"
+# a patch no longer reverses once a later one has changed the same lines, so the last one that is in
+# says which are left
+patches="studio live-async session-proxy"
+for p in session-proxy live-async studio; do
+    if git -C "${home}/app" apply --reverse --check "${app}/${p}.patch" 2>/dev/null; then
+        echo "the patches up to ${p}.patch are already applied"
+        patches=${patches#*"${p}"}
+        break
+    fi
+done
+for p in ${patches}; do
+    git -C "${home}/app" apply "${app}/${p}.patch" \
+        || fail "${p}.patch does not apply to this Speakrail commit; the workflow needs updating for it"
+    echo "applied ${p}.patch"
+done
 echo "::endgroup::"
 
 if [ -n "${service_studio_mcp_url}" ]; then

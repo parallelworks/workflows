@@ -313,11 +313,12 @@ jobs:
             optional: true
             min: 1024
             max: 65535
-            description: A fixed loopback port for the page; empty picks a free one at each launch.
+            default: 8770
+            description: A fixed loopback port for the page, where an ACTIVATE Studio on this host finds the service; empty picks a free one at each launch.
             tooltip: |
-              ACTIVATE Studio's voice preview reaches the service from the same host at http://127.0.0.1:<port>,
-              so a Studio needs the port to stay the same across launches. The page itself still opens through
-              the endpoint.
+              ACTIVATE Studio's voice mode reaches the service from the same host at http://127.0.0.1:8770 unless
+              its Settings name another address, so the port stays the same across launches. The page itself
+              still opens through the endpoint.
           install_dir:
             label: Install directory
             type: string

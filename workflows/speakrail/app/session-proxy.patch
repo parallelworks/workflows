@@ -1,0 +1,21 @@
+diff --git a/src/speakrail/gateway/live.py b/src/speakrail/gateway/live.py
+index 949889e..c00b139 100644
+--- a/src/speakrail/gateway/live.py
++++ b/src/speakrail/gateway/live.py
+@@ -35,6 +35,7 @@ from typing import Awaitable, Callable
+ from aiohttp import WSMsgType, web
+ 
+ from ..config import secret
++from . import session_proxy
+ from .audio import Downsampler, Pacer
+ 
+ CLIENT_TOOL_TIMEOUT_S = 60.0
+@@ -440,7 +441,7 @@ def handler(make_session: Callable, gate=None) -> Callable[..., Awaitable]:
+     async def live(request):
+         if not origin_allowed(request):
+             raise web.HTTPForbidden(text="this origin may not use the API")
+-        if not token_ok(request):
++        if not token_ok(request) and not await session_proxy.accepted(request):
+             raise web.HTTPUnauthorized(text="a valid Authorization: Bearer token is required")
+         ws = web.WebSocketResponse(max_msg_size=0, heartbeat=20)
+         await ws.prepare(request)

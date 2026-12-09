@@ -59,18 +59,32 @@ fi
     || fail "could not write the vLLM engine override"
 echo "::endgroup::"
 
-# the ask_studio tool: studio_tool.py next to the harness's other background tools, and studio.patch
-# declaring it in the harness; inert until the start script sets STUDIO_MCP_URL and STUDIO_MODEL
+# the harness patches, on every run, in this order:
+#   studio.patch, the ask_studio tool (studio_tool.py next to the harness's other background tools, declared
+#     in the harness); inert until the start script sets STUDIO_MCP_URL and STUDIO_MODEL
+#   live-async.patch, background client tools on the live API (session.speakrail.async_tools, speakrail.interrupt),
+#     which ACTIVATE Studio's voice mode needs: its requests run in the person's chat and can take minutes
+echo "::group::Patch the harness"
+cp "${app}/studio_tool.py" "${home}/app/src/speakrail/harness/studio_tool.py"
+# live-async.patch builds on studio.patch, so once it is in, both are
+if git -C "${home}/app" apply --reverse --check "${app}/live-async.patch" 2>/dev/null; then
+    echo "studio.patch and live-async.patch are already applied"
+else
+    for p in studio live-async; do
+        if [ "${p}" = studio ] && git -C "${home}/app" apply --reverse --check "${app}/${p}.patch" 2>/dev/null; then
+            echo "${p}.patch is already applied"
+            continue
+        fi
+        git -C "${home}/app" apply "${app}/${p}.patch" \
+            || fail "${p}.patch does not apply to this Speakrail commit; the workflow needs updating for it"
+        echo "applied ${p}.patch"
+    done
+fi
+echo "::endgroup::"
+
 if [ -n "${service_studio_mcp_url}" ]; then
-    echo "::group::Add the Studio tool to the harness"
+    echo "::group::Check the Studio tool's model and key"
     [ -n "${service_studio_model}" ] || fail "answering from a Studio needs a model for its questions (Studio model)"
-    cp "${app}/studio_tool.py" "${home}/app/src/speakrail/harness/studio_tool.py"
-    if git -C "${home}/app" apply --reverse --check "${app}/studio.patch" 2>/dev/null; then
-        echo "The harness already declares ask_studio"
-    else
-        git -C "${home}/app" apply "${app}/studio.patch" \
-            || fail "studio.patch does not apply to this Speakrail commit, so the Studio tool cannot be added; the workflow needs updating for it"
-    fi
     # the run's own PW_API_KEY is revoked when the run completes, so the model calls need a key from the
     # form; no trace here, it would print the key
     { set +x; } 2>/dev/null

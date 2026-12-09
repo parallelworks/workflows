@@ -16,10 +16,16 @@ The host (the login node, or a compute node when submitted to the scheduler) nee
 | Voice | a Pocket voice name, or a Breeze reference clip; empty uses the setup's |
 | Home city, Home time zone | "home" for the weather and time tools; Speakrail's default is London |
 | Subdomain | a fixed address such as `speakrail`; empty gives a random one |
-| Page port | a fixed loopback port for the page, for an ACTIVATE Studio on the same host (Settings, Feature previews, Voice); empty picks a free one |
+| Page port | a fixed loopback port for the page, 8770 by default, where an ACTIVATE Studio on the same host finds the service (below); empty picks a free one |
 | Answer from a Studio, Studio MCP URL, Studio model, ACTIVATE API key | adds the `ask_studio` tool (below); the URL is the Studio's `/api/mcp` as the host reaches it, the model an ACTIVATE gateway model id, the key the one its calls run on |
 
 Hidden: `install_dir` (default `${HOME}/pw/software/speakrail`) and `version`, the branch or tag of Speakrail installed the first time. Later launches reuse the install and run `speakrail install --config <setup>`, which fetches only what the setup is missing.
+
+## ACTIVATE Studio's voice mode
+
+With Settings, Feature previews, Voice conversations on, an ACTIVATE Studio on the same host puts a Voice button in its chat's composer and uses this service for the listening and the speaking. The Studio connects to Speakrail's live API (`/v1/live/sessions`) at `http://127.0.0.1:8770` unless its Settings name another address, with the token `speakrail run` writes to `<install>/config/api_token`, which it reads itself on the same host. It declares one client tool, `ask_assistant`, whose calls put what the person said into their open chat and return the chat's reply; the chat's own engine answers, with the person's own access, so the Studio needs neither *Answer from a Studio* nor a key here.
+
+A chat reply can take minutes, longer than the live API's 60 s limit on a client tool. `app/live-async.patch` (about 140 lines in `gateway/live.py`, `harness/session.py` and `harness/server.py`) adds background client tools: a tool listed in `session.speakrail.async_tools` returns a task id at once, the assistant keeps talking, and the client's `function_call_output` arrives later as the task's result, the way `claude_code` and `ask_studio` report; `task_status` and `cancel_task` cover these tasks, a cancelled one is announced as `speakrail.task_cancelled`, and a client event `speakrail.interrupt` stops the assistant's speech. A live session that does not list `async_tools` behaves as before.
 
 ## Answering from a Studio
 
@@ -27,7 +33,7 @@ With *Answer from a Studio* on, the assistant can look things up in an ACTIVATE 
 
 The model calls need an ACTIVATE API key from the form. The run's own `PW_API_KEY` does not do: the platform revokes it when the run completes, which is as soon as the page is up. The key arrives as the workflow environment variable `STUDIO_API_KEY`, never in `inputs.sh`; `controller.sh` checks it against the gateway's model list with tracing off and writes it to `studio.env` in the job directory (mode 600), and `launch-speakrail.sh` reads that file and deletes it. The platform also writes a workflow's `env:` values into the step scripts it generates in the job directory (mode 600, as it does for the run's own key), so the key stays there until the job directory is removed.
 
-Speakrail has no plugin interface for tools, so `controller.sh` copies `studio_tool.py` into the install's harness and applies `app/studio.patch` (about 25 lines in `session.py`, `server.py` and `qwen_session.py`, declaring the tool next to `ask_frontier`). It applies the patch only when a Studio is set, skips it when already applied, and fails with a message when a new Speakrail commit no longer takes it. The patched harness behaves as the original until `STUDIO_MCP_URL` and `STUDIO_MODEL` are set. A later `speakrail update` needs `git -C <install>/app checkout -- src` first.
+Speakrail has no plugin interface for tools, so `controller.sh` copies `studio_tool.py` into the install's harness and applies `app/studio.patch` (about 25 lines in `session.py`, `server.py` and `qwen_session.py`, declaring the tool next to `ask_frontier`), then `app/live-async.patch`, which builds on it. It applies both on every run, skips them when already applied, and fails with a message when a new Speakrail commit no longer takes them. The patched harness behaves as the original until `STUDIO_MCP_URL` and `STUDIO_MODEL` are set, or a live session lists `async_tools`. A later `speakrail update` needs `git -C <install>/app checkout -- src` first.
 
 ## What the run does and leaves behind
 

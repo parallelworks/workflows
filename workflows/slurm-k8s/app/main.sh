@@ -14,6 +14,7 @@ fail() {
 
 set -x
 umask 077
+started=$(date '+%Y-%m-%d %H:%M:%S')
 mkdir -p "${state_dir}"/{bin,rpms,workers,autoscaler/tls,autoscaler/gen} "${volumes_dir}"
 
 private_ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
@@ -247,9 +248,10 @@ echo "$(date) Kubernetes ${kubernetes_version} is running on $(hostname -s); the
 # The follower runs as root, so only sudo can end it; teardown.sh does the same for
 # one whose script was killed
 stream_provider_log() {
-    sudo journalctl -u ${provider_unit} --follow --no-pager --output cat --lines "$1"
+    sudo journalctl -u ${provider_unit} --follow --no-pager --output cat "$@"
 }
-stream_provider_log all &
+# The journal keeps the unit's lines of earlier runs
+stream_provider_log --lines all --since "${started}" &
 stream_pid=$!
 trap 'sudo pkill -f "[j]ournalctl -u ${provider_unit} --follow"' EXIT
 
@@ -278,7 +280,7 @@ while true; do
     checks=$((checks + 1))
 
     if ! kill -0 ${stream_pid} 2> /dev/null; then
-        stream_provider_log 0 &
+        stream_provider_log --lines 0 &
         stream_pid=$!
     fi
     sleep 60

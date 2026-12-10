@@ -13,9 +13,11 @@ fail() {
 }
 
 set -x
-umask 077
 started=$(date '+%Y-%m-%d %H:%M:%S')
+# The directory's mode keeps the token, the kubeconfig and the keys in it private. A
+# umask would do it too, and would also reach what the installer writes as root
 mkdir -p "${state_dir}"/{bin,rpms,workers,autoscaler/tls,autoscaler/gen} "${volumes_dir}"
+chmod 700 "${state_dir}"
 
 private_ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 [ -n "${private_ip}" ] || fail "Could not find the address of $(hostname -s) on the cluster's network"
@@ -100,6 +102,7 @@ if ! sudo test -s "${ca_store}/server-ca.key"; then
     sudo install -m 600 "${k3s_tls}/server-ca.crt" "${k3s_tls}/server-ca.key" "${ca_store}/"
 fi
 sudo cat /etc/rancher/k3s/k3s.yaml > "${KUBECONFIG}"
+chmod 600 "${KUBECONFIG}" "${state_dir}/agent-token"
 sudo cat /var/lib/rancher/k3s/server/tls/server-ca.crt > "${state_dir}/ca.crt"
 chmod 644 "${state_dir}/ca.crt"
 waited=0
@@ -118,7 +121,7 @@ chmod 700 "${state_dir}/worker.sh"
 if [ "${selinux}" == "true" ]; then
     # A worker with SELinux enforcing installs the policy from here, without the
     # package repositories
-    location=$(dnf repoquery --quiet --disablerepo='*' --enablerepo='rancher-k3s-common*' --location k3s-selinux 2> /dev/null | tail -n 1)
+    location=$(sudo dnf repoquery --quiet --disablerepo='*' --enablerepo='rancher-k3s-common*' --location k3s-selinux 2> /dev/null | tail -n 1)
     [ -n "${location}" ] && curl -sfL --retry 3 "${location}" -o "${state_dir}/rpms/$(basename "${location}")" \
         || echo "::warning::Could not download the k3s SELinux policy for the workers: one with SELinux enforcing will install it from the package repositories, which takes minutes"
 fi

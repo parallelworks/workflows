@@ -10,7 +10,7 @@
 > [activate-platform.md](activate-platform.md). Lessons about one piece of software
 > (OpenFOAM, Dakota, ParaView, conda environments, Singularity/SIF images, MPI benchmarks,
 > dask-jobqueue, PhysicsNeMo, PostgreSQL, Pydio Cells, File Browser, Design Explorer, Grafana +
-> Prometheus, the GT-SUITE scheduler) live
+> Prometheus, the GT-SUITE scheduler, Kubernetes on SLURM with k3s and Cluster Autoscaler) live
 > in [software/](software/), one file per tool — grep both when a symptom is unclear.
 >
 > Sections: validation · inputs and expressions · jobs, outputs, matrix and retries ·
@@ -165,6 +165,13 @@
   failing the run, so the script checks the value and names the variable
   (`workflows/gitlab/lib/controller.sh`; verified 2026-11-09 on
   activate.parallel.works, reference §3).
+
+- **A `list` input renders as JSON** (`[{"max_nodes":2,"partition":"cpu"}]`, the
+  template's optional fields included as `""`), but only where the shell cannot touch
+  its quotes: write it with a quoted heredoc (`cat <<'EOF' > workers.json`) or inside
+  single quotes, never inside `echo "..."` (verified 2026-12-10, `workflows/slurm-k8s`).
+  A `slurm-partitions` item of the template takes the top-level resource
+  (`resource: ${{ inputs.resource }}`).
 
 ## Jobs, outputs, matrix and retries
 
@@ -549,6 +556,17 @@
   `noexec`). Look at one through a job that holds it: `srun --jobid=<id> --overlap
   bash -c '...'`.
 
+- **A cloud cluster's controller can have `/tmp` mounted `noexec` too** (2026-12-10,
+  an AWS cluster on Rocky 9.8: `venv/bin/pip: Permission denied`). Install under the
+  home directory; a script read by an interpreter (`sh /tmp/x.sh`) and a file copied
+  out with `install` are fine.
+- **What a workflow starts as a systemd service is outside every process tree the
+  platform or SLURM kills.** A step's cancel, `scancel` and the test runner's
+  process check (`ps -u $USER`) all miss it. Tie its life to the process that owns
+  it with a transient guard unit (`systemd-run ... guard.sh <pid>`) that removes it
+  when that process is gone, and keep the step's `cleanup:` as the path that reports
+  (`workflows/slurm-k8s/app/guard.sh`, `worker-guard.sh`; 2026-12-10).
+
 ## Endpoints and the service
 
 - **The service listens on the port `pw endpoints run` assigned** (`{port}` / `$PORT`,
@@ -872,6 +890,17 @@
   other pattern written in it included: a `pkill -f 'probe/s[123] 900'` killed its own
   shell because an earlier line of the same call spelled `probe/s1 900` (2026-11-24).
   Match on the process name (`pgrep -x`, `pkill -x`) where there is one.
+
+- **`pkill -f <pattern>` sent through `pw ssh` kills the shell that carries it**: the
+  remote `bash -c '<your command>'` has the pattern on its own command line, and the
+  rest of the command never runs, with no output and exit 0 (2026-12-10). Bracket
+  one character (`pkill -f "[a]pp/main.sh"`). A `pw ssh` that starts a background
+  process does not return until that process ends, redirected output or not.
+- **A run's steps on a cloud cluster's controller can call `pw kube ls`, `pw kube
+  token <cluster>`, `pw cluster definition get` and `pw api ...`** with the run's key
+  (`permissions: ['*']`; verified 2026-12-10). `pw api auth/whoami/organization`
+  names the organization the `organizations/<org>/...` routes need; no `PW_*`
+  variable does.
 
 ## Code delivery and tests
 

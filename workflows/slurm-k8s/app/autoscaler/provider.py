@@ -232,8 +232,8 @@ class Provider(pb_grpc.CloudProviderServicer):
 
     def NodeGroups(self, request, context):
         return pb.NodeGroupsResponse(nodeGroups=[
-            pb.NodeGroup(id=p["id"], minSize=0, maxSize=int(p["max_nodes"]),
-                         debug=f"SLURM partition {p['partition']}, at most {p['max_nodes']} nodes")
+            pb.NodeGroup(id=p["id"], minSize=int(p.get("min_nodes", 0)), maxSize=int(p["max_nodes"]),
+                         debug=f"SLURM partition {p['partition']}, {p.get('min_nodes', 0)} to {p['max_nodes']} nodes")
             for p in self.pools.values()
         ])
 
@@ -245,7 +245,8 @@ class Provider(pb_grpc.CloudProviderServicer):
         if pool is None:
             return pb.NodeGroupForNodeResponse(nodeGroup=pb.NodeGroup())
         return pb.NodeGroupForNodeResponse(
-            nodeGroup=pb.NodeGroup(id=pool["id"], minSize=0, maxSize=int(pool["max_nodes"])))
+            nodeGroup=pb.NodeGroup(
+                id=pool["id"], minSize=int(pool.get("min_nodes", 0)), maxSize=int(pool["max_nodes"])))
 
     @staticmethod
     def unimplemented(context, response):

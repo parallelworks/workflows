@@ -209,6 +209,12 @@ the run is the teardown**. Everything else Kubernetes — anatomy, dev loop, inp
 tests, debugging, cluster facts — is in one place:
 `.claude/skills/activate-workflows/references/k8s-workflows.md`.
 
+`workflows/slurm-k8s` makes such a cluster out of an elastic SLURM cluster: k3s on the
+controller node, worker nodes that are SLURM jobs the Cluster Autoscaler submits and
+cancels, and the platform's sign-in. Its run stays open like `start_gt_scheduler`'s
+and cancelling it removes the cluster; what it taught is in
+`.claude/skills/activate-workflows/references/software/kubernetes-on-slurm.md`.
+
 To convert an older session-tunnel workflow to the endpoint shape, follow
 `.claude/skills/activate-workflows/references/session-to-endpoint-upgrade.md`
 (which workflows those are and where they live: MIGRATION.md).
@@ -381,10 +387,10 @@ paths): validate that statically.
     whether its own cleanup left anything, since the runner deletes nothing first
   - a failure path (a deliberate `exit 1`, an input the form forbids):
     `_test.expect: error`; test one per workflow, the success path never exercises it
-  - a run that stays open while it serves on a cluster (`start_gt_scheduler`):
-    `_test.ready_job` names the job that proves it works; pass = that job completes
-    while the run is still `running`, and the runner cancels the run before its
-    leftover checks
+  - a run that stays open while it serves on a cluster (`start_gt_scheduler`,
+    `slurm-k8s`): `_test.ready_job` names the job that proves it works; pass = that job
+    completes while the run is still `running`, and the runner cancels the run before
+    its leftover checks
   - Kubernetes: pass = the `wait_for_endpoint_k8s` job completes while the run is
     still `running`; teardown = `pw workflows runs cancel <slug>` (tests under
     `tests/k8s/` and `tests/general_k8s/`; details in

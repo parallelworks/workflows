@@ -1,0 +1,2 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-10T14:52:32Z,,pass,ok,9b88e1d,8702bf5,0c063aa,013d239,013d239,slurm-to-k8s,alvaro,amazing-mallard,377,

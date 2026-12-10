@@ -104,10 +104,17 @@ jobs:
           max_nodes:
             type: number
             label: Maximum nodes
-            description: The pool starts empty and never holds more than this many nodes at once.
+            description: The pool never holds more than this many nodes at once.
             min: 1
             step: 1
             default: 2
+          min_nodes:
+            type: number
+            label: Minimum nodes
+            description: Nodes the pool keeps even when idle, for work that cannot wait for a node to start. 0 lets the pool empty.
+            min: 0
+            step: 1
+            default: 0
           scheduler_directives:
             type: editor
             label: SLURM directives

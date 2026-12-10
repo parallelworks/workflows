@@ -56,7 +56,8 @@ it as active and runs the warm-marker, setup and leftover checks there with
 A cluster-lane workflow whose run stays open while it serves, and is torn down by
 cancelling it, names the job that proves it works in `_test.ready_job`
 (`start_gt_scheduler`: `wait_for_scheduler`, which completes after the scheduler's
-first sensing cycle). Pass = that job completes while the run is still running;
+first sensing cycle; `slurm-k8s`: `scale_test`, which completes once a pod ran on a
+node a SLURM job provided and that node was released). Pass = that job completes while the run is still running;
 the runner then cancels the run, waits for it to reach a final status and makes the
 usual leftover checks, so every recorded launch also records a cancel. A run that
 ends first fails the test, unless the test expects the error.
@@ -96,7 +97,7 @@ Optional, stripped before launch.
 | `endpoint` | cluster | `false` for a workflow that registers no endpoint (a batch job such as `activate-batch`): pass = the run reaches `completed`; teardown has nothing to delete but still checks leftovers and queued jobs | `true` |
 | `warm_marker` | cluster | path or list of paths on the resource; all exist → phase `warm`, none → `cold`, some → `partial` | none |
 | `setup` | cluster | shell snippet run on the resource before launch; must be idempotent (seed files, create dirs) | none |
-| `leftover_patterns` | cluster | process patterns that must not survive teardown, matched against `ps -u $USER -o args` | `["pw endpoints"]` |
+| `leftover_patterns` | cluster | process patterns that must not survive teardown, matched against `ps -u $USER -o args`, so a process of root needs a `leftover_commands` entry with `pgrep` (`slurm-k8s`) | `["pw endpoints"]` |
 | `leftover_commands` | cluster | `{name: shell snippet}`; each snippet must print `0` after teardown, e.g. `docker ps -q \| wc -l` for containers `ps` cannot see. The checks run in one shell that `ps` lists, so a snippet must not contain a `leftover_patterns` entry verbatim (`name=filebrowser_` with the pattern `filebrowser --config`) | none |
 | `leftover_kinds` | k8s | object kinds that must be gone after teardown; drop `persistentvolumeclaims` for a test that sets `pvc_persist: true` | `deployments`, `services`, `pods`, `persistentvolumeclaims`, `secrets` |
 | `resource` | cluster | the resource the runner checks (warm marker, leftovers) when the form has no `resource`, e.g. librechat `general-all` with its `librechat_resource` | none |

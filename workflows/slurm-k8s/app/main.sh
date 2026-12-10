@@ -69,6 +69,17 @@ curl -sfL --retry 3 "https://raw.githubusercontent.com/k3s-io/k3s/${kubernetes_v
     || fail "Could not download the k3s ${kubernetes_version} install script: is the version right?"
 sudo env INSTALL_K3S_VERSION="${kubernetes_version}" INSTALL_K3S_EXEC=server INSTALL_K3S_SKIP_ENABLE=true \
     sh "${state_dir}/install.sh" || fail "The k3s ${kubernetes_version} installation failed"
+# The API server's certificate authority is kept for the life of the controller's
+# disk and given back to k3s before its first start, so every run on one start of the
+# SLURM cluster serves the certificate its registration on the platform already
+# trusts. k3s creates the other authorities anew.
+k3s_tls=/var/lib/rancher/k3s/server/tls
+if sudo test -s "${ca_store}/server-ca.key"; then
+    sudo install -d -m 700 /var/lib/rancher/k3s/server "${k3s_tls}"
+    sudo install -m 644 "${ca_store}/server-ca.crt" "${k3s_tls}/server-ca.crt"
+    sudo install -m 600 "${ca_store}/server-ca.key" "${k3s_tls}/server-ca.key"
+    sudo restorecon -R /var/lib/rancher/k3s/server 2> /dev/null
+fi
 sudo systemctl start k3s || {
     sudo journalctl -u k3s --no-pager -n 40
     fail "The k3s server did not start"
@@ -80,6 +91,10 @@ until sudo "${K3S}" kubectl get --raw /readyz > /dev/null 2>&1; do
     sleep 5
     waited=$((waited + 5))
 done
+if ! sudo test -s "${ca_store}/server-ca.key"; then
+    sudo install -d -m 700 "$(dirname "${ca_store}")" "${ca_store}"
+    sudo install -m 600 "${k3s_tls}/server-ca.crt" "${k3s_tls}/server-ca.key" "${ca_store}/"
+fi
 sudo cat /etc/rancher/k3s/k3s.yaml > "${KUBECONFIG}"
 sudo cat /var/lib/rancher/k3s/server/tls/server-ca.crt > "${state_dir}/ca.crt"
 chmod 644 "${state_dir}/ca.crt"

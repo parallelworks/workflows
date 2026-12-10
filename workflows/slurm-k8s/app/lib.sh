@@ -13,6 +13,8 @@ K3S=/usr/local/bin/k3s
 owner_file=/etc/rancher/k3s/slurm-k8s-owner
 auth_config=/etc/rancher/k3s/authentication.yaml
 provider_unit=slurm-k8s-autoscaler
+# Outlives a run on purpose (main.sh): the API server's certificate authority
+ca_store=/var/lib/slurm-k8s/server-ca
 provider_port=8086
 job_prefix="k8s-${PW_RUN_SLUG}"
 

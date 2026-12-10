@@ -26,6 +26,15 @@ echo "::group::CA certificate of the API server"
 cat "${state_dir}/ca.crt"
 echo "::endgroup::"
 
+if [ -z "${name}" ]; then
+    if [ -n "${platform_cluster_id}" ]; then
+        echo "::notice::The API server accepts the platform's tokens for the cluster ID ${platform_cluster_id}. With no cluster name, nothing was checked: the cluster must be registered with the endpoint ${api_url} and the CA certificate in ${state_dir}/ca.crt."
+    else
+        echo "::notice::This cluster is not connected to ${PW_PLATFORM_HOST}: the form named no Kubernetes cluster. To connect it, cancel the run and start one with the name; it prints the endpoint and the CA certificate to register."
+    fi
+    exit 0
+fi
+
 cluster_id=${platform_cluster_id}
 told=false
 while [ -z "${cluster_id}" ]; do

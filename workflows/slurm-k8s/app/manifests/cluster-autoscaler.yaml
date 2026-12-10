@@ -144,6 +144,7 @@ spec:
             - --unremovable-node-recheck-timeout=1m
             - --max-node-provision-time=__START_TIMEOUT_MINUTES__m
             - --skip-nodes-with-system-pods=false
+            - --enforce-node-group-min-size=true
           resources:
             requests:
               cpu: 100m

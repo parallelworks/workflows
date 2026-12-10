@@ -50,12 +50,19 @@ def load_pools(path):
             max_nodes = 0
         if max_nodes < 1:
             fail(f"Worker pool {partition}: the maximum number of nodes must be at least 1")
+        try:
+            min_nodes = int(row.get("min_nodes") or 0)
+        except ValueError:
+            min_nodes = -1
+        if not 0 <= min_nodes <= max_nodes:
+            fail(f"Worker pool {partition}: the minimum number of nodes must be between 0 and the maximum, {max_nodes}")
         directives = []
         for line in str(row.get("scheduler_directives") or "").splitlines():
             line = re.sub(r"^\s*#SBATCH\s*", "", line).strip()
             if line and not line.startswith("#"):
                 directives += shlex.split(line)
-        pools.append({"id": pool_id, "partition": partition, "max_nodes": max_nodes, "directives": directives})
+        pools.append({"id": pool_id, "partition": partition, "min_nodes": min_nodes, "max_nodes": max_nodes,
+                      "directives": directives})
     return pools
 
 
@@ -89,7 +96,7 @@ def check(args):
             capture_output=True, text=True)
         if test.returncode != 0:
             fail(f"SLURM refuses a worker job in partition {pool['partition']}: {test.stderr.strip()}")
-        print(f"Worker pool {pool['id']}: partition {pool['partition']}, up to {pool['max_nodes']} nodes")
+        print(f"Worker pool {pool['id']}: partition {pool['partition']}, {pool['min_nodes']} to {pool['max_nodes']} nodes")
 
 
 def read_json(path):
@@ -154,7 +161,7 @@ def render(args):
                 f.write("node-taint:\n")
                 for taint in pool["taints"]:
                     f.write(f"  - {json.dumps(taint['key'] + '=' + taint['value'] + ':' + taint['effect'])}\n")
-        print(f"Worker pool {pool['id']}: partition {pool['partition']}, up to {pool['max_nodes']} nodes of "
+        print(f"Worker pool {pool['id']}: partition {pool['partition']}, {pool['min_nodes']} to {pool['max_nodes']} nodes of "
               f"{pool['shape']['cpu']} CPUs and {pool['shape']['memory']}"
               + (f" with {gpus} GPU" + (", kept for pods that ask for one" if pool["taints"] else "") if gpus else "")
               + f" ({sources[pool['id']]})")

@@ -21,14 +21,17 @@ variants) like any other.
 **Cancel the run to remove the cluster.** The cancel stops the autoscaler, cancels
 every worker job, uninstalls Kubernetes from the controller and deletes the
 volumes of its storage class. The worker nodes clean themselves when their job
-ends, and SLURM stops their instances after its suspend time. Nothing outlives
-the run on the cluster but its directory, kept for the logs. The registration on
-the platform is not touched.
+ends, and SLURM stops their instances after its suspend time. What stays on the
+cluster is the run's directory, for the logs, and the API server's certificate
+authority in `/var/lib/slurm-k8s` (root only), so that the next run serves a
+certificate the platform already trusts. The registration on the platform is
+not touched.
 
-A cluster takes one Kubernetes cluster at a time: a second run on it fails in
-seconds without touching the first. A run that finds the cluster of a run that
-is over (a workspace restart can end a run without its cleanup) removes it
-before it starts its own.
+The cluster does not depend on the cancel reaching it: a guard on the controller
+removes it as soon as the step that started it is gone, however it ended, so a
+run that ends without its cleanup (a workspace restart) leaves no worker
+running. A cluster takes one Kubernetes cluster at a time: a second run on it
+fails in seconds without touching the first.
 
 ## Connecting it to ACTIVATE
 
@@ -50,11 +53,13 @@ cluster is registered. So the order is:
    restart), checks that a token of its own is accepted, and reports when the
    platform reaches the cluster.
 
-A SLURM cluster gets a new IP address and a new disk every time it starts, so the
-next run has another endpoint and another CA certificate: edit the registration
-with the two values that run prints. The cluster's ID, and so its namespaces'
-bindings on the platform, stay. A DNS name that follows the controller (form
-input **Public address of the API server**) saves the endpoint edit.
+The registration holds for every run on the same start of the SLURM cluster:
+the address does not change and the certificate authority is kept on the
+controller. A cloud cluster gets a new IP address and a new disk every time it
+starts, so the first run after a start has another endpoint and another CA
+certificate: edit the registration with the two values that run prints. The
+cluster's ID stays. A DNS name that follows the controller (form input **Public
+address of the API server**) saves the endpoint edit, not the certificate's.
 
 The run creates what the platform asks of a cluster: the binding of the group
 `parallelworks:cluster-admins` to `cluster-admin`, through which organization
@@ -81,6 +86,12 @@ in the usual way, by an administrator sharing a namespace with a group.
   the provider turns "one more node in this pool" into `sbatch` and "remove this
   node" into `scancel`. A pod that no pool's node could ever run starts nothing.
   The first pool listed that fits is grown first.
+- **GPUs**: a pool whose nodes have GPUs (by the platform's catalog or SLURM's
+  `Gres`) gets NVIDIA's device plugin, so its nodes offer `nvidia.com/gpu`; the
+  nodes need the NVIDIA container runtime, which k3s finds by itself and serves
+  as the `nvidia` runtime class. When another pool has no GPUs, the GPU pool's
+  nodes are tainted `nvidia.com/gpu=present:NoSchedule` and kept for the pods
+  that ask for a GPU, which get the toleration from the API server.
 - **Storage**: the default storage class, `shared`, keeps each volume in a
   directory under the run's directory on the shared filesystem, so a volume
   outlives the worker that used it and is reachable from every node. It is
@@ -98,9 +109,11 @@ used.
 ## Form options
 
 - **SLURM cluster**: Kubernetes runs on its controller node.
-- **Worker pools**: per pool a partition, the most nodes it may hold at once and,
-  optionally, SLURM directives for its jobs (`--account=...`, `--time=...`). A job
-  that reaches its walltime is a lost node: its pods are rescheduled.
+- **Worker pools**: per pool a partition, the most nodes it may hold at once, the
+  nodes it keeps even when idle (0 by default; a node takes minutes to start,
+  which is longer than some workflows wait for their pod) and, optionally, SLURM
+  directives for its jobs (`--account=...`, `--time=...`). A job that reaches
+  its walltime is a lost node: its pods are rescheduled.
 - **Autoscaling**: the minutes a worker stays idle before its job is cancelled
   (SLURM's suspend time comes on top before the instance stops), the minutes a
   worker may take to join before its job is cancelled and its pool passed over
@@ -120,11 +133,12 @@ Every job runs on the controller node.
    the tools, no other Kubernetes there, free ports, and that SLURM accepts a
    worker job in every pool (`sbatch --test-only`). A run that fails here has
    touched nothing.
-2. **kubernetes** (`app/main.sh`) installs the k3s server, the storage class, the
-   platform's role bindings, the provider (a systemd service of the user) and the
-   autoscaler, then checks them every minute and streams the provider's log. Five
-   checks without one of them end the run in error. Its cleanup
-   (`app/teardown.sh`) removes everything.
+2. **kubernetes** (`app/main.sh`) starts the guard, installs the k3s server, the
+   storage class, the platform's role bindings, the provider (a systemd service
+   of the user) and the autoscaler, then checks them every minute and streams the
+   provider's log. Five checks without one of them end the run in error. Its
+   cleanup (`app/teardown.sh`) removes everything, and says so or names what it
+   could not remove.
 3. **wait_for_cluster** completes once the API server answers, the controller
    node is Ready and the autoscaler has reported every pool, which it only does
    after a full loop against the provider.

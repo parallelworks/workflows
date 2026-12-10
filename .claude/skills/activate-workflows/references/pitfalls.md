@@ -894,8 +894,9 @@
 - **`pkill -f <pattern>` sent through `pw ssh` kills the shell that carries it**: the
   remote `bash -c '<your command>'` has the pattern on its own command line, and the
   rest of the command never runs, with no output and exit 0 (2026-12-10). Bracket
-  one character (`pkill -f "[a]pp/main.sh"`). A `pw ssh` that starts a background
-  process does not return until that process ends, redirected output or not.
+  one character (`pkill -f "[a]pp/main.sh"`). A `pw ssh` that left a script
+  running in the background (`nohup setsid ... > file 2>&1 < /dev/null &`) did not
+  return until that script ended.
 - **A run's steps on a cloud cluster's controller can call `pw kube ls`, `pw kube
   token <cluster>`, `pw cluster definition get` and `pw api ...`** with the run's key
   (`permissions: ['*']`; verified 2026-12-10). `pw api auth/whoami/organization`

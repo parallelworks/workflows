@@ -1,0 +1,2 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-10T15:07:09Z,,pass,ok,dd6fdbd,8702bf5,8f45c7c,0f437de,0f437de,slurm-to-k8s,alvaro,certain-oarfish,21,

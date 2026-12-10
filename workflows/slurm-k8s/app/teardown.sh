@@ -20,11 +20,11 @@ if [ -n "${owner}" ] && [ "${owner}" != "${slug}" ]; then
     exit 0
 fi
 target_dir=${run_dir}
-[ "${slug}" == "${PW_RUN_SLUG}" ] || target_dir=$(sed -n 's/^run_dir=//p' "${owner_file}" 2> /dev/null)
+[ "${slug}" == "${PW_RUN_SLUG}" ] || target_dir=$(sudo sed -n 's/^run_dir=//p' "${owner_file}" 2> /dev/null)
 
 # The provider first: a worker it was submitting would land behind the scancel
 unit_file=/etc/systemd/system/${provider_unit}.service
-if grep -qs "(run ${slug})" "${unit_file}"; then
+if sudo grep -qs "(run ${slug})" "${unit_file}"; then
     sudo systemctl stop ${provider_unit}.service
     sudo rm -f "${unit_file}"
     sudo systemctl daemon-reload
@@ -58,7 +58,7 @@ fi
 
 left=""
 [ -z "$(worker_jobs "${slug}")" ] || left="${left} worker jobs $(worker_jobs "${slug}" | tr '\n' ' ')"
-! grep -qs "(run ${slug})" "${unit_file}" || left="${left} ${provider_unit}.service"
+! sudo grep -qs "(run ${slug})" "${unit_file}" || left="${left} ${provider_unit}.service"
 if [ "${owner}" == "${slug}" ]; then
     ! pgrep -f "${K3S} (server|agent)" > /dev/null || left="${left} k3s processes"
     ! sudo test -e /var/lib/rancher/k3s || left="${left} /var/lib/rancher/k3s"

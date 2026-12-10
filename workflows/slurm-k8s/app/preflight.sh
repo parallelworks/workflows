@@ -18,7 +18,7 @@ sudo -n true 2> /dev/null || fail "${USER} has no sudo without a password on $(h
 python3 -c 'import venv, ensurepip' 2> /dev/null || fail "python3 on $(hostname -s) cannot create a virtual environment (venv and ensurepip)"
 [ -n "${PW_PLATFORM_HOST}" ] || fail "PW_PLATFORM_HOST is not set in this run"
 
-if [ -e "${owner_file}" ]; then
+if sudo test -e "${owner_file}"; then
     owner=$(owner_slug)
     status=$(pw workflows runs view "${owner}" -o json 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2> /dev/null)
     case "${status}" in

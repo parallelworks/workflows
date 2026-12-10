@@ -20,8 +20,10 @@ kubectl() {
     "${K3S}" kubectl "$@"
 }
 
+# Read with sudo, like the unit file in teardown.sh: neither depends on the mode
+# an install happened to leave them with
 owner_slug() {
-    sed -n 's/^run_slug=//p' "${owner_file}" 2> /dev/null
+    sudo sed -n 's/^run_slug=//p' "${owner_file}" 2> /dev/null
 }
 
 # The worker jobs of a run, one id per line

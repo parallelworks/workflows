@@ -215,6 +215,8 @@ class Provider(pb_grpc.CloudProviderServicer):
         for key, value in labels.items():
             node.metadata.labels[key] = value
         node.spec.providerID = "k3s://" + name
+        for taint in pool.get("taints", []):
+            node.spec.taints.add(key=taint["key"], value=taint["value"], effect=taint["effect"])
         for key, value in resources.items():
             node.status.capacity[key].string = value
             node.status.allocatable[key].string = value

@@ -21,6 +21,9 @@ import subprocess
 import sys
 
 
+GPU = "nvidia.com/gpu"
+
+
 def fail(message):
     print(f"::error title=Error::{message}")
     sys.exit(1)
@@ -118,7 +121,7 @@ def node_shape(pool, facts, definition, catalog):
         shape["memory"] = f"{facts['cpus'] * 2048}Mi"
         source = "memory estimated at 2 GiB per CPU, since SLURM reports none for this partition"
     if gpus:
-        shape["nvidia.com/gpu"] = str(gpus)
+        shape[GPU] = str(gpus)
     return shape, source
 
 
@@ -126,21 +129,35 @@ def render(args):
     pools = load_pools(args.workers)
     definition = read_json(args.definition)
     catalog = read_json(args.catalog)
+    sources = {}
     for pool in pools:
-        pool["shape"], source = node_shape(pool, slurm_facts(pool["partition"]), definition, catalog)
+        pool["shape"], sources[pool["id"]] = node_shape(pool, slurm_facts(pool["partition"]), definition, catalog)
+    # With a pool that has no GPUs to take the rest, the nodes of a GPU pool are kept
+    # for the pods that ask for one: those get the toleration from the API server
+    # (ExtendedResourceToleration), whatever created them
+    reserve_gpus = any(GPU not in pool["shape"] for pool in pools)
+    for pool in pools:
+        gpus = pool["shape"].get(GPU)
         labels = [f"slurm.parallel.works/pool={pool['id']}", f"slurm.parallel.works/partition={pool['partition']}"]
-        if "nvidia.com/gpu" in pool["shape"]:
+        pool["taints"] = []
+        if gpus:
             labels.append("slurm.parallel.works/gpu=true")
+            if reserve_gpus:
+                pool["taints"].append({"key": GPU, "value": "present", "effect": "NoSchedule"})
         with open(f"{args.state_dir}/agent-{pool['id']}.yaml", "w") as f:
             f.write(f"server: {json.dumps(args.server_url)}\n")
             f.write("token-file: /etc/rancher/k3s/agent-token\n")
             f.write("node-label:\n")
             for label in labels:
                 f.write(f"  - {json.dumps(label)}\n")
-        gpus = pool["shape"].get("nvidia.com/gpu")
+            if pool["taints"]:
+                f.write("node-taint:\n")
+                for taint in pool["taints"]:
+                    f.write(f"  - {json.dumps(taint['key'] + '=' + taint['value'] + ':' + taint['effect'])}\n")
         print(f"Worker pool {pool['id']}: partition {pool['partition']}, up to {pool['max_nodes']} nodes of "
               f"{pool['shape']['cpu']} CPUs and {pool['shape']['memory']}"
-              + (f" with {gpus} GPU" if gpus else "") + f" ({source})")
+              + (f" with {gpus} GPU" + (", kept for pods that ask for one" if pool["taints"] else "") if gpus else "")
+              + f" ({sources[pool['id']]})")
 
     config = {
         "address": args.address,

@@ -55,6 +55,8 @@ write_auth_config "${platform_cluster_id}"
     printf '  - %s\n' traefik servicelb local-storage gateway-api-crd
     echo "kube-apiserver-arg:"
     echo "  - authentication-config=${auth_config}"
+    # The second gives a pod that asks for a GPU the toleration of a GPU pool's taint
+    echo "  - enable-admission-plugins=NodeRestriction,ExtendedResourceToleration"
     if [ "${kubernetes_schedule_on_controller}" != "true" ]; then
         echo "node-taint:"
         echo "  - node-role.kubernetes.io/control-plane:NoSchedule"
@@ -121,6 +123,10 @@ python3 "${app_dir}/pools.py" render --workers workers.json --state-dir "${state
     --definition "${state_dir}/cluster-definition.json" --catalog "${state_dir}/instance-types.json" \
     || fail "Could not prepare the worker pools"
 
+if grep -q '"nvidia.com/gpu"' "${state_dir}/autoscaler/config.json"; then
+    kubectl apply -f "${app_dir}/manifests/nvidia-device-plugin.yaml" || fail "Could not install the NVIDIA device plugin"
+fi
+
 provider_dir="${service_parent_install_dir:-${HOME}/pw/software}/slurm-k8s/provider"
 requirements="${app_dir}/autoscaler/requirements.txt"
 if ! cmp -s "${requirements}" "${provider_dir}/requirements.txt"; then
@@ -174,6 +180,7 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 HERE
+sudo chmod 644 /etc/systemd/system/${provider_unit}.service
 sudo systemctl daemon-reload
 sudo systemctl start ${provider_unit}.service || fail "The autoscaler's provider did not start"
 waited=0

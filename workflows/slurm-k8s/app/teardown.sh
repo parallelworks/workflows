@@ -58,6 +58,17 @@ if [ "${owner}" == "${slug}" ]; then
     done
     if [ -x /usr/local/bin/k3s-uninstall.sh ]; then
         sudo /usr/local/bin/k3s-uninstall.sh > /dev/null 2>&1
+    else
+        # The installation was cut short before it wrote its uninstall script: k3s
+        # never ran, and this is what the script lays down up to that point
+        sudo rpm -e k3s-selinux 2> /dev/null
+        sudo rm -f /etc/yum.repos.d/rancher-k3s-common*.repo /usr/local/bin/k3s-killall.sh \
+            /etc/systemd/system/k3s.service /etc/systemd/system/k3s.service.env
+        for link in kubectl crictl ctr; do
+            [ "$(readlink "/usr/local/bin/${link}")" != "k3s" ] || sudo rm -f "/usr/local/bin/${link}"
+        done
+        sudo rm -rf "${K3S}" /var/lib/rancher/k3s /var/lib/kubelet /run/k3s
+        sudo systemctl daemon-reload
     fi
     # What the uninstall script leaves: the node's k3s password and the empty parents
     sudo rm -rf /etc/rancher/k3s /etc/rancher/node
@@ -77,7 +88,11 @@ left=""
 ! sudo grep -qs "(run ${slug})" "${unit_file}" || left="${left} ${provider_unit}.service"
 if [ "${owner}" == "${slug}" ]; then
     ! pgrep -f "${K3S} (server|agent)" > /dev/null || left="${left} k3s processes"
-    ! sudo test -e /var/lib/rancher/k3s || left="${left} /var/lib/rancher/k3s"
+    for path in "${K3S}" /etc/rancher/k3s /var/lib/rancher/k3s /etc/systemd/system/k3s.service; do
+        ! sudo test -e "${path}" || left="${left} ${path}"
+    done
+    # Only a clean node gives up the mark of whose cluster it carried
+    [ -n "${left}" ] || sudo rm -f "${owner_file}"
 fi
 if [ -n "${left}" ]; then
     echo "::error title=Error::The Kubernetes cluster of run ${slug} on $(hostname -s) was not removed completely:${left}. Run 'bash ${app_dir}/teardown.sh ${slug}' in ${run_dir} there"

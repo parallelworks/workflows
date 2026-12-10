@@ -1,0 +1,2 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-10T15:26:55Z,,pass,leftover:files,c7bd916,8702bf5,8f45c7c,a685d71,a685d71,slurm-to-k8s,alvaro,sought-ibex,42,

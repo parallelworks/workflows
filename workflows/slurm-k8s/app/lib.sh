@@ -10,7 +10,10 @@ volumes_dir="${state_dir}/volumes"
 export KUBECONFIG="${state_dir}/kubeconfig"
 
 K3S=/usr/local/bin/k3s
-owner_file=/etc/rancher/k3s/slurm-k8s-owner
+# Which run the Kubernetes on this node belongs to. Outside k3s's own directories:
+# it has to outlive an uninstall that did not finish, so that the next teardown,
+# and the next run's preflight, still know there is something of that run to remove
+owner_file=/var/lib/slurm-k8s/owner
 auth_config=/etc/rancher/k3s/authentication.yaml
 provider_unit=slurm-k8s-autoscaler
 # Outlives a run on purpose (main.sh): the API server's certificate authority

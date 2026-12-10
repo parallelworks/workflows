@@ -26,7 +26,7 @@ selinux=false
 ### Control plane
 
 # Readable like any k3s install's: k3s kubectl warns on every call when it cannot
-sudo install -d -m 755 /etc/rancher /etc/rancher/k3s
+sudo install -d -m 755 /etc/rancher /etc/rancher/k3s "$(dirname "${owner_file}")"
 # Claimed in one step: of two runs that both passed the preflight, the second stops
 # here, and its cleanup finds the first one's name and leaves the cluster alone
 printf 'run_slug=%s\nrun_dir=%s\n' "${PW_RUN_SLUG}" "${run_dir}" \

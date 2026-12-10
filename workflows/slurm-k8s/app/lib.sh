@@ -28,9 +28,12 @@ owner_slug() {
     sudo sed -n 's/^run_slug=//p' "${owner_file}" 2> /dev/null
 }
 
-# The worker jobs of a run, one id per line
+# The worker jobs of a run, one id per line. It fails when squeue does: an empty
+# answer would read as no job left
 worker_jobs() {
-    squeue --noheader --user "${USER}" --format '%i %j' | awk -v prefix="k8s-$1-" 'index($2, prefix) == 1 {print $1}'
+    local listed
+    listed=$(squeue --noheader --user "${USER}" --format '%i %j') || return 1
+    awk -v prefix="k8s-$1-" 'index($2, prefix) == 1 {print $1}' <<< "${listed}"
 }
 
 platform_issuer() {
@@ -56,7 +59,7 @@ write_auth_config() {
             echo "  - issuer:"
             echo "      url: $(platform_issuer)"
             echo "      audiences:"
-            echo "        - ${audience}"
+            echo "        - \"${audience}\""
             echo "    claimMappings:"
             echo "      username:"
             echo "        claim: sub"
@@ -72,5 +75,5 @@ write_auth_config() {
 }
 
 auth_config_audience() {
-    sudo awk '/audiences:/ {getline; print $2}' "${auth_config}" 2> /dev/null
+    sudo sed -n '/audiences:/{n;s/^[[:space:]]*-[[:space:]]*//;s/"//g;p}' "${auth_config}" 2> /dev/null
 }

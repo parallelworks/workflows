@@ -54,21 +54,29 @@ if [ "$(auth_config_audience)" != "${cluster_id}" ]; then
 fi
 
 # The API server reads the new audience within a minute or so of the file changing
+# The token goes to curl in a file: a command line is readable by every user of the node
 whoami=""
+gave="no token"
+header=$(mktemp)
 for attempt in $(seq 1 30); do
     token=$(pw kube token "${name}" 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["status"]["token"])' 2> /dev/null)
     if [ -n "${token}" ]; then
-        whoami=$(KUBECONFIG=/dev/null "${K3S}" kubectl --server "https://${private_ip}:6443" \
-            --certificate-authority "${state_dir}/ca.crt" --token "${token}" auth whoami \
-            -o jsonpath='{.status.userInfo.username} in groups {.status.userInfo.groups}' 2> /dev/null)
+        gave="a token the API server refused"
+        echo "Authorization: Bearer ${token}" > "${header}"
+        whoami=$(curl -s --max-time 10 --cacert "${state_dir}/ca.crt" -H @"${header}" -H 'Content-Type: application/json' \
+            -d '{"apiVersion":"authentication.k8s.io/v1","kind":"SelfSubjectReview"}' \
+            "https://${private_ip}:6443/apis/authentication.k8s.io/v1/selfsubjectreviews" \
+            | python3 -c 'import json, sys; user = json.load(sys.stdin)["status"]["userInfo"]; print(user["username"], "in groups", ", ".join(user.get("groups", [])))' 2> /dev/null)
         [ -n "${whoami}" ] && break
     fi
     sleep 10
 done
+rm -f "${header}"
+unset token
 if [ -n "${whoami}" ]; then
     echo "$(date) The API server accepts this run's platform token as ${whoami}"
 else
-    echo "::warning::The API server does not accept a platform token for ${name} (ID ${cluster_id}): 'pw kube token ${name}' gave ${token:+a token it refused}${token:-no token}. Check that the cluster ID is right and that ${USER} may use the cluster"
+    echo "::warning::The API server does not accept a platform token for ${name} (ID ${cluster_id}): 'pw kube token ${name}' gave ${gave}. Check that the cluster ID is right and that ${USER} may use the cluster"
 fi
 
 # The kubeconfig the platform hands out carries the registered endpoint and CA

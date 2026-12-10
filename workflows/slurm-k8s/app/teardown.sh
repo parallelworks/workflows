@@ -6,9 +6,11 @@
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source workflows/slurm-k8s/app/lib.sh
 slug=${1:-${PW_RUN_SLUG}}
+[ -n "${slug}" ] || exit 0
 
 # The step's cleanup and the cluster's guard (guard.sh) may both get here
-exec 9> "/tmp/slurm-k8s-teardown-${USER}.lock"
+mkdir -p "${HOME}/pw"
+exec 9> "${HOME}/pw/.slurm-k8s-teardown.lock"
 flock 9
 set -x
 
@@ -29,18 +31,31 @@ if sudo grep -qs "(run ${slug})" "${unit_file}"; then
     sudo rm -f "${unit_file}"
     sudo systemctl daemon-reload
     sudo systemctl reset-failed ${provider_unit}.service 2> /dev/null
+    # main.sh's follower of the provider's log runs as root and outlives a killed step
+    sudo pkill -f "[j]ournalctl -u ${provider_unit} --follow"
 fi
 
-jobs=$(worker_jobs "${slug}")
-if [ -n "${jobs}" ]; then
-    scancel ${jobs}
-    for attempt in $(seq 1 24); do
-        [ -z "$(worker_jobs "${slug}")" ] && break
-        sleep 5
-    done
-fi
+# Until none is listed, for up to 150 s; a squeue that does not answer is not "none"
+workers_left=true
+for attempt in $(seq 1 30); do
+    if jobs=$(worker_jobs "${slug}"); then
+        if [ -z "${jobs}" ]; then
+            workers_left=false
+            break
+        fi
+        scancel ${jobs}
+    fi
+    sleep 5
+done
 
 if [ "${owner}" == "${slug}" ]; then
+    # A step cancelled during the installation leaves the root install script running,
+    # and what it writes after an uninstall would stay
+    waited=0
+    while sudo pgrep -f "[s]h ${target_dir}/k8s/install.sh" > /dev/null && [ ${waited} -lt 300 ]; do
+        sleep 5
+        waited=$((waited + 5))
+    done
     if [ -x /usr/local/bin/k3s-uninstall.sh ]; then
         sudo /usr/local/bin/k3s-uninstall.sh > /dev/null 2>&1
     fi
@@ -57,7 +72,8 @@ fi
 { set +x; } 2> /dev/null
 
 left=""
-[ -z "$(worker_jobs "${slug}")" ] || left="${left} worker jobs $(worker_jobs "${slug}" | tr '\n' ' ')"
+[ "${workers_left}" == "false" ] || left="${left} worker jobs (squeue: $(worker_jobs "${slug}" 2>&1 | tr '\n' ' '))"
+! pgrep -f "[j]ournalctl -u ${provider_unit} --follow" > /dev/null || [ "${owner}" != "${slug}" ] || left="${left} the provider's log follower"
 ! sudo grep -qs "(run ${slug})" "${unit_file}" || left="${left} ${provider_unit}.service"
 if [ "${owner}" == "${slug}" ]; then
     ! pgrep -f "${K3S} (server|agent)" > /dev/null || left="${left} k3s processes"

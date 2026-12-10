@@ -12,7 +12,8 @@
       "containers": "pgrep containerd-shim | wc -l",
       "units": "systemctl list-unit-files --no-legend 'k3s*' 'slurm-k8s*' | wc -l",
       "files": "ls -d /etc/rancher /var/lib/rancher /var/lib/kubelet /etc/systemd/system/slurm-k8s-autoscaler.service 2> /dev/null | wc -l",
-      "interfaces": "ip -o link show | grep -c -E 'flannel|cni0'"
+      "interfaces": "ip -o link show | grep -c -E 'flannel|cni0'",
+      "log-follower": "pgrep -f '[j]ournalctl -u slurm-k8s-autoscaler' | wc -l"
     }
   },
   "resource": "pw://alvaro/claudeawsgpu",

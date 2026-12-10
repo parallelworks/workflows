@@ -91,8 +91,8 @@ def check(args):
         if facts["cpus"] < 1:
             fail(f"SLURM reports no CPUs for partition {pool['partition']}")
         test = subprocess.run(
-            ["sbatch", "--test-only", f"--partition={pool['partition']}", "--nodes=1", "--exclusive"]
-            + pool["directives"] + ["--wrap", "true"],
+            ["sbatch", "--test-only"] + pool["directives"]
+            + [f"--partition={pool['partition']}", "--nodes=1", "--exclusive", "--no-requeue", "--wrap", "true"],
             capture_output=True, text=True)
         if test.returncode != 0:
             fail(f"SLURM refuses a worker job in partition {pool['partition']}: {test.stderr.strip()}")

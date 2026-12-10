@@ -61,6 +61,14 @@ kubectl logs "${pod}"
 echo "$(date) The test pod ran on ${node}: SLURM job ${job} on ${host}"
 kubectl delete pod "${pod}" --wait=false
 
+# A pool at its minimum keeps its nodes: there the test ends with the pod
+pool=$(kubectl get node "${node}" -o jsonpath='{.metadata.labels.slurm\.parallel\.works/pool}' 2> /dev/null)
+minimum=$(python3 -c 'import json, sys; print(next((p.get("min_nodes", 0) for p in json.load(open(sys.argv[1]))["pools"] if p["id"] == sys.argv[2]), 0))' "${state_dir}/autoscaler/config.json" "${pool}")
+if [ "$(kubectl get nodes -l "slurm.parallel.works/pool=${pool}" --no-headers 2> /dev/null | wc -l)" -le "${minimum:-0}" ]; then
+    echo "::notice::Scaling works: the test pod ran on ${node} (${host}), the node of SLURM job ${job}. Pool ${pool} keeps at least ${minimum} nodes, so this one stays."
+    exit 0
+fi
+
 budget=$(((autoscaling_idle_minutes + 10) * 60))
 waited=0
 while true; do

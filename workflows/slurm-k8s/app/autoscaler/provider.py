@@ -91,16 +91,17 @@ class Slurm:
             self.cached = None
 
     def submit(self, pool):
-        cmd = [
-            "sbatch", "--parsable",
+        # sbatch keeps the last value of a repeated option: the pool's directives come
+        # first, so none of them can rename the job or move it out of its pool. A
+        # requeued job would come back under the same id, so the same node name.
+        cmd = ["sbatch", "--parsable"] + pool.get("directives", []) + [
             f"--job-name={self.prefix}-{pool['id']}",
             f"--partition={pool['partition']}",
-            "--nodes=1", "--exclusive",
+            "--nodes=1", "--exclusive", "--no-requeue",
             f"--output={self.workers_dir}/%j.out",
             f"--chdir={self.workers_dir}",
+            self.worker_script, self.state_dir, pool["id"],
         ]
-        cmd += pool.get("directives", [])
-        cmd += [self.worker_script, self.state_dir, pool["id"]]
         out = run(cmd)
         self.forget()
         return int(out.strip().split(";")[0])
@@ -400,9 +401,12 @@ class Provider(pb_grpc.CloudProviderServicer):
                              if k in allocatable}
                     shape["arch"] = labels.get("kubernetes.io/arch", "amd64")
                     known = self.state.shapes.get(pool_id, {})
-                    # A GPU node lists its GPUs only once the device plugin runs on it
-                    if GPU_RESOURCE in known and GPU_RESOURCE not in shape:
-                        shape[GPU_RESOURCE] = known[GPU_RESOURCE]
+                    # A GPU node lists its GPUs only while the device plugin runs on it:
+                    # none is no news, and what the pool is known to have stays
+                    if shape.get(GPU_RESOURCE, "0") == "0":
+                        shape.pop(GPU_RESOURCE, None)
+                        if GPU_RESOURCE in known:
+                            shape[GPU_RESOURCE] = known[GPU_RESOURCE]
                     self.state.shapes[pool_id] = shape
             job = jobs.get(job_id)
             if job is None or job["state"] not in LIVE_STATES:

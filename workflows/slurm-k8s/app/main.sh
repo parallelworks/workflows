@@ -27,11 +27,14 @@ selinux=false
 
 # Readable like any k3s install's: k3s kubectl warns on every call when it cannot
 sudo install -d -m 755 /etc/rancher /etc/rancher/k3s
-printf 'run_slug=%s\nrun_dir=%s\n' "${PW_RUN_SLUG}" "${run_dir}" | sudo tee "${owner_file}" > /dev/null
-sudo chmod 644 "${owner_file}"
+# Claimed in one step: of two runs that both passed the preflight, the second stops
+# here, and its cleanup finds the first one's name and leaves the cluster alone
+printf 'run_slug=%s\nrun_dir=%s\n' "${PW_RUN_SLUG}" "${run_dir}" \
+    | sudo sh -c 'set -o noclobber; cat > "$1" && chmod 644 "$1"' sh "${owner_file}" \
+    || fail "$(hostname -s) was taken by the Kubernetes cluster of run $(owner_slug) while this run started"
 
 # From here on the cluster is removed when this script is gone, however it ends
-sudo systemd-run --quiet --collect --unit slurm-k8s-guard --uid "${USER}" \
+sudo systemd-run --quiet --collect --unit "slurm-k8s-guard-${PW_RUN_SLUG}" --uid "${USER}" \
     --setenv PW_PARENT_JOB_DIR="${run_dir}" --setenv PW_RUN_SLUG="${PW_RUN_SLUG}" \
     --setenv USER="${USER}" --setenv HOME="${HOME}" --setenv PATH="${PATH}" \
     /bin/bash "${app_dir}/guard.sh" $$ || fail "Could not start the cluster's cleanup guard"
@@ -98,6 +101,12 @@ fi
 sudo cat /etc/rancher/k3s/k3s.yaml > "${KUBECONFIG}"
 sudo cat /var/lib/rancher/k3s/server/tls/server-ca.crt > "${state_dir}/ca.crt"
 chmod 644 "${state_dir}/ca.crt"
+waited=0
+until kubectl get node control-plane > /dev/null 2>&1; do
+    [ ${waited} -lt 120 ] || fail "The controller node did not register within ${waited} s"
+    sleep 3
+    waited=$((waited + 3))
+done
 kubectl wait --for=condition=Ready node/control-plane --timeout=300s || fail "The controller node did not become Ready"
 
 ### What a worker job reads
@@ -109,8 +118,8 @@ if [ "${selinux}" == "true" ]; then
     # A worker with SELinux enforcing installs the policy from here, without the
     # package repositories
     location=$(dnf repoquery --quiet --disablerepo='*' --enablerepo='rancher-k3s-common*' --location k3s-selinux 2> /dev/null | tail -n 1)
-    [ -z "${location}" ] || curl -sfL --retry 3 "${location}" -o "${state_dir}/rpms/$(basename "${location}")" \
-        || echo "::warning::Could not download the k3s SELinux policy for the workers: one with SELinux enforcing will install it from the package repositories"
+    [ -n "${location}" ] && curl -sfL --retry 3 "${location}" -o "${state_dir}/rpms/$(basename "${location}")" \
+        || echo "::warning::Could not download the k3s SELinux policy for the workers: one with SELinux enforcing will install it from the package repositories, which takes minutes"
 fi
 
 ### Storage and what the platform asks for
@@ -235,12 +244,14 @@ touch control-plane.started
 { set +x; } 2> /dev/null
 echo "$(date) Kubernetes ${kubernetes_version} is running on $(hostname -s); the API server is ${api_url} and its CA certificate is ${state_dir}/ca.crt"
 
+# The follower runs as root, so only sudo can end it; teardown.sh does the same for
+# one whose script was killed
 stream_provider_log() {
     sudo journalctl -u ${provider_unit} --follow --no-pager --output cat --lines "$1"
 }
 stream_provider_log all &
 stream_pid=$!
-trap 'kill ${stream_pid} 2> /dev/null' EXIT
+trap 'sudo pkill -f "[j]ournalctl -u ${provider_unit} --follow"' EXIT
 
 missed=0
 checks=0

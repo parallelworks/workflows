@@ -11,6 +11,7 @@ fail() {
     exit 1
 }
 
+set -x
 for tool in sbatch squeue scancel sinfo curl openssl python3 systemctl sudo; do
     command -v ${tool} > /dev/null || fail "${tool} is not installed on $(hostname -s)"
 done
@@ -22,7 +23,7 @@ if sudo test -e "${owner_file}"; then
     owner=$(owner_slug)
     status=$(pw workflows runs view "${owner}" -o json 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2> /dev/null)
     case "${status}" in
-        completed | error | canceled)
+        completed | error | canceled | failed | faulted)
             echo "Kubernetes on $(hostname -s) was left behind by run ${owner} (${status}): removing it"
             bash "${app_dir}/teardown.sh" "${owner}" || fail "Could not remove what run ${owner} left on $(hostname -s)"
             ;;

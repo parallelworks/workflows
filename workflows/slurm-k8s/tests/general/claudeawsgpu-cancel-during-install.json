@@ -1,0 +1,31 @@
+{
+  "_test": {
+    "timeout_s": 900,
+    "endpoint": false,
+    "scheduler": true,
+    "cancel_when": "pgrep -f '[k]8s/install.sh' > /dev/null",
+    "leftover_patterns": [
+      "provider.py"
+    ],
+    "leftover_commands": {
+      "k3s": "pgrep -f '/k3s (server|agent)' | wc -l",
+      "containers": "pgrep containerd-shim | wc -l",
+      "units": "systemctl list-unit-files --no-legend 'k3s*' 'slurm-k8s*' | wc -l",
+      "files": "ls -d /etc/rancher /var/lib/rancher /var/lib/kubelet /etc/systemd/system/slurm-k8s-autoscaler.service 2> /dev/null | wc -l",
+      "interfaces": "ip -o link show | grep -c -E 'flannel|cni0'",
+      "log-follower": "pgrep -f '[j]ournalctl -u slurm-k8s-autoscaler' | wc -l"
+    }
+  },
+  "resource": "pw://alvaro/claudeawsgpu",
+  "workers": [
+    {
+      "partition": "cpu",
+      "max_nodes": 2
+    }
+  ],
+  "autoscaling": {
+    "idle_minutes": 5,
+    "node_start_timeout_minutes": 20,
+    "scale_test": false
+  }
+}

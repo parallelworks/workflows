@@ -40,6 +40,10 @@
   `anonymous: {enabled: false}` in it. The equivalent of the platform's documented
   flags is `claimMappings.username: {claim: sub, prefix: "<issuer>#"}` and
   `groups: {claim: groups, prefix: "parallelworks:"}`.
+- **A `umask 077` in the script reaches the installer through `sudo`**: the rancher
+  repo file it writes is then unreadable to the user (`dnf repoquery --enablerepo
+  'rancher-k3s-common*'`: `Unknown repo`), and `/etc/rancher/k3s` untraversable. Keep
+  the run's secrets private with the mode of their directory instead.
 - **`k3s kubectl` as a user warns on every call** (`open
   /etc/rancher/k3s/config.yaml.d: permission denied`) when `/etc/rancher/k3s` is not
   world-readable, which a `sudo mkdir` under `umask 077` makes it. Create it with

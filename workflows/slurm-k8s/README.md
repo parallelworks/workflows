@@ -152,6 +152,8 @@ Every job runs on the controller node.
 |---|---|
 | `~/pw/jobs/<run>/k8s/` on the controller | `kubeconfig`, `ca.crt`, `autoscaler/config.json` (the pools and their node shapes), `autoscaler/state.json` |
 | `~/pw/jobs/<run>/k8s/workers/<job id>.out` | each worker job's output |
+| `~/pw/jobs/<run>/k8s/teardown.guard.log` | the guard's teardown, when it ran |
+| `/var/lib/slurm-k8s/` on the controller | `owner`, the run whose cluster is on the node, removed once a teardown found the node clean; `server-ca/`, the kept certificate authority |
 | `sudo journalctl -u k3s`, `-u slurm-k8s-autoscaler` | the control plane and the provider |
 | `kubectl -n kube-system logs deployment/cluster-autoscaler` | why the autoscaler did or did not scale |
 | `kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml` | each pool's size and health as the autoscaler sees it |
@@ -160,6 +162,22 @@ Every job runs on the controller node.
 `<run>` is `<workflow>/<run number>` for a registered workflow and the run's slug
 for one launched from a file. On the controller, `export
 KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes `kubectl` the cluster's admin.
+
+## Limits
+
+- A node the cloud cannot create holds its job in `CF` until the minutes a worker
+  may take to join are over; the autoscaler then cancels the job and passes its
+  pool over for a while. `pw cluster nodes <cluster>` shows such a node as
+  `failed`.
+- GPU pools have run as far as the worker job's submission for a pod that asks
+  for a GPU; the node side (the device plugin, a pod using the GPU) has not been
+  run, for lack of GPU capacity in the test cluster's zone (December 2026).
+- Worker nodes with SELinux enforcing are handled (k3s's policy, NFS volumes) but
+  have not been run: the test cluster's compute nodes are permissive. Its
+  controller is enforcing.
+- The platform's cost tracking for Kubernetes clusters installs a pod with a
+  volume and no toleration for the controller node: it holds one worker for as
+  long as it is enabled, unless **Run pods on the controller node** is on.
 
 ## Requirements
 

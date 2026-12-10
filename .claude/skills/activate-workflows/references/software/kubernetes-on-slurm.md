@@ -46,6 +46,21 @@
   `install -d -m 755`; nothing secret is in `config.yaml` when the token is a file.
 - **`k3s-uninstall.sh` leaves `/etc/rancher/node`** (the node's k3s password) and
   removes the `k3s-selinux` package again.
+- **A step cancelled while `install.sh` runs kills the installer too**, root or not,
+  before it has written `k3s-uninstall.sh`: the binary, `/var/lib/rancher/k3s` (the
+  binary unpacks itself there the first time it is called), `/var/lib/kubelet`, the
+  rancher repo file and a half-installed `k3s-selinux` stay, and the next install
+  finds them. The teardown removes that list itself when the uninstall script is
+  missing (`app/teardown.sh`; recorded by `tests/general/claudeawsgpu-cancel-during-install.json`,
+  whose first run reported `leftover:files`).
+- **The API server's CA can be given back to a new install**: `server-ca.crt` and
+  `server-ca.key` placed in `/var/lib/rancher/k3s/server/tls` before the first start
+  are kept and the other authorities are created anew, so two installs serve the
+  same CA (same fingerprint across two runs) and a registration that trusts it stays
+  valid.
+- **`sudo journalctl --follow` started by a step outlives the step**, and its user
+  cannot signal it (it is root's): end it with `sudo pkill -f "[j]ournalctl -u <unit>
+  --follow"` from the script's exit trap and from the teardown.
 - **The packaged local-path provisioner takes a shared filesystem**
   (`"sharedFileSystemPath"` with `"nodePathMap": []` in its config, a storage class
   with `volumeBindingMode: Immediate`): volumes without node affinity, which is what
@@ -95,13 +110,23 @@
   type to `memoryGb`, `vcpus`, `gpus`). The catalog counts vCPUs; a node with
   hyperthreading off has half of them, which SLURM reports right.
 
+- **GPU pools are verified up to the job** (2026-12-10): the pool's GPU count from the
+  catalog, the `nvidia.com/gpu=present:NoSchedule` taint in the template, the
+  toleration `ExtendedResourceToleration` adds to a pod that asks for a GPU, and the
+  autoscaler choosing the GPU pool for it (`pod triggered scale-up: [{gpu 0->1}]`).
+  The node never came: the zone had no capacity for the instance type (`pw cluster
+  nodes` showed it `failed`, the job stayed `CF`), so the device plugin and a pod
+  seeing its GPU are not verified.
+
 ## Timeline on the cloud cluster (c5.4xlarge workers, idle time 2 min)
 
-The control plane was up about 3 min after the run started. A pod that needed a
-worker: job submitted 11 s after the pod was created, node Ready 4 min 54 s later
-(the instance's boot), pod running seconds after; the empty node was removed and its
-job cancelled 7 min after it joined with the default recheck timeout, and the
-worker's own cleanup took 11 s.
+The control plane was ready 2 min 26 s after the run was launched. A pod that needed
+a worker: job submitted 11 s after the pod was created, node Ready 4 min 54 s later
+(the instance's boot; 14 s on a node SLURM had not powered down yet), pod running
+seconds after. With `--unremovable-node-recheck-timeout=1m` and an idle time of 2
+minutes the empty node was removed and its job cancelled 165 s after the pod was
+deleted (7 min with the default recheck timeout); the worker's own cleanup took 11 s,
+a cancelled run reached `canceled` in 15 to 30 s and left nothing.
 
 ## Connecting the cluster to the platform
 

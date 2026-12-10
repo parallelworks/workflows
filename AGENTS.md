@@ -114,6 +114,7 @@ in turn.
 | **Composed** | the study or loop finishes | `uses:` of the rows above: a matrix of evaluators, retry-as-loop, a live page | `doe-openfoam`, `dakota-openfoam`, `openfoam-naca`'s `*-restart.yaml` | `shapes/composed.md` |
 | **Desktop session** | the application in a platform desktop session reports ready; the session outlives the run until `pw sessions stop` | one plain `run:` step on the login node: `pw sessions create --type desktop` (with `--environment` for a compute node the platform schedules), the application started on the session's display, a step `cleanup:` that ends both when the run did not get that far; one `general` variant | `omniverse/yamls/general-desktop.yaml` | `shapes/desktop.md` |
 | **Kubernetes** | never: cancelling the run is the teardown | the sidecar pod jobs; no submitter, nothing checked out | `mlflow/yamls/k8s.yaml` (k8s-only), `openvscode/yamls/general_k8s.yaml` (hybrid) | `references/k8s-workflows.md` |
+| **Service that lives with its run** (on a cluster's controller) | never: cancelling the run is the teardown | a preflight, one long step that starts and watches the service with a `cleanup:`, a wait job that completes on evidence | `start_gt_scheduler`, `slurm-k8s` | `shapes/open-run.md` |
 
 The rows combine: a **service plus the work that uses it** (`burst-render-demo`,
 `monte-carlo-pricing`, `dask-slurm`, `ray-cluster`, `app-testbed`: jobs that `need`

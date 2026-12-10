@@ -1,0 +1,152 @@
+# The default storage class keeps its volumes in a directory of the shared
+# filesystem, which every node mounts, in place of k3s's node-local one: a volume
+# on a worker's own disk would be lost with the node, and its claim could never be
+# used again. The helper pod that creates and removes a volume's directory runs on
+# the controller node, where the directory is local.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shared-path-provisioner
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: shared-path-provisioner
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumeclaims", "configmaps", "pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["endpoints", "persistentvolumes", "pods"]
+    verbs: ["*"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: shared-path-provisioner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: shared-path-provisioner
+subjects:
+  - kind: ServiceAccount
+    name: shared-path-provisioner
+    namespace: kube-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shared-path-provisioner
+  namespace: kube-system
+spec:
+  replicas: 1
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app: shared-path-provisioner
+  template:
+    metadata:
+      labels:
+        app: shared-path-provisioner
+    spec:
+      priorityClassName: system-cluster-critical
+      serviceAccountName: shared-path-provisioner
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: provisioner
+          image: rancher/local-path-provisioner:v0.0.37
+          imagePullPolicy: IfNotPresent
+          command:
+            - local-path-provisioner
+            - start
+            - --config
+            - /etc/config/config.json
+            - --provisioner-name
+            - parallel.works/shared-path
+            - --configmap-name
+            - shared-path-config
+            - --service-account-name
+            - shared-path-provisioner
+            - --helper-pod-file
+            - /etc/config/helperPod.yaml
+            - --allow-unsafe-helper-pod-template
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: CONFIG_MOUNT_PATH
+              value: /etc/config/
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/config/
+      volumes:
+        - name: config
+          configMap:
+            name: shared-path-config
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: shared
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: parallel.works/shared-path
+volumeBindingMode: Immediate
+reclaimPolicy: Delete
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shared-path-config
+  namespace: kube-system
+data:
+  config.json: |-
+    {
+      "nodePathMap": [],
+      "sharedFileSystemPath": "__VOLUMES_DIR__"
+    }
+  setup: |-
+    #!/bin/sh
+    set -eu
+    mkdir -m 0777 -p "${VOL_DIR}"
+  teardown: |-
+    #!/bin/sh
+    set -eu
+    rm -rf "${VOL_DIR}"
+  helperPod.yaml: |-
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: helper-pod
+    spec:
+      priorityClassName: system-cluster-critical
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: helper-pod
+          image: rancher/mirrored-library-busybox:1.38.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            seLinuxOptions:
+              level: s0-s0:c0.c1023

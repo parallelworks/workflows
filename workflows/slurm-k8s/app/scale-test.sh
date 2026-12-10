@@ -1,0 +1,77 @@
+#!/bin/bash
+# Proves the elasticity end to end: a pod that only a worker node can run makes the
+# autoscaler submit a SLURM job, runs on the node that job provides, and once it is
+# gone the node is released and its job leaves the queue.
+set -o pipefail
+cd "${PW_PARENT_JOB_DIR:-${PWD}}"
+source inputs.sh
+source workflows/slurm-k8s/app/lib.sh
+pod="scale-test-${PW_RUN_SLUG}"
+
+fail() {
+    echo "::error title=Error::$1"
+    kubectl describe pod "${pod}" 2> /dev/null | tail -n 15
+    kubectl -n kube-system logs deployment/cluster-autoscaler --tail=20 2> /dev/null
+    squeue --user "${USER}"
+    kubectl delete pod "${pod}" --ignore-not-found --wait=false > /dev/null 2>&1
+    exit 1
+}
+
+kubectl apply -f - <<HERE || fail "Could not create the test pod"
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ${pod}
+  namespace: default
+spec:
+  restartPolicy: Never
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: slurm.parallel.works/pool
+                operator: Exists
+  containers:
+    - name: test
+      image: rancher/mirrored-library-busybox:1.38.0
+      command: ["sh", "-c", "echo running on \$(hostname) with \$(nproc) CPUs; sleep 20"]
+      resources:
+        requests:
+          cpu: 500m
+          memory: 256Mi
+HERE
+
+budget=$(((autoscaling_node_start_timeout_minutes + 5) * 60))
+waited=0
+while true; do
+    phase=$(kubectl get pod "${pod}" -o jsonpath='{.status.phase}' 2> /dev/null)
+    node=$(kubectl get pod "${pod}" -o jsonpath='{.spec.nodeName}' 2> /dev/null)
+    echo "$(date) pod ${phase:-?} on ${node:-no node yet}; worker jobs: $(squeue --noheader --user "${USER}" --format '%i:%j:%T:%N' | grep ":${job_prefix}-" | tr '\n' ' ')"
+    [ "${phase}" == "Succeeded" ] && break
+    [ "${phase}" != "Failed" ] || fail "The test pod failed on ${node}"
+    [ ${waited} -lt ${budget} ] || fail "The test pod did not run within ${waited} s"
+    sleep 15
+    waited=$((waited + 15))
+done
+job=$(kubectl get node "${node}" -o jsonpath='{.metadata.labels.slurm\.parallel\.works/job-id}' 2> /dev/null)
+host=$(kubectl get node "${node}" -o jsonpath='{.metadata.labels.slurm\.parallel\.works/hostname}' 2> /dev/null)
+[ -n "${job}" ] || fail "The test pod ran on ${node}, which is not a worker of a SLURM job"
+kubectl logs "${pod}"
+echo "$(date) The test pod ran on ${node}: SLURM job ${job} on ${host}"
+kubectl delete pod "${pod}" --wait=false
+
+budget=$(((autoscaling_idle_minutes + 10) * 60))
+waited=0
+while true; do
+    state=$(squeue --noheader --jobs "${job}" --format '%T' 2> /dev/null)
+    case "${state}" in PENDING | CONFIGURING | RUNNING | COMPLETING) ;; *) state="" ;; esac
+    listed=$(kubectl get node "${node}" --no-headers 2> /dev/null | awk '{print $2}')
+    echo "$(date) node ${node}: ${listed:-gone}; job ${job}: ${state:-over}"
+    [ -z "${state}" ] && [ -z "${listed}" ] && break
+    [ ${waited} -lt ${budget} ] || fail "Node ${node} (job ${job}) was not released within ${waited} s of the pod's end"
+    sleep 15
+    waited=$((waited + 15))
+done
+
+echo "::notice::Scaling works: the test pod made the autoscaler submit SLURM job ${job}, ran on its node ${node} (${host}), and the node was released ${waited} s after the pod was deleted."

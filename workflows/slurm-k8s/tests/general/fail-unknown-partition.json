@@ -1,0 +1,22 @@
+{
+  "_test": {
+    "timeout_s": 600,
+    "endpoint": false,
+    "expect": "error",
+    "scheduler": true,
+    "leftover_patterns": [
+      "provider.py"
+    ],
+    "leftover_commands": {
+      "k3s": "pgrep -f '/k3s (server|agent)' | wc -l",
+      "files": "ls -d /etc/rancher /var/lib/rancher 2> /dev/null | wc -l"
+    }
+  },
+  "resource": "pw://alvaro/claudeawsgpu",
+  "workers": [
+    {
+      "partition": "no-such-partition",
+      "max_nodes": 1
+    }
+  ]
+}

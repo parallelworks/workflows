@@ -1,0 +1,156 @@
+# Kubernetes on SLURM
+
+Turns an elastic SLURM cluster into a Kubernetes cluster: the control plane on the
+SLURM cluster's controller node, and worker nodes that are SLURM jobs. A pod that
+no node has room for makes the cluster submit a job; the job's node joins as a
+worker; a worker that nothing needs has its job cancelled. SLURM's own elasticity
+therefore starts and stops the cloud instances, and an idle cluster costs the
+controller only. Connected to ACTIVATE, the cluster runs the Kubernetes workflows
+of this repository (`workflows/mlflow/yamls/k8s.yaml`, the `general_k8s.yaml`
+variants) like any other.
+
+## Using it
+
+1. Start the SLURM cluster.
+2. Run this workflow on it with at least one worker pool (a partition and the
+   most nodes it may hold). The run stays open for as long as the cluster serves;
+   its `kubernetes` job shows nodes joining and leaving.
+3. Connect it to the platform, once per start of the SLURM cluster (below).
+4. Run Kubernetes workflows on it, or use `kubectl` after `pw kube auth <name>`.
+
+**Cancel the run to remove the cluster.** The cancel stops the autoscaler, cancels
+every worker job, uninstalls Kubernetes from the controller and deletes the
+volumes of its storage class. The worker nodes clean themselves when their job
+ends, and SLURM stops their instances after its suspend time. Nothing outlives
+the run on the cluster but its directory, kept for the logs. The registration on
+the platform is not touched.
+
+A cluster takes one Kubernetes cluster at a time: a second run on it fails in
+seconds without touching the first. A run that finds the cluster of a run that
+is over (a workspace restart can end a run without its cleanup) removes it
+before it starts its own.
+
+## Connecting it to ACTIVATE
+
+The platform reaches a Kubernetes cluster at a public `https` endpoint and signs
+in to it with tokens it issues for the cluster's ID, which exists only once the
+cluster is registered. So the order is:
+
+1. Start the run with **Name of the Kubernetes cluster on ACTIVATE** set to the
+   name the cluster has, or will have, on the platform.
+2. Open TCP port 6443 of the controller node to the platform and to the machines
+   that run `kubectl` (the user workspaces included). A `pw` endpoint cannot stand
+   in for it: the platform's session proxy removes the token the API server needs.
+3. Register the cluster (an organization administrator, under Kubernetes
+   clusters) with the endpoint and the CA certificate the `connect_platform` job
+   prints: `https://<controller IP>:6443` and the contents of
+   `~/pw/jobs/<run>/k8s/ca.crt`.
+4. Nothing else: the run sees the registration, takes the cluster's ID from it,
+   makes the API server accept the platform's tokens for that ID (without a
+   restart), checks that a token of its own is accepted, and reports when the
+   platform reaches the cluster.
+
+A SLURM cluster gets a new IP address and a new disk every time it starts, so the
+next run has another endpoint and another CA certificate: edit the registration
+with the two values that run prints. The cluster's ID, and so its namespaces'
+bindings on the platform, stay. A DNS name that follows the controller (form
+input **Public address of the API server**) saves the endpoint edit.
+
+The run creates what the platform asks of a cluster: the binding of the group
+`parallelworks:cluster-admins` to `cluster-admin`, through which organization
+administrators and the platform's own services act, and the read access to
+storage and runtime classes of `parallelworks:cluster-scope`. Everyone else gets
+in the usual way, by an administrator sharing a namespace with a group.
+
+## What the cluster is
+
+- **Control plane**: [k3s](https://k3s.io) on the controller node, as a systemd
+  service. The node is tainted, so only the cluster's own services run there
+  (unless **Run pods on the controller node** is on).
+- **Workers**: one exclusive single-node SLURM job per node, named
+  `k8s-<run>-<pool>`. Its script installs a k3s agent from the run's directory on
+  the shared filesystem (nothing is downloaded on the node) and holds the node
+  while the agent runs. The node registers as `slurm-<pool>-<job id>` with the
+  labels `slurm.parallel.works/pool`, `/partition`, `/job-id` and `/hostname`.
+  A guard unit outside the job removes the agent, its pods and its files as soon
+  as the job is gone, however it ended.
+- **Scaling**: the Kubernetes [Cluster Autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler),
+  with its external gRPC cloud provider served by `app/autoscaler/provider.py` on
+  the controller. The autoscaler decides, by simulating the scheduler, whether a
+  new node of a pool would let a waiting pod run, and which nodes nothing needs;
+  the provider turns "one more node in this pool" into `sbatch` and "remove this
+  node" into `scancel`. A pod that no pool's node could ever run starts nothing.
+  The first pool listed that fits is grown first.
+- **Storage**: the default storage class, `shared`, keeps each volume in a
+  directory under the run's directory on the shared filesystem, so a volume
+  outlives the worker that used it and is reachable from every node. It is
+  deleted with the cluster.
+- **Sign-in**: the platform's OIDC tokens only; the API server reads the cluster's
+  ID from a file it reloads by itself. The run's own scripts use the admin
+  kubeconfig in `~/pw/jobs/<run>/k8s/kubeconfig` on the controller.
+
+What a node of a pool offers is needed before the pool has one: CPUs come from
+SLURM, memory and GPUs from the platform's instance catalog for a cloud
+partition, else from SLURM, else from an estimate of 2 GiB per CPU. The `kubernetes`
+job's log says which. Once a node of the pool has joined, what it reported is
+used.
+
+## Form options
+
+- **SLURM cluster**: Kubernetes runs on its controller node.
+- **Worker pools**: per pool a partition, the most nodes it may hold at once and,
+  optionally, SLURM directives for its jobs (`--account=...`, `--time=...`). A job
+  that reaches its walltime is a lost node: its pods are rescheduled.
+- **Autoscaling**: the minutes a worker stays idle before its job is cancelled
+  (SLURM's suspend time comes on top before the instance stops), the minutes a
+  worker may take to join before its job is cancelled and its pool passed over
+  for a while, and **Test scaling at start**, which runs a short pod on a new
+  worker and waits for the worker's release.
+- **Connection to ACTIVATE**: the cluster's name on the platform. The cluster ID
+  is only for a user who cannot look the name up.
+- **Kubernetes**: the k3s version and the autoscaler image (same Kubernetes minor
+  version), pods on the controller node, the API server's public address.
+
+## How it works
+
+Every job runs on the controller node.
+
+1. **preprocessing** checks out `workflows/slurm-k8s/app`, writes `inputs.sh` and
+   `workers.json`, and checks the cluster before anything is installed: `sudo`,
+   the tools, no other Kubernetes there, free ports, and that SLURM accepts a
+   worker job in every pool (`sbatch --test-only`). A run that fails here has
+   touched nothing.
+2. **kubernetes** (`app/main.sh`) installs the k3s server, the storage class, the
+   platform's role bindings, the provider (a systemd service of the user) and the
+   autoscaler, then checks them every minute and streams the provider's log. Five
+   checks without one of them end the run in error. Its cleanup
+   (`app/teardown.sh`) removes everything.
+3. **wait_for_cluster** completes once the API server answers, the controller
+   node is Ready and the autoscaler has reported every pool, which it only does
+   after a full loop against the provider.
+4. **connect_platform** does the four steps of "Connecting it to ACTIVATE". It
+   never fails the run: an unconnected cluster still works.
+5. **scale_test**, when asked for, is the run's proof that the pools work.
+
+## Where to look
+
+| | |
+|---|---|
+| `~/pw/jobs/<run>/k8s/` on the controller | `kubeconfig`, `ca.crt`, `autoscaler/config.json` (the pools and their node shapes), `autoscaler/state.json` |
+| `~/pw/jobs/<run>/k8s/workers/<job id>.out` | each worker job's output |
+| `sudo journalctl -u k3s`, `-u slurm-k8s-autoscaler` | the control plane and the provider |
+| `kubectl -n kube-system logs deployment/cluster-autoscaler` | why the autoscaler did or did not scale |
+| `kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml` | each pool's size and health as the autoscaler sees it |
+| `kubectl describe pod <pod>` | `TriggeredScaleUp`, or `NotTriggerScaleUp` with the reason |
+
+`<run>` is `<workflow>/<run number>` for a registered workflow and the run's slug
+for one launched from a file. On the controller, `export
+KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes `kubectl` the cluster's admin.
+
+## Requirements
+
+A SLURM cluster whose controller and compute nodes have `sudo` without a
+password, systemd, a home directory shared between them that the nodes' root can
+read (no root squash), and outbound internet for the container images; `python3`
+with `venv` on the controller. The compute nodes must reach the controller's port
+6443, and the nodes each other on UDP 8472 (the pod network).

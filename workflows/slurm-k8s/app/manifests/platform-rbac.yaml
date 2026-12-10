@@ -1,0 +1,40 @@
+# What the platform asks of a cluster it connects to: its administrators and its own
+# services arrive in the group parallelworks:cluster-admins, every other user in
+# parallelworks:cluster-scope plus the groups a namespace is shared with.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: parallelworks:cluster-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: parallelworks:cluster-admins
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: parallelworks:cluster-scope-role
+rules:
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["node.k8s.io"]
+    resources: ["runtimeclasses"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: parallelworks:cluster-scope-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: parallelworks:cluster-scope-role
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: parallelworks:cluster-scope

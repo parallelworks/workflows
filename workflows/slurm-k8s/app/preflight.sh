@@ -1,0 +1,41 @@
+#!/bin/bash
+# Checks the cluster before anything is installed on it: a run that fails here has
+# touched nothing.
+set -o pipefail
+cd "${PW_PARENT_JOB_DIR:-${PWD}}"
+source inputs.sh
+source workflows/slurm-k8s/app/lib.sh
+
+fail() {
+    echo "::error title=Error::$1"
+    exit 1
+}
+
+for tool in sbatch squeue scancel sinfo curl openssl python3 systemctl sudo; do
+    command -v ${tool} > /dev/null || fail "${tool} is not installed on $(hostname -s)"
+done
+sudo -n true 2> /dev/null || fail "${USER} has no sudo without a password on $(hostname -s), which installing Kubernetes needs"
+python3 -c 'import venv, ensurepip' 2> /dev/null || fail "python3 on $(hostname -s) cannot create a virtual environment (venv and ensurepip)"
+[ -n "${PW_PLATFORM_HOST}" ] || fail "PW_PLATFORM_HOST is not set in this run"
+
+if [ -e "${owner_file}" ]; then
+    owner=$(owner_slug)
+    status=$(pw workflows runs view "${owner}" -o json 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2> /dev/null)
+    case "${status}" in
+        completed | error | canceled)
+            echo "Kubernetes on $(hostname -s) was left behind by run ${owner} (${status}): removing it"
+            bash "${app_dir}/teardown.sh" "${owner}" || fail "Could not remove what run ${owner} left on $(hostname -s)"
+            ;;
+        *)
+            fail "$(hostname -s) already runs the Kubernetes cluster of run ${owner} (${status:-status unknown}): a cluster takes one at a time, cancel that run first"
+            ;;
+    esac
+elif systemctl cat k3s.service > /dev/null 2>&1 || sudo test -d /var/lib/rancher/k3s; then
+    fail "$(hostname -s) has a k3s installation that no run of this workflow made: remove it first (/usr/local/bin/k3s-uninstall.sh)"
+fi
+
+for port in 6443 10250 ${provider_port}; do
+    ! sudo ss -Htln "sport = :${port}" | grep -q . || fail "Port ${port} is already in use on $(hostname -s)"
+done
+
+python3 "${app_dir}/pools.py" check --workers workers.json || exit 1

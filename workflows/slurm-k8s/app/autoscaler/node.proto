@@ -1,0 +1,65 @@
+// The fields of a Kubernetes core/v1 Node that a Cluster Autoscaler node template
+// needs, with the field numbers of k8s.io/api/core/v1/generated.proto and
+// k8s.io/apimachinery (v0.37.0). The provider serializes one of these as the
+// nodeBytes of NodeGroupTemplateNodeInfoResponse, which the autoscaler reads with
+// v1.Node#Unmarshal: the wire format only carries field numbers, so a message
+// that keeps them is read as the real one.
+
+syntax = "proto2";
+
+package slurmk8s.node;
+
+message Time {
+  optional int64 seconds = 1;
+  optional int32 nanos = 2;
+}
+
+message Quantity {
+  optional string string = 1;
+}
+
+message ObjectMeta {
+  optional string name = 1;
+  map<string, string> labels = 11;
+  map<string, string> annotations = 12;
+}
+
+message Taint {
+  optional string key = 1;
+  optional string value = 2;
+  optional string effect = 3;
+}
+
+message NodeSpec {
+  optional string providerID = 3;
+  repeated Taint taints = 5;
+}
+
+message NodeCondition {
+  optional string type = 1;
+  optional string status = 2;
+  optional Time lastHeartbeatTime = 3;
+  optional Time lastTransitionTime = 4;
+  optional string reason = 5;
+  optional string message = 6;
+}
+
+message NodeSystemInfo {
+  optional string kubeletVersion = 7;
+  optional string operatingSystem = 9;
+  optional string architecture = 10;
+}
+
+message NodeStatus {
+  map<string, Quantity> capacity = 1;
+  map<string, Quantity> allocatable = 2;
+  optional string phase = 3;
+  repeated NodeCondition conditions = 4;
+  optional NodeSystemInfo nodeInfo = 7;
+}
+
+message Node {
+  optional ObjectMeta metadata = 1;
+  optional NodeSpec spec = 2;
+  optional NodeStatus status = 3;
+}

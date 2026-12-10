@@ -1,0 +1,178 @@
+# yaml-language-server: $schema=https://activate.parallel.works/workflow.schema.json
+permissions:
+  - '*'
+
+jobs:
+  preprocessing:
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Checkout
+        uses: parallelworks/checkout
+        with:
+          repo: https://github.com/parallelworks/workflows.git
+          branch: slurm-to-k8s
+          sparse_checkout:
+            - workflows/slurm-k8s/app
+      - name: Create Inputs
+        run: |
+          set -x
+          env | grep '^PW_' | grep -v 'PW_API_KEY' > inputs.sh
+          sed -i 's/=\(.*\)/="\1"/' inputs.sh
+          cat <<'EOF' >> inputs.sh
+          resource_ip="${{ inputs.resource.ip }}"
+          resource_name="${{ inputs.resource.name }}"
+          autoscaling_idle_minutes="${{ inputs.autoscaling.idle_minutes }}"
+          autoscaling_node_start_timeout_minutes="${{ inputs.autoscaling.node_start_timeout_minutes }}"
+          platform_cluster_name="${{ inputs.platform.cluster_name }}"
+          platform_cluster_id="${{ inputs.platform.cluster_id }}"
+          kubernetes_version="${{ inputs.kubernetes.version }}"
+          kubernetes_autoscaler_image="${{ inputs.kubernetes.autoscaler_image }}"
+          kubernetes_schedule_on_controller="${{ inputs.kubernetes.schedule_on_controller }}"
+          kubernetes_api_address="${{ inputs.kubernetes.api_address }}"
+          EOF
+          sed -i '/=\s*$\|=undefined\s*$/d' inputs.sh
+          sed -i '/=""$\|="undefined"$/d' inputs.sh
+          sed -i 's/^/export /' inputs.sh
+          cat <<'EOF' > workers.json
+          ${{ inputs.workers }}
+          EOF
+          cat workers.json
+      - name: Check the Cluster
+        run: bash workflows/slurm-k8s/app/preflight.sh
+
+  kubernetes:
+    needs:
+      - preprocessing
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Start and Monitor Kubernetes
+        early-cancel: any-job-failed
+        run: bash workflows/slurm-k8s/app/main.sh
+        cleanup: bash workflows/slurm-k8s/app/teardown.sh
+
+  wait_for_cluster:
+    needs:
+      - preprocessing
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Wait for the Cluster
+        early-cancel: any-job-failed
+        run: bash workflows/slurm-k8s/app/wait-for-cluster.sh
+
+  connect_platform:
+    needs:
+      - wait_for_cluster
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Connect the Cluster to the Platform
+        early-cancel: any-job-failed
+        run: bash workflows/slurm-k8s/app/connect-platform.sh
+
+  scale_test:
+    needs:
+      - wait_for_cluster
+    if: ${{ inputs.autoscaling.scale_test }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Run a Pod on a Worker and Wait for Its Release
+        early-cancel: any-job-failed
+        run: bash workflows/slurm-k8s/app/scale-test.sh
+
+'on':
+  execute:
+    inputs:
+      resource:
+        type: compute-clusters
+        label: SLURM cluster
+        description: Kubernetes runs on this cluster's controller node until the run is cancelled; a cluster takes one at a time.
+        include-workspace: false
+      workers:
+        type: list
+        label: Worker pools
+        description: Each pool takes its nodes from one partition, one exclusive single-node job per node. The first pool listed that fits the waiting pods grows first.
+        min: 1
+        template:
+          partition:
+            type: slurm-partitions
+            label: Partition
+            resource: ${{ inputs.resource }}
+          max_nodes:
+            type: number
+            label: Maximum nodes
+            description: The pool starts empty and never holds more than this many nodes at once.
+            min: 1
+            step: 1
+            default: 2
+          scheduler_directives:
+            type: editor
+            label: SLURM directives
+            description: Added to every worker job of the pool, one per line, for example --account=myproject or --time=08:00:00.
+            optional: true
+            tooltip: A worker whose job reaches its walltime is lost like a failed node, and its pods are rescheduled, on a new worker when none has room.
+      autoscaling:
+        type: group
+        label: Autoscaling
+        items:
+          idle_minutes:
+            type: number
+            label: Idle minutes before a worker is released
+            description: A worker that no pod needs for this long has its job cancelled; SLURM then stops the instance after its own suspend time.
+            min: 1
+            step: 1
+            default: 5
+          node_start_timeout_minutes:
+            type: number
+            label: Minutes a worker may take to join
+            description: A job whose node has not joined by then is cancelled, and its pool is passed over for a while.
+            min: 5
+            step: 1
+            default: 20
+          scale_test:
+            type: boolean
+            label: Test scaling at start
+            description: Runs a short pod on a new worker and waits for the worker's release; the run fails if either does not happen.
+            default: false
+      platform:
+        type: group
+        label: Connection to ACTIVATE
+        items:
+          cluster_name:
+            type: string
+            label: Name of the Kubernetes cluster on ACTIVATE
+            description: The run waits for a Kubernetes cluster registered under this name and connects to it. Empty leaves the cluster unconnected.
+            optional: true
+            tooltip: The platform issues tokens for a cluster under the ID it gave it at registration. The run prints the endpoint and the CA certificate to register, takes the ID from the registration as soon as it exists and makes the API server accept it, without a restart.
+          cluster_id:
+            type: string
+            label: Cluster ID
+            description: Only when the run cannot look the name up, which takes an organization administrator until a namespace is shared with you.
+            optional: true
+      kubernetes:
+        type: group
+        label: Kubernetes
+        collapsed: true
+        items:
+          version:
+            type: string
+            label: k3s version
+            description: A k3s release tag. The autoscaler image below must be of the same Kubernetes minor version.
+            default: v1.37.3+k3s1
+          autoscaler_image:
+            type: string
+            label: Cluster Autoscaler image
+            default: registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0
+          schedule_on_controller:
+            type: boolean
+            label: Run pods on the controller node
+            description: Off keeps the controller node for the control plane, so every pod waits for a worker.
+            default: false
+          api_address:
+            type: string
+            label: Public address of the API server
+            description: Empty uses the cluster's IP address. A DNS name that follows the controller keeps the registration valid when its IP changes.
+            optional: true

@@ -1,87 +1,139 @@
-# Kubernetes on SLURM: k3s and Cluster Autoscaler (`workflows/slurm-k8s`)
+# Kubernetes on SLURM: RKE2, Cluster Autoscaler and the GPU Operator (`workflows/slurm-k8s`)
 
 > What building and running a Kubernetes cluster whose worker nodes are SLURM jobs
-> taught, verified on an AWS SLURM cluster (Rocky 9.8, controller with SELinux
-> enforcing, compute nodes permissive) in December 2026 with k3s v1.37.3+k3s1,
-> Cluster Autoscaler 1.37.0, grpcio 1.80.1 on the system's Python 3.9.
+> taught, verified on an AWS SLURM cluster of canary.parallel.works (Rocky 9.8,
+> SELinux permissive on the controller and the compute nodes, Tesla T4 nodes with the
+> NVIDIA driver 615 and container toolkit 1.20 in the image) in December 2026 with RKE2
+> v1.36.7+rke2r1, Cluster Autoscaler 1.36.2, GPU Operator v26.3.3, grpcio 1.80.1 on
+> the system's Python 3.9. The workflow ran on k3s until then (2026-12-10, git
+> history); RKE2 is the distribution NVIDIA Run:ai supports.
 
-## k3s
+## RKE2
 
-- **Install from the release's own script, pinned by the tag**:
-  `https://raw.githubusercontent.com/k3s-io/k3s/<tag with + as %2B>/install.sh`.
-  `INSTALL_K3S_SKIP_ENABLE=true` writes the unit and the uninstall script without
-  enabling or starting it. With SELinux enforcing the script installs `k3s-selinux`
-  with dnf, which took most of the install (over two minutes of three).
-- **A worker needs no download**: copy the server's `/usr/local/bin/k3s` to the shared
-  filesystem and run the same script on the node with `INSTALL_K3S_SKIP_DOWNLOAD=true
-  INSTALL_K3S_SKIP_START=true INSTALL_K3S_SKIP_ENABLE=true ... install.sh agent`, the
-  server and `token-file` in `/etc/rancher/k3s/config.yaml` so the token is never on a
-  command line. The node was Ready 14 s after its job started.
-- **Give the workers `agent-token-file`'s token, not the server token**: it joins
-  agents only.
-- **Name a worker after its job** (`--node-name slurm-<pool>-<job id>`): SLURM hands
-  the same hostname to later jobs, and k3s refuses a node whose name it knows with
-  another node password. The provider ID is `k3s://<node name>` whatever the kubelet
-  is given.
+- **Install from the release's tarball, with the release's own script**:
+  `INSTALL_RKE2_ARTIFACT_PATH=<dir> INSTALL_RKE2_TYPE=server|agent sh install.sh`,
+  the directory holding `install.sh` (`https://raw.githubusercontent.com/rancher/rke2/<tag
+  with + as %2B>/install.sh`), `rke2.linux-amd64.tar.gz` and `sha256sum-amd64.txt`
+  of the release. It checks the sum, unpacks into `/usr/local` and neither enables
+  nor starts anything. One download on the shared filesystem (42 MB) serves the
+  controller and every worker, with no package repository on any node. Without
+  the variable the script takes the RPM route on a RHEL family node.
+- **The tarball carries its own uninstall**: `bin/rke2-uninstall.sh` and
+  `bin/rke2-killall.sh` (the first calls the second from its own directory).
+  Extract the two before installing and the teardown has them whatever state the
+  installation was cut in. The uninstall also removes every `rke2-*` package
+  (`rke2-selinux`). It leaves `/run/k3s` (containerd's sockets), an empty
+  `/opt/cni`, and the empty iptables chain `FLANNEL-POSTRTG`.
+- **`kubectl`, `crictl` and `ctr` are in `/var/lib/rancher/rke2/bin`**, a link the
+  server makes at its first start, executable by every user; the admin kubeconfig
+  is `/etc/rancher/rke2/rke2.yaml` (root only). containerd's socket is
+  `/run/k3s/containerd/containerd.sock`.
+- **An agent joins at port 9345** (`server: https://<controller>:9345`), the
+  supervisor's; the API server stays on 6443. `agent-token-file` on the server and
+  `token-file` on the agent keep the token off every command line.
+- **Per-node settings go in a drop-in**, `/etc/rancher/rke2/config.yaml.d/*.yaml`:
+  `node-label+:` appends to the labels of the main file where `node-label:` would
+  replace them. The install script takes no agent arguments.
+- **`systemctl start rke2-agent` returns only once the agent has reached the
+  server**, and waits for ever on one that is gone: start it with `--no-block` and
+  watch `systemctl is-active` (`activating`, then `active`).
+- **Name a worker after its job** (`node-name: slurm-<pool>-<job id>`): SLURM hands
+  the same hostname to later jobs, and RKE2 refuses a node whose name it knows with
+  another node password. The provider ID is `rke2://<node name>`.
 - **The agent runs as a systemd service, outside the job's cgroup**, so `scancel`
   alone leaves it and its pods on a node SLURM believes free. A transient unit
-  (`systemd-run`) that watches the batch script's pid and runs
-  `k3s-agent-uninstall.sh` when it is gone covers every way a job ends, a `SIGKILL`
-  included; a `trap` in the batch script covers `TERM` only, and has `KillWait` (30 s)
-  to finish. The same on the controller: a guard unit removes the cluster when the
-  workflow step that owns it is gone.
-- **`--disable gateway-api-crd`** beside `traefik`: 1.37 installs the Gateway API
-  CRDs with a Helm job that does not tolerate the control-plane taint, so on a
-  cluster with no worker it stays Pending and makes the autoscaler start one.
-- **Structured authentication (`--authentication-config`) is reloaded when the file
-  changes**, in under 10 s (`reloaded authentication config` in `journalctl -u k3s`),
-  so the OIDC audience is set after the cluster is up. `jwt: []` is accepted. k3s
-  stops setting `--anonymous-auth=false` when the file is given: say
-  `anonymous: {enabled: false}` in it. The equivalent of the platform's documented
-  flags is `claimMappings.username: {claim: sub, prefix: "<issuer>#"}` and
-  `groups: {claim: groups, prefix: "parallelworks:"}`.
-- **A `umask 077` in the script reaches the installer through `sudo`**: the rancher
-  repo file it writes is then unreadable to the user (`dnf repoquery --enablerepo
-  'rancher-k3s-common*'`: `Unknown repo`), and `/etc/rancher/k3s` untraversable. Keep
-  the run's secrets private with the mode of their directory instead.
-- **`k3s kubectl` as a user warns on every call** (`open
-  /etc/rancher/k3s/config.yaml.d: permission denied`) when `/etc/rancher/k3s` is not
-  world-readable, which a `sudo mkdir` under `umask 077` makes it. Create it with
-  `install -d -m 755`; nothing secret is in `config.yaml` when the token is a file.
-- **`k3s-uninstall.sh` leaves `/etc/rancher/node`** (the node's k3s password) and
-  removes the `k3s-selinux` package again.
-- **A step cancelled while `install.sh` runs kills the installer too**, root or not,
-  before it has written `k3s-uninstall.sh`: the binary, `/var/lib/rancher/k3s` (the
-  binary unpacks itself there the first time it is called), `/var/lib/kubelet`, the
-  rancher repo file and a half-installed `k3s-selinux` stay, and the next install
-  finds them. The teardown removes that list itself when the uninstall script is
-  missing (`app/teardown.sh`; recorded by `tests/general/claudeawsgpu-cancel-during-install.json`,
-  whose first run reported `leftover:files`).
+  (`systemd-run`) that watches the batch script's pid and runs the uninstall when
+  it is gone covers every way a job ends, a `SIGKILL` included. Start it before
+  the installation and it also removes one that was cut short. The same on the
+  controller: a guard unit removes the cluster when the workflow step that owns it
+  is gone.
+- **The helm jobs of RKE2's packaged components tolerate no taint** unless the
+  component is a bootstrap one (canal, CoreDNS): with `node-taint` in the server's
+  config, `helm-install-rke2-metrics-server` and `helm-install-rke2-runtimeclasses`
+  stay Pending on a cluster with no worker, and the autoscaler starts one for them.
+  Start the server untainted, wait for every job in `kube-system` to succeed, then
+  `kubectl taint`.
+- **Values for a packaged component**: a `HelmChartConfig` named after it, in a file
+  under `/var/lib/rancher/rke2/server/manifests/` before the first start. Two are
+  needed here (`app/manifests/rke2-components.yaml`). The metrics server's pods
+  have no toleration either. CoreDNS comes with an autoscaler and a required
+  anti-affinity between its replicas: the second replica lands on the first worker
+  and can go nowhere else, so the autoscaler never releases that worker (`Node ...
+  is not suitable for removal: can reschedule only 0 out of 1 pods`). One replica,
+  no autoscaler, on the controller.
+- **RKE2 mounts every file named in a `kube-apiserver-arg` into the API server's
+  pod, one by one** (`hostPath` of type `File`): a file renamed over the original
+  never shows inside. Write `--authentication-config`'s file in place (`tee`); the
+  API server then reloads it in under 10 s (`reloaded authentication config` in the
+  pod's log), so the OIDC audience is set after the cluster is up.
+- **Structured authentication (`--authentication-config`)**: `jwt: []` is accepted.
+  RKE2 stops setting `--anonymous-auth=false` when the file is given: say
+  `anonymous: {enabled: false}` in it (an unauthenticated request then gets 401).
+  The equivalent of the platform's documented flags is `claimMappings.username:
+  {claim: sub, prefix: "<issuer>#"}` and `groups: {claim: groups, prefix:
+  "parallelworks:"}`.
 - **The API server's CA can be given back to a new install**: `server-ca.crt` and
-  `server-ca.key` placed in `/var/lib/rancher/k3s/server/tls` before the first start
-  are kept and the other authorities are created anew, so two installs serve the
-  same CA (same fingerprint across two runs) and a registration that trusts it stays
-  valid.
+  `server-ca.key` alone, placed in `/var/lib/rancher/rke2/server/tls` before the
+  first start, are kept and the other authorities are created anew (same
+  fingerprint across two installs), so a registration that trusts it stays valid.
+- **NetworkManager must not manage the pod network's interfaces**: RKE2's
+  documentation gives `/etc/NetworkManager/conf.d/rke2-canal.conf`, which only
+  its RPM installs (`app/rke2-canal.conf`).
+- **SELinux enforcing**: the tarball has no policy. Install `rke2-selinux` first
+  (repository `https://rpm.rancher.io/rke2/stable/common/centos/<major>/noarch`,
+  reachable with `dnf --repofrompath` and no repo file) and set `selinux: true`;
+  the install script then relabels what it unpacked. Written from RKE2's
+  documentation and its install script: no node here was enforcing.
+- **A `umask 077` in the script reaches the installer through `sudo`**: keep the
+  run's secrets private with the mode of their directory instead.
 - **`sudo journalctl --follow` started by a step outlives the step**, and its user
   cannot signal it (it is root's): end it with `sudo pkill -f "[j]ournalctl -u <unit>
   --follow"` from the script's exit trap and from the teardown.
-- **The packaged local-path provisioner takes a shared filesystem**
+- **The local-path provisioner takes a shared filesystem**
   (`"sharedFileSystemPath"` with `"nodePathMap": []` in its config, a storage class
   with `volumeBindingMode: Immediate`): volumes without node affinity, which is what
-  a cluster whose nodes come and go needs. A second provisioner needs its own
-  `--provisioner-name`, `--configmap-name` and `--service-account-name`, and
-  `--allow-unsafe-helper-pod-template` to give the helper pod a node selector and
-  tolerations. With SELinux enforcing, label the directory `container_file_t`.
-- **A pod scheduled on a node in its first seconds logs one `FailedCreatePodSandBox
-  ... /run/flannel/subnet.env: no such file`** and starts on the retry.
+  a cluster whose nodes come and go needs. RKE2 ships no storage class. Give the
+  provisioner its own `--provisioner-name`, `--configmap-name` and
+  `--service-account-name`, and `--allow-unsafe-helper-pod-template` to give the
+  helper pod a node selector and tolerations. With SELinux enforcing, label the
+  directory `container_file_t`.
+- **The images come from the registry at every worker's start** (`rancher/rke2-runtime`,
+  `hardened-kubernetes`, `hardened-calico`, `hardened-flannel`, the pause image),
+  which still makes a node Ready within a minute of its job's start.
+
+## NVIDIA GPU Operator
+
+- **Helm with RKE2's one value**: `toolkit.env: CONTAINERD_SOCKET=/run/k3s/containerd/containerd.sock`
+  (`app/manifests/gpu-operator-values.yaml`). The operator finds a driver the node's
+  image already has and skips its own.
+- **Its own pods on the controller**: the operator's default affinity only prefers a
+  control-plane label with an empty value, and RKE2's is `"true"`. Require the
+  label for the operator, and give node feature discovery's master and garbage
+  collector a node selector (the collector also a toleration).
+- **A new GPU node offers `nvidia.com/gpu` about 50 s after it joins.** The toolkit
+  restarts the RKE2 agent on the node at about that moment: a pod scheduled right
+  then can log one failed image pull (`rpc error: code = Unavailable ... EOF`)
+  and starts on the retry.
+- **Runtime classes**: RKE2's packaged `rke2-runtimeclasses` creates `nvidia`,
+  `nvidia-experimental` and `crun`; the operator adds `nvidia-cdi` and
+  `nvidia-legacy`. In that order they coexist. With the operator first, RKE2's
+  helm job fails for ever (`forceConflicts enabled when serverSideApply disabled`).
+- **`nvidia-smi` does not run in busybox** (`libdl.so.2: cannot open shared object
+  file`), although the device and the binary are injected: test with a glibc image
+  (`nvcr.io/nvidia/cuda:<version>-base-ubi9`).
+- **What it leaves on a node**: `/usr/local/nvidia` and `/run/nvidia` (the toolkit;
+  remove them only where the image did not have them) and its two files in
+  `/var/run/cdi`.
 
 ## Cluster Autoscaler with the external gRPC provider
 
 - **The protocol is `cloudprovider/externalgrpc/protos/externalgrpc.proto` of the
-  release's tag.** Since 1.3x the node template travels as `bytes nodeBytes`, a
-  serialized core/v1 `Node`: a ten-message proto that keeps the upstream field
-  numbers produces it (`app/autoscaler/node.proto`), with no Kubernetes dependency.
-  Generate the Python code at install time with `grpcio-tools`.
+  release's tag**, and the image is of the cluster's Kubernetes minor version (1.36
+  and 1.37 differ in three fields). Since 1.3x the node template travels as `bytes
+  nodeBytes`, a serialized core/v1 `Node`: a ten-message proto that keeps the
+  upstream field numbers produces it (`app/autoscaler/node.proto`), with no
+  Kubernetes dependency. Generate the Python code at install time with
+  `grpcio-tools`.
 - **mTLS takes a server certificate with `subjectAltName=IP:127.0.0.1`** for
   `address: "127.0.0.1:<port>"` in the cloud config; `grpc_timeout` is a duration
   string. The autoscaler pod reaches a provider on the node's loopback with
@@ -93,13 +145,18 @@
   `squeue` logs `Other threads are currently calling into gRPC, skipping fork()
   handlers`.
 - **A provider can be stateless about sizes**: target size = the pool's live jobs in
-  `squeue`, instances = those jobs as `k3s://<node name>`. What `squeue` cannot say
+  `squeue`, instances = those jobs as `rke2://<node name>`. What `squeue` cannot say
   is which jobs the provider cancelled itself and which ended before their node
   joined; the latter are reported as instances with `errorInfo` until the autoscaler
   deletes them, which is what makes it back the pool off instead of submitting
   again at once.
 - **The autoscaler never deletes a Node object**: the provider does, for every node
   whose job is over, or the node stays `NotReady` and its pods are never rescheduled.
+- **Anything that cannot move keeps a worker for ever**: a pod of a system
+  Deployment that landed on it and tolerates no other node, a Job that keeps
+  restarting there. `kubectl -n kube-system logs deployment/cluster-autoscaler |
+  grep "not suitable for removal"` names the node; pin every cluster service to the
+  controller (node selector and toleration) before the first worker joins.
 - **Flags that matter on a small cluster**: `--unremovable-node-recheck-timeout`
   (default 5 m: a node found busy once is not looked at again for that long, which
   comes on top of `--scale-down-unneeded-time`), `--scale-down-delay-after-add`
@@ -107,39 +164,54 @@
   lands on a worker keeps it forever), `--enforce-node-group-min-size=true` for a
   pool minimum above zero, `--expander=priority,least-waste` with the
   `cluster-autoscaler-priority-expander` ConfigMap for an order between pools.
-- **A cloud partition's SLURM node says 1 MB of memory**; the platform's catalog has
-  the truth: `pw api auth/whoami/organization`, `pw cluster definition get <cluster>`
-  (`partitions[].instanceType`, `region`) and `pw api
+- **1.36 waits three loops before it scales up for a new pod** (`Unschedulable pods
+  are very new, waiting one iteration for more`): the job is submitted 30 s after
+  the pod appears, with a 10 s scan interval.
+- **A cloud partition's SLURM node says 1 MB of memory and no GPU**; the platform's
+  catalog has the truth: `pw api auth/whoami/organization`, `pw cluster definition
+  get <cluster>` (`partitions[].instanceType`, `region`) and `pw api
   organizations/<org>/clouds/<PW_CSP>/regions/<region>/instance-types` (a map of
-  type to `memoryGb`, `vcpus`, `gpus`). The catalog counts vCPUs; a node with
-  hyperthreading off has half of them, which SLURM reports right.
+  type to `memoryGb`, `vcpus`, `gpus`). The catalog counts vCPUs; the platform
+  starts AWS instances with hyperthreading off, so a node has half of them, which
+  SLURM reports right. `pw` answers those inside a run only: on a cloud cluster's
+  controller nothing is signed in outside one.
+- **A GPU pool's taint**: `nvidia.com/gpu=present:NoSchedule` in the node template
+  and the agent's config, the toleration `ExtendedResourceToleration` adds to a pod
+  that asks for a GPU, and the autoscaler choosing the GPU pool for it (`pod
+  triggered scale-up: [{gpu 0->1}]`). The GPU Operator's daemonsets tolerate that
+  key by default.
 
-- **GPU pools are verified up to the job** (2026-12-10): the pool's GPU count from the
-  catalog, the `nvidia.com/gpu=present:NoSchedule` taint in the template, the
-  toleration `ExtendedResourceToleration` adds to a pod that asks for a GPU, and the
-  autoscaler choosing the GPU pool for it (`pod triggered scale-up: [{gpu 0->1}]`).
-  The node never came: the zone had no capacity for the instance type (`pw cluster
-  nodes` showed it `failed`, the job stayed `CF`), so the device plugin and a pod
-  seeing its GPU are not verified.
+## Timeline on the cloud cluster (idle time 2 min)
 
-## Timeline on the cloud cluster (c5.4xlarge workers, idle time 2 min)
-
-The control plane was ready 2 min 26 s after the run was launched. A pod that needed
-a worker: job submitted 11 s after the pod was created, node Ready 4 min 54 s later
-(the instance's boot; 14 s on a node SLURM had not powered down yet), pod running
-seconds after. With `--unremovable-node-recheck-timeout=1m` and an idle time of 2
-minutes the empty node was removed and its job cancelled 165 s after the pod was
-deleted (7 min with the default recheck timeout); the worker's own cleanup took 11 s,
-a cancelled run reached `canceled` in 15 to 30 s and left nothing.
+The control plane, with the GPU Operator and the autoscaler, was ready 1 min 40 s
+after the script started (40 s of it the RKE2 server's first start). A pod that
+needed a worker: job submitted 30 s after the pod was created, job running 4 min
+30 s later (the instance's boot), node registered 15 s after that and Ready within
+45 s of the job's start; on a GPU node the GPU was offered 50 s after the node
+joined. An empty node was removed and its job cancelled about 2 min after its last
+pod ended; the worker's own cleanup took 11 s, and the controller was clean 35 s
+after the cluster's script ended.
 
 ## Connecting the cluster to the platform
 
 - **The platform dials the registered `https` endpoint directly** and needs the CA
-  certificate of a private CA (`/var/lib/rancher/k3s/server/tls/server-ca.crt`), a
+  certificate of a private CA (`/var/lib/rancher/rke2/server/tls/server-ca.crt`), a
   certificate SAN for the registered host (`tls-san`), and the binding of the group
   `parallelworks:cluster-admins` to `cluster-admin`. The cluster's ID, the OIDC
   audience, is assigned at registration and listed by `pw kube ls -o json`.
+- **Registering does not dial the cluster**: the platform only checks that the
+  endpoint is a public address (`CreateClusterHandler`), so a cluster can be
+  registered before its port is open or its API server knows the ID.
 - **A run on the cluster's controller can do the whole check with its own key**:
   `pw kube ls -o json` (the ID, and `cpus` above zero once the platform reaches the
   API server), `pw kube token <name>` (a token the API server must accept), `pw kube
   auth <name>` into a scratch `KUBECONFIG` (the registered endpoint and CA).
+- **A cloud cluster's controller keeps its disk over a stop and start and gets a new
+  public address** (canary.parallel.works, 2026-12-14), unless its definition names
+  an address of the platform's (`ipAddress`, an IP resource created with `POST
+  organizations/<org>/users/<user>/ips`; the definition only changes while the
+  cluster is off). With one, the registration's endpoint and CA hold for every run
+  until the cluster is destroyed.
+- **The network's firewall decides who reaches port 6443**: by default only 22 is
+  open from outside the cluster's network (`firewallRules` of the cloud account's
+  network).

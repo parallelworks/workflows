@@ -26,12 +26,12 @@ read -r pool gpus < <(python3 -c 'import json, sys; pool = json.load(open(sys.ar
 [ -n "${pool}" ] || fail "Could not read the worker pools from ${state_dir}/autoscaler/config.json"
 runtime_class=""
 gpu_limit=""
-command='echo running on $(hostname) with $(nproc) CPUs && sleep 20'
+command='echo running on $HOSTNAME with $(nproc) CPUs && sleep 20'
 if [ "${gpus:-0}" != "0" ]; then
     runtime_class="runtimeClassName: nvidia"
     gpu_limit="limits: {nvidia.com/gpu: 1}"
     image=${gpu_image}
-    command='echo running on $(hostname) with $(nproc) CPUs && nvidia-smi -L && sleep 20'
+    command='echo running on $HOSTNAME with $(nproc) CPUs && nvidia-smi -L && sleep 20'
 fi
 
 kubectl apply -f - <<HERE || fail "Could not create the test pod"

@@ -210,9 +210,9 @@ the run is the teardown**. Everything else Kubernetes — anatomy, dev loop, inp
 tests, debugging, cluster facts — is in one place:
 `.claude/skills/activate-workflows/references/k8s-workflows.md`.
 
-`workflows/slurm-k8s` makes such a cluster out of an elastic SLURM cluster: k3s on the
+`workflows/slurm-k8s` makes such a cluster out of an elastic SLURM cluster: RKE2 on the
 controller node, worker nodes that are SLURM jobs the Cluster Autoscaler submits and
-cancels, and the platform's sign-in. Its run stays open like `start_gt_scheduler`'s
+cancels, NVIDIA's GPU Operator on the GPU nodes, and the platform's sign-in. Its run stays open like `start_gt_scheduler`'s
 and cancelling it removes the cluster; what it taught is in
 `.claude/skills/activate-workflows/references/software/kubernetes-on-slurm.md`.
 

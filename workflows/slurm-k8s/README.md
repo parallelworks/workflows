@@ -184,8 +184,8 @@ KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes it the cluster's admin.
 ## Requirements
 
 A SLURM cluster whose controller and compute nodes have `sudo` without a
-password, systemd, a home directory shared between them, and outbound internet
-for the RKE2 release and the container images; `python3` with `venv` on the
-controller. The compute nodes must reach the controller's ports 9345 and 6443,
+password, systemd, a home directory shared between them that the nodes' root can
+read (no root squash), and outbound internet for the RKE2 release and the
+container images; `python3` with `venv` on the controller. The compute nodes must reach the controller's ports 9345 and 6443,
 and the nodes each other on UDP 8472 (the pod network) and TCP 10250. The
 controller and the compute nodes have the same processor architecture.

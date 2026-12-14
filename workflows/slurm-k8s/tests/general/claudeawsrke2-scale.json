@@ -20,7 +20,8 @@
   "workers": [
     {
       "partition": "cpu",
-      "max_nodes": 2
+      "max_nodes": 2,
+      "scheduler_directives": "--time=04:00:00\n#SBATCH --comment=slurm-k8s-test"
     }
   ],
   "autoscaling": {

@@ -29,6 +29,8 @@ while systemctl list-units --all --no-legend 'slurm-k8s-guard-*' 2> /dev/null | 
 done
 if sudo test -x "${stage}/rke2-uninstall.sh"; then
     sudo "${stage}/rke2-uninstall.sh" > /dev/null 2>&1
+    ! sudo test -e /usr/local/bin/rke2 && ! sudo test -e /var/lib/rancher/rke2 \
+        || fail "What a previous worker left on $(hostname -s) could not be removed (${stage}/rke2-uninstall.sh)"
 fi
 
 # Read as the user and installed as root: root may be squashed on the shared filesystem
@@ -66,7 +68,7 @@ if [ "$(getenforce 2> /dev/null)" == "Enforcing" ]; then
     sudo setsebool virt_use_nfs on
 fi
 if systemctl is-active --quiet NetworkManager && [ ! -e "${network_manager_conf}" ]; then
-    sudo install -m 644 "${tmp}/rke2-canal.conf" "${network_manager_conf}"
+    sudo install -m 644 "${tmp}/rke2-canal.conf" "${network_manager_conf}" || fail "Could not write ${network_manager_conf}"
     sudo systemctl reload NetworkManager
 fi
 
@@ -94,16 +96,20 @@ sudo systemctl start --no-block rke2-agent || fail "Could not start the RKE2 age
 echo "$(date) ${node_name}: RKE2 agent starting"
 
 # The agent keeps trying for ever when the control plane is gone, and the job would
-# hold its node for nothing: ten minutes without the API server's port end it
+# hold its node for nothing: ten minutes without the API server's port end it. A
+# minute without the agent ends it too; a shorter gap is a restart, which the GPU
+# Operator's toolkit asks for on a new GPU node
 trap 'echo "$(date) ${node_name}: job ended by SLURM"; exit 143' TERM INT HUP
 unreachable=0
+stopped=0
 reported=""
 while true; do
     state=$(systemctl is-active rke2-agent)
     case "${state}" in
-        active | activating) ;;
-        *) break ;;
+        active | activating) stopped=0 ;;
+        *) stopped=$((stopped + 1)) ;;
     esac
+    [ ${stopped} -lt 4 ] || break
     if [ "${state}" != "${reported}" ]; then
         echo "$(date) ${node_name}: RKE2 agent ${state}"
         reported=${state}

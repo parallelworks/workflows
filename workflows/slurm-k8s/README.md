@@ -24,10 +24,11 @@ cluster.
 every worker job, uninstalls Kubernetes from the controller and deletes the
 volumes of its storage class. The worker nodes clean themselves when their job
 ends, and SLURM stops their instances after its suspend time. What stays on the
-cluster is the run's directory, for the logs, and the API server's certificate
-authority in `/var/lib/slurm-k8s` (root only), so that the next run serves a
-certificate the platform already trusts. The registration on the platform is
-not touched.
+cluster is the run's directory, for the logs, the Python environment of the
+autoscaler's provider in `~/pw/software/slurm-k8s`, which the next run reuses,
+and the API server's certificate authority in `/var/lib/slurm-k8s` (root only),
+so that the next run serves a certificate the platform already trusts. The
+registration on the platform is not touched.
 
 The cluster does not depend on the cancel reaching it: a guard on the controller
 removes it as soon as the step that started it is gone, however it ended, so a
@@ -183,11 +184,38 @@ KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes it the cluster's admin.
   volume and no toleration for the controller node: it holds one worker for as
   long as it is enabled, unless **Run pods on the controller node** is on.
 
+## Schedulers with quotas and GPU fractions
+
+NVIDIA Run:ai, and KAI Scheduler, the open-source scheduler it is built on, place
+their own pods. What follows was run with KAI Scheduler v0.19.2 on this cluster
+(December 2026); Run:ai itself has not been.
+
+- A pod that waits on such a scheduler makes the autoscaler start a node like any
+  other, and a pod with `nvidia.com/gpu` in its resources runs on a GPU pool's
+  node.
+- Pods that ask for a fraction of a GPU do so in an annotation. For them, list the
+  GPU pool first, turn **Keep GPU nodes for pods that ask for a GPU** off, and
+  install the scheduler with its support for cluster autoscaling
+  (`global.clusterAutoscaling=true` for KAI): two pods of half a GPU then started
+  one GPU node and shared its GPU, and the node was released two minutes after
+  they ended. With the GPU nodes kept, such pods cannot use them, and a node of
+  the pool without GPUs is started for them instead.
+- A pod held back over its queue's limit still gets a node, which then stays, idle,
+  for as long as the pod waits: the autoscaler knows nothing of quotas. Keep a
+  pool's maximum within what the quotas can use.
+- Install the scheduler's own services on the controller node (a node selector for
+  `node-role.kubernetes.io/control-plane: "true"` and a toleration for that taint,
+  `global.nodeSelector` and `global.tolerations` in KAI's chart). A pod of a
+  chart that tolerates no taint, an install job included, waits for a worker,
+  and one that stays on a worker keeps it from being released.
+
 ## Requirements
 
 A SLURM cluster whose controller and compute nodes have `sudo` without a
 password, systemd, a home directory shared between them that the nodes' root can
-read (no root squash), and outbound internet for the RKE2 release and the
-container images; `python3` with `venv` on the controller. The compute nodes must reach the controller's ports 9345 and 6443,
+read (no root squash), and outbound internet: the controller for the RKE2
+release (GitHub), the provider's Python packages (PyPI) and, with a GPU pool,
+Helm and the GPU Operator's chart (get.helm.sh, helm.ngc.nvidia.com); every node
+for the container images. `python3` with `venv` on the controller. The compute nodes must reach the controller's ports 9345 and 6443,
 and the nodes each other on UDP 8472 (the pod network) and TCP 10250. The
 controller and the compute nodes have the same processor architecture.

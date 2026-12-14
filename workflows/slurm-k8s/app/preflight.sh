@@ -18,6 +18,8 @@ done
 sudo -n true 2> /dev/null || fail "${USER} has no sudo without a password on $(hostname -s), which installing Kubernetes needs"
 python3 -c 'import venv, ensurepip' 2> /dev/null || fail "python3 on $(hostname -s) cannot create a virtual environment (venv and ensurepip)"
 [ -n "${PW_PLATFORM_HOST}" ] || fail "PW_PLATFORM_HOST is not set in this run"
+# The cluster's files and the volumes of its storage class are under the run's directory
+sudo test -r "${app_dir}/lib.sh" || fail "root on $(hostname -s) cannot read ${run_dir}: the home directory must not squash root"
 
 if sudo test -e "${owner_file}"; then
     owner=$(owner_slug)

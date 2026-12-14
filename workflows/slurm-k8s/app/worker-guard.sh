@@ -26,13 +26,19 @@ if [ -e "${stage}/remove-nvidia-toolkit" ]; then
     rm -rf /usr/local/nvidia /run/nvidia
 fi
 rm -f /var/run/cdi/k8s.device-plugin.nvidia.com-gpu.json /var/run/cdi/management.nvidia.com-gpu.yaml
-if [ -e "${network_manager_conf}" ]; then
+if grep -qs "slurm-k8s workflow" "${network_manager_conf}"; then
     rm -f "${network_manager_conf}"
     systemctl reload NetworkManager
 fi
-rm -rf /etc/rancher/rke2 /etc/rancher/node /run/k3s "${stage}"
+rm -rf /etc/rancher/rke2 /etc/rancher/node /run/k3s
 # What the uninstall leaves empty, and the pod network's chain without rules
 rmdir /etc/rancher /var/lib/rancher /opt/cni 2> /dev/null
 iptables -t nat -X FLANNEL-POSTRTG 2> /dev/null
 iptables -t filter -X FLANNEL-FWD 2> /dev/null
+# The uninstall scripts stay where it did not get through: the next worker's job on
+# this node runs them again before it installs
+if [ -e /usr/local/bin/rke2 ] || [ -e /var/lib/rancher/rke2 ]; then
+    exit 1
+fi
+rm -rf "${stage}"
 exit 0

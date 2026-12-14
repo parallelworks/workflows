@@ -181,6 +181,72 @@
   triggered scale-up: [{gpu 0->1}]`). The GPU Operator's daemonsets tolerate that
   key by default.
 
+## A scheduler with quotas and GPU fractions on top (NVIDIA KAI Scheduler)
+
+Verified on 2026-12-14 with KAI Scheduler v0.19.2, the open-source engine of NVIDIA
+Run:ai's scheduler (its queues are `scheduling.run.ai` objects), installed with Helm
+on a running cluster of the workflow. Run:ai itself has not been run here; its
+documentation covers Karpenter only.
+
+- **Its pods on the controller**: `global.nodeSelector` and `global.tolerations`, and
+  `global.daemonsetsTolerations` for a GPU pool's taint (Run:ai's charts have the
+  same three: `global.affinity`, `global.tolerations`,
+  `clusterConfig.daemonSetsTolerations`).
+- **The autoscaler reacts to a pod that waits on another scheduler**: KAI sets
+  `PodScheduled=False` with reason `Unschedulable` (`No node in the default node-pool
+  has GPU resources`), which is all Cluster Autoscaler reads, whatever the pod's
+  `schedulerName`. A pod with `nvidia.com/gpu` in its resources also gets the GPU
+  pool's toleration from the API server and runs on a tainted GPU node.
+- **A pod the scheduler holds back over its queue's limit gets a node too**, since it
+  is `Unschedulable` as well (`OverLimit: ... has reached the allowable limit of
+  GPUs`): two 1-GPU pods in a queue limited to one GPU made the autoscaler start two
+  nodes, and the second node stayed, idle, for the five minutes the first pod ran,
+  with an idle time of two. The autoscaler counts the waiting pod as fitting on that
+  node, so the node is never unneeded. NVIDIA's documentation names the same
+  friction with Karpenter and gives no setting against it: keep a pool's maximum
+  within what the quotas can use.
+- **A pod that asks for a fraction of a GPU does so in an annotation**
+  (`gpu-fraction: "0.5"`), with nothing in its resources. Three consequences:
+  - It does not get the GPU pool's toleration, and cannot use a tainted GPU node
+    (`2 node(s) had untolerated taint(s)` with two idle ones): turn the form's **Keep
+    GPU nodes for pods that ask for a GPU** off.
+  - To the autoscaler it is a CPU pod. With the GPU nodes tainted and a CPU pool, a
+    CPU node was started two seconds after the pods appeared. Untainted, the first
+    pool listed is grown for it: list the GPU pool first.
+  - A GPU node with CPUs to spare and no GPU left looks free to the autoscaler.
+    `global.clusterAutoscaling=true` adds KAI's node-scale-adjuster, which creates a
+    "scaling pod" that asks for a whole GPU for every GPU's worth of waiting
+    fractions (namespace `kai-scale-adjust`): from an empty cluster, two half-GPU
+    pods gave one scaling pod and `pod triggered scale-up: [{gpu 0->1}]`.
+- **The reservation pod does not keep an idle node**: for the fractions on one GPU,
+  KAI runs a pod that holds the whole `nvidia.com/gpu` (namespace
+  `kai-resource-reservation`, no owner, annotated `karpenter.sh/do-not-disrupt`).
+  The autoscaler leaves a node with such a pod alone, which is right while the
+  fractions run; the pod was gone within 20 s of the last fraction pod ending, and
+  the node was released after the idle time.
+
+## What NVIDIA Run:ai asks of the cluster besides (tried without Run:ai, 2026-12-14)
+
+Run:ai v2.26 supports Kubernetes 1.34 to 1.36 on RKE2 (not k3s) with the GPU Operator
+25.10 to 26.3, and wants an ingress controller, the kube-prometheus-stack, and a DNS
+name with a certificate on port 443 (an IP address is refused; a private CA is
+supported, `global.customCA.enabled`). Its documentation asks 10 CPUs and 20 GB of a
+system node for the cluster's services and 10 CPUs and 12 GB more for a self-hosted
+control plane.
+
+- **HAProxy's ingress controller on the controller node's ports 80 and 443**
+  (`haproxytech/kubernetes-ingress` 1.58.2, the controller Run:ai's documentation
+  recommends): `controller.kind: DaemonSet`, `controller.daemonset.useHostPort: true`,
+  a node selector and a toleration for the controller under `controller`, and the
+  same two again under the top-level `crdjob`: the chart's install job tolerates
+  nothing otherwise, waited for a worker, and failed the release from there.
+- **kube-prometheus-stack on the controller** (96.2.1): node selector and toleration
+  under `prometheusOperator`, `prometheusOperator.admissionWebhooks.deployment` and
+  `.patch`, `prometheus.prometheusSpec`, `alertmanager.alertmanagerSpec` and
+  `kube-state-metrics`; the node exporter is a daemonset that tolerates everything.
+- **The controller with all of that** (RKE2, the GPU Operator, the autoscaler, the
+  ingress controller and the Prometheus stack) had 2.2 CPUs and 5.5 GiB requested.
+
 ## Timeline on the cloud cluster (idle time 2 min)
 
 The control plane, with the GPU Operator and the autoscaler, was ready 1 min 40 s

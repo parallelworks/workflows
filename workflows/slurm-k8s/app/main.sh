@@ -58,11 +58,9 @@ curl -sfL --retry 3 "https://raw.githubusercontent.com/rancher/rke2/${kubernetes
 tar -xzf "${artifacts_dir}/rke2.linux-${arch}.tar.gz" -C "${state_dir}/uninstall" --strip-components=1 bin/rke2-uninstall.sh bin/rke2-killall.sh \
     || fail "The RKE2 ${kubernetes_version} tarball has no uninstall script"
 
-# Root installs from its own copy: it may not read the shared filesystem
-sudo install -d -m 700 "${install_stage}"
-for file in install.sh "sha256sum-${arch}.txt" "rke2.linux-${arch}.tar.gz"; do
-    sudo tee "${install_stage}/${file}" < "${artifacts_dir}/${file}" > /dev/null
-done
+sudo install -d -m 700 "${install_stage}" \
+    && sudo install -m 600 "${artifacts_dir}/install.sh" "${artifacts_dir}/sha256sum-${arch}.txt" "${artifacts_dir}/rke2.linux-${arch}.tar.gz" "${install_stage}/" \
+    || fail "Could not stage the RKE2 release in ${install_stage}"
 
 if [ "${selinux}" == "true" ]; then
     # The tarball carries no SELinux policy. The workers install the same package
@@ -74,19 +72,20 @@ if [ "${selinux}" == "true" ]; then
     [ -n "${location}" ] && curl -sfL --retry 3 "${location}" -o "${state_dir}/rpms/${policy}" \
         || fail "Could not download RKE2's SELinux policy (rke2-selinux) from ${repo}"
     if ! rpm -q rke2-selinux > /dev/null 2>&1; then
-        sudo tee "${install_stage}/${policy}" < "${state_dir}/rpms/${policy}" > /dev/null
-        sudo dnf install -y "${install_stage}/${policy}" \
+        sudo install -m 600 "${state_dir}/rpms/${policy}" "${install_stage}/${policy}" \
+            && sudo dnf install -y "${install_stage}/${policy}" \
             || fail "Could not install RKE2's SELinux policy, which $(hostname -s) needs with SELinux enforcing"
     fi
 fi
 # The pod network's interfaces are not NetworkManager's to configure
 if systemctl is-active --quiet NetworkManager && [ ! -e "${network_manager_conf}" ]; then
-    sudo install -m 644 "${app_dir}/rke2-canal.conf" "${network_manager_conf}"
+    sudo install -m 644 "${app_dir}/rke2-canal.conf" "${network_manager_conf}" \
+        || fail "Could not write ${network_manager_conf}"
     sudo systemctl reload NetworkManager
 fi
 
 openssl rand -hex 32 > "${state_dir}/agent-token"
-sudo install -m 600 "${state_dir}/agent-token" /etc/rancher/rke2/agent-token
+sudo install -m 600 "${state_dir}/agent-token" /etc/rancher/rke2/agent-token || fail "Could not write the workers' token"
 write_auth_config "${platform_cluster_id}"
 
 {
@@ -126,8 +125,10 @@ if sudo test -s "${ca_store}/server-ca.key"; then
     sudo install -m 600 "${ca_store}/server-ca.key" "${rke2_tls}/server-ca.key"
     sudo restorecon -R "${rke2_data}" 2> /dev/null
 fi
-sudo install -d -m 700 "${rke2_data}/server" "${rke2_data}/server/manifests"
-sudo install -m 600 "${app_dir}/manifests/rke2-components.yaml" "${rke2_data}/server/manifests/slurm-k8s-components.yaml"
+# Without these values a DNS replica lands on the first worker and keeps it for ever
+sudo install -d -m 700 "${rke2_data}/server" "${rke2_data}/server/manifests" \
+    && sudo install -m 600 "${app_dir}/manifests/rke2-components.yaml" "${rke2_data}/server/manifests/slurm-k8s-components.yaml" \
+    || fail "Could not give RKE2 the values of its packaged components"
 # Returns once the API server answers: the first start downloads the control plane's images
 sudo systemctl start rke2-server || {
     sudo journalctl -u rke2-server --no-pager -n 40
@@ -161,7 +162,8 @@ kubectl wait --for=condition=Ready node/control-plane --timeout=300s || fail "Th
 # waiting would make the autoscaler start a worker for it
 waited=0
 while true; do
-    unfinished=$(kubectl -n kube-system get jobs -o json | python3 -c 'import json, sys; print(" ".join(job["metadata"]["name"] for job in json.load(sys.stdin)["items"] if not job.get("status", {}).get("succeeded")))')
+    unfinished=$(kubectl -n kube-system get jobs -o json | python3 -c 'import json, sys; print(" ".join(job["metadata"]["name"] for job in json.load(sys.stdin)["items"] if not job.get("status", {}).get("succeeded")))') \
+        || unfinished="unknown, the API server did not list its jobs"
     [ -n "${unfinished}" ] || break
     [ ${waited} -lt 300 ] || fail "RKE2 did not install its packaged components within ${waited} s: ${unfinished}"
     sleep 5

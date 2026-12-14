@@ -3,6 +3,7 @@
 # the Kubernetes control plane with everything in it. It is the cleanup of the step
 # that started them, and preflight.sh calls it with the slug of a run that is over and
 # left its cluster behind. Every line is safe to repeat.
+set -o pipefail
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source workflows/slurm-k8s/app/lib.sh
 slug=${1:-${PW_RUN_SLUG}}
@@ -61,7 +62,7 @@ if [ "${owner}" == "${slug}" ]; then
     uninstall_rke2 "${target_dir}/k8s/uninstall" "${log}"
     # What RKE2's uninstall script does not know of
     sudo rm -rf /etc/rancher/rke2 /etc/rancher/node /run/k3s "${install_stage}"
-    if sudo test -e "${network_manager_conf}"; then
+    if sudo grep -qs "${network_manager_mark}" "${network_manager_conf}"; then
         sudo rm -f "${network_manager_conf}"
         sudo systemctl reload NetworkManager 2> /dev/null
     fi
@@ -85,9 +86,10 @@ left=""
 if [ "${owner}" == "${slug}" ]; then
     ! pgrep -f "${RKE2} (server|agent)" > /dev/null || left="${left} RKE2 processes"
     ! pgrep -f "${rke2_data}/data/[^/]*/bin/containerd-shim" > /dev/null || left="${left} containers"
-    for path in "${RKE2}" /etc/rancher/rke2 "${rke2_data}" /var/lib/kubelet /run/k3s /usr/local/lib/systemd/system/rke2-server.service "${network_manager_conf}"; do
+    for path in "${RKE2}" /etc/rancher/rke2 "${rke2_data}" /var/lib/kubelet /run/k3s /usr/local/lib/systemd/system/rke2-server.service; do
         ! sudo test -e "${path}" || left="${left} ${path}"
     done
+    ! sudo grep -qs "${network_manager_mark}" "${network_manager_conf}" || left="${left} ${network_manager_conf}"
     # Only a clean node gives up the mark of whose cluster it carried, and with it
     # the scripts that remove the rest
     if [ -z "${left}" ]; then

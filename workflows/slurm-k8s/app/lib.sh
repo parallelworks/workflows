@@ -20,10 +20,13 @@ rke2_data=/var/lib/rancher/rke2
 owner_file=/var/lib/slurm-k8s/owner
 auth_config=/etc/rancher/rke2/authentication.yaml
 network_manager_conf=/etc/NetworkManager/conf.d/rke2-canal.conf
+# In the file this workflow installs there, which is not RKE2's own package's
+network_manager_mark="slurm-k8s workflow"
 provider_unit=slurm-k8s-autoscaler
 # Outlives a run on purpose (main.sh): the API server's certificate authority
 ca_store=/var/lib/slurm-k8s/server-ca
-# Root's copy of what it installs from: root may not read the shared filesystem
+# What root installs from, under a path the teardown knows: it waits for an
+# installer that still runs from there, and removes the copy
 install_stage=/var/lib/slurm-k8s/install
 provider_port=8086
 helm_version=v3.22.2
@@ -100,13 +103,9 @@ uninstall_rke2() {
     local copies=$1 log=${2:-/dev/null} scripts
     scripts=$(dirname "${RKE2}")
     if [ -s "${copies}/rke2-uninstall.sh" ] && [ -s "${copies}/rke2-killall.sh" ]; then
-        # Run from root's own copy: root may not read the shared filesystem
         scripts=${install_stage}/uninstall
         sudo install -d -m 700 "${install_stage}" "${scripts}"
-        for script in rke2-uninstall.sh rke2-killall.sh; do
-            sudo tee "${scripts}/${script}" < "${copies}/${script}" > /dev/null
-            sudo chmod 700 "${scripts}/${script}"
-        done
+        sudo install -m 700 "${copies}/rke2-uninstall.sh" "${copies}/rke2-killall.sh" "${scripts}/" || return 1
     fi
     sudo test -x "${scripts}/rke2-uninstall.sh" || return 0
     sudo "${scripts}/rke2-uninstall.sh" >> "${log}" 2>&1

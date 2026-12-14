@@ -222,6 +222,44 @@ their own pods. What follows was run with KAI Scheduler v0.19.2 on this cluster
   chart that tolerates no taint, an install job included, waits for a worker,
   and one that stays on a worker keeps it from being released.
 
+## NVIDIA Run:ai
+
+Run:ai supports RKE2 with the GPU Operator, which is what this cluster is. Two
+scripts in `runai/`, beside `app/`, do the rest on a running cluster. Each runs
+on the controller node as the user of the run, fed through `pw ssh` from a
+checkout of this repository:
+
+```bash
+pw ssh <cluster> 'bash -s' < workflows/slurm-k8s/runai/prepare.sh
+pw ssh <cluster> 'umask 077; cat > ~/.runai-ngc-key' < <file with the NGC API key>
+pw ssh <cluster> 'bash -s -- ~/.runai-ngc-key <administrator email>' < workflows/slurm-k8s/runai/install.sh
+```
+
+- **`prepare.sh`** installs what Run:ai asks of a cluster and needs no NVIDIA
+  credential: HAProxy's ingress controller on the controller node's ports 80 and
+  443, the kube-prometheus-stack, a certificate authority with a certificate for
+  `runai.<public address>.sslip.io` (Run:ai refuses an IP address; pass another
+  name as the argument), and the namespaces and secrets Run:ai's charts read them
+  from. All of its pods run on the controller node. Run on canary.parallel.works
+  (December 2026): 35 s, after which the name answered from outside under the new
+  certificate. The authority is kept in `/var/lib/slurm-k8s/runai-ca` and copied
+  to `~/pw/jobs/<run>/k8s/runai-ca.crt`: browsers have to trust it.
+- **`install.sh`** installs Run:ai itself, self-hosted: the control plane and the
+  cluster's services on the controller node, a project with one GPU, and a
+  training workload that has to run on a node a SLURM job provides. It needs an
+  NGC API key of an organization entitled to Run:ai: the chart repository and the
+  images refuse everyone else. **It has not been run**: it was written from
+  Run:ai's documentation without such a key, and stops at the repository with
+  any other.
+
+For Run:ai, start the run with the GPU pool first and **Keep GPU nodes for pods
+that ask for a GPU** off (the section above), on a controller with the 20 CPUs
+and 32 GB Run:ai's documentation asks for its services and a control plane
+together. TCP port 443 of the controller must be open to the browsers that use
+Run:ai, to the controller's own public address and to the address the compute
+nodes leave the network from: Run:ai's services call each other at the public
+name.
+
 ## Requirements
 
 A SLURM cluster whose controller and compute nodes have `sudo` without a

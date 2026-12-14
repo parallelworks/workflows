@@ -78,6 +78,12 @@ because the platform hydrates only `compute-clusters` inputs — a `compute-reso
 input reaches the workflow as a raw string, leaving `.ip` empty so `ssh.remoteHost`
 steps run on the workspace instead of the cluster.
 
+A platform that resolves a `compute-resources` input itself takes only the `pw://`
+URI (`pw://<name>` for a Kubernetes cluster) and refuses the object with
+`workflow_run_inputs_invalid` (canary.parallel.works, December 2026). The runner
+launches with the object and, on that refusal, once more with the URI in its
+place, so the same test file serves both.
+
 The runner never probes the endpoint URL. **Checking that the endpoint is healthy is
 the workflow's responsibility**: every `wait_for_endpoint` job calls the
 `wait_for_endpoint` subworkflow, which probes the listed URL with the run's

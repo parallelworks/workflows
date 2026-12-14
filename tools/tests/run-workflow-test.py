@@ -430,14 +430,42 @@ def fill_secrets(test):
     return missing
 
 
+def resource_as_uri(inputs):
+    # The inputs with every resource object replaced by its pw:// URI, or None when
+    # they hold no such object
+    found = False
+
+    def walk(value):
+        nonlocal found
+        if isinstance(value, dict):
+            if "uri" in value and ("$type" in value or value.get("type") == "kubernetes"):
+                found = True
+                return value["uri"]
+            return {k: walk(v) for k, v in value.items()}
+        return value
+
+    converted = walk(inputs)
+    return converted if found else None
+
+
 def launch(test, run_name):
-    fd, tmp = tempfile.mkstemp(suffix=".json")
-    with os.fdopen(fd, "w") as f:
-        json.dump(test.inputs, f)
-    try:
-        r = pw("workflows", "run", str(test.yaml), "-i", tmp, "-o", "json", "--name", run_name, timeout=180)
-    finally:
-        os.unlink(tmp)
+    def submit(inputs):
+        fd, tmp = tempfile.mkstemp(suffix=".json")
+        with os.fdopen(fd, "w") as f:
+            json.dump(inputs, f)
+        try:
+            return pw("workflows", "run", str(test.yaml), "-i", tmp, "-o", "json", "--name", run_name, timeout=180)
+        finally:
+            os.unlink(tmp)
+
+    r = submit(test.inputs)
+    # A platform that resolves a compute-resources input itself refuses the object
+    # the others need and asks for the URI (canary.parallel.works, December 2026)
+    if r.returncode != 0 and "takes a pw:// URI" in (r.stderr or r.stdout):
+        as_uri = resource_as_uri(test.inputs)
+        if as_uri is not None:
+            log("  the platform takes the resource as a pw:// URI, not as an object: launching again with it")
+            r = submit(as_uri)
     if r.returncode != 0:
         raise RuntimeError(f"launch failed: {(r.stderr or r.stdout).strip()[:300]}")
     data = parse_json(r.stdout)

@@ -246,6 +246,25 @@ control plane.
   `kube-state-metrics`; the node exporter is a daemonset that tolerates everything.
 - **The controller with all of that** (RKE2, the GPU Operator, the autoscaler, the
   ingress controller and the Prometheus stack) had 2.2 CPUs and 5.5 GiB requested.
+- **`workflows/slurm-k8s/runai/prepare.sh` does the above on a running cluster** in
+  35 s, with a certificate authority, a certificate for `runai.<address with
+  dashes>.sslip.io` and its wildcard, and the secrets under the names Run:ai's
+  documentation gives (`runai-backend-tls` and `runai-ca-cert` in `runai-backend`;
+  `runai-cluster-domain-tls-secret`, `runai-cluster-domain-star-tls-secret` and a
+  labelled `runai-ca-cert` in `runai`). The ingress controller's default
+  certificate (`controller.defaultTLSSecret`) is the same one, so the name answers
+  404 under it before Run:ai exists, which is the script's own check.
+- **Run:ai itself takes an NGC API key of an entitled organization**: without one
+  `helm repo add https://helm.ngc.nvidia.com/nvidia/runai` answers `401
+  Unauthorized`, and the images are on `nvcr.io` behind the same key (pull secret
+  `runai-reg-creds`). `runai/install.sh` is the installation written from the
+  documentation and the API reference (charts `runai/control-plane` and
+  `runai/runai-cluster`, `global.tolerations` and a required `global.affinity` on
+  `node-role.kubernetes.io/runai-system` to keep both on the controller, a token
+  from `POST /api/v2/token` with the administrator's password, `POST
+  /api/v1/clusters`, `GET /api/v1/clusters/<uuid>/cluster-install-info`, `POST
+  /api/v1/org-unit/projects`, `POST /api/v1/workloads/trainings`). It has not been
+  run past the repository's refusal of a key that is not one.
 
 ## Timeline on the cloud cluster (idle time 2 min)
 
@@ -280,4 +299,29 @@ after the cluster's script ended.
   until the cluster is destroyed.
 - **The network's firewall decides who reaches port 6443**: by default only 22 is
   open from outside the cluster's network (`firewallRules` of the cloud account's
-  network).
+  network, changed with a `PATCH` that also carries the network's `regions`; the
+  security group follows within seconds). A node that calls its own public address
+  comes back in from outside too: a rule has to admit that address, and the NAT
+  address of the compute nodes, for anything in the cluster that uses a public
+  name (Run:ai's services).
+- **Who calls the API server from the platform** (canary.parallel.works,
+  2026-12-14, the SYNs on port 6443 during a series of Kubernetes workflow runs):
+  the user workspace's address for every `kubectl` of a workflow's jobs, and one
+  other address for the platform's own calls (the cluster's CPUs and memory on the
+  Kubernetes page). The address the platform provisions controllers from never
+  called it.
+- **Verified end to end on RKE2** (2026-12-14): with the cluster registered and the
+  run started with its name, `connect_platform` wrote the registration's ID as the
+  audience, the API server accepted the run's token ten seconds later as
+  `https://canary.parallel.works/api/oidc#user:<user>` in
+  `parallelworks:cluster-admins`, and within a minute of port 6443 opening the
+  platform listed the cluster's CPUs and the job completed. The repository's
+  Kubernetes workflows then ran on it unchanged (`tests/*k8s*/slurmk8s*.csv` of
+  mlflow, openvscode, jupyterlab and the others): their pods make the autoscaler
+  start a node, which fits their 600 s wait for the deployment when the instance
+  boots in about five minutes, and a pod that asks for `nvidia.com/gpu` lands on a
+  GPU pool's node without a toleration in the workflow.
+- **The certificate authority can be carried to a controller provisioned anew**:
+  `/var/lib/slurm-k8s/server-ca` copied there (root, mode 600) before the first run
+  made RKE2 serve the certificate the registration already trusted, so a cluster
+  moved to another cloud network kept its registration with its fixed address.

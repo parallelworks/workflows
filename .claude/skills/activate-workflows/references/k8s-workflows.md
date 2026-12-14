@@ -149,7 +149,9 @@ copy the closest example from §1 and change the image, port and args, the hidde
   kubernetes one, and a bare string leaves `.ip` empty so `ssh.remoteHost` steps run
   on the workspace. The exact JSON and why are in
   [activate-platform.md §2](activate-platform.md#2-resources); the test runner builds
-  both objects for you (§5).
+  both objects for you (§5). canary.parallel.works (December 2026) wants the URI
+  instead, `"resource": "pw://<cluster>"`, and refuses the object; the runner falls
+  back to it.
 
 ```bash
 python3 tools/tests/run-workflow-test.py --emit workflows/mlflow/tests/k8s/k3sgpu.json > inputs.json

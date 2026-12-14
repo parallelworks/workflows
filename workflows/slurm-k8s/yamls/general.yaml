@@ -30,6 +30,7 @@ jobs:
           kubernetes_autoscaler_image="${{ inputs.kubernetes.autoscaler_image }}"
           kubernetes_gpu_operator_version="${{ inputs.kubernetes.gpu_operator_version }}"
           kubernetes_schedule_on_controller="${{ inputs.kubernetes.schedule_on_controller }}"
+          kubernetes_reserve_gpu_nodes="${{ inputs.kubernetes.reserve_gpu_nodes }}"
           kubernetes_api_address="${{ inputs.kubernetes.api_address }}"
           EOF
           sed -i '/=\s*$\|=undefined\s*$/d' inputs.sh
@@ -184,6 +185,12 @@ jobs:
             label: Run pods on the controller node
             description: Off keeps the controller node for the control plane, so every pod waits for a worker.
             default: false
+          reserve_gpu_nodes:
+            type: boolean
+            label: Keep GPU nodes for pods that ask for a GPU
+            description: With a pool that has no GPUs, the nodes of a GPU pool take no other pod. Turn it off for a scheduler that shares GPUs between pods, such as NVIDIA Run:ai.
+            tooltip: The GPU pools' nodes are tainted nvidia.com/gpu=present:NoSchedule, which a pod with nvidia.com/gpu in its resources tolerates by itself. A pod that asks for a fraction of a GPU in an annotation does not, and could not use those nodes.
+            default: true
           api_address:
             type: string
             label: Public address of the API server

@@ -199,6 +199,7 @@ fi
 python3 "${app_dir}/pools.py" render --workers workers.json --state-dir "${state_dir}" \
     --server-url "https://${private_ip}:9345" --job-prefix "${job_prefix}" \
     --address "127.0.0.1:${provider_port}" --kubectl "${rke2_data}/bin/kubectl" \
+    --reserve-gpus "${kubernetes_reserve_gpu_nodes:-true}" \
     --definition "${state_dir}/cluster-definition.json" --catalog "${state_dir}/instance-types.json" \
     || fail "Could not prepare the worker pools"
 

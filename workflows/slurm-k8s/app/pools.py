@@ -141,8 +141,10 @@ def render(args):
         pool["shape"], sources[pool["id"]] = node_shape(pool, slurm_facts(pool["partition"]), definition, catalog)
     # With a pool that has no GPUs to take the rest, the nodes of a GPU pool are kept
     # for the pods that ask for one: those get the toleration from the API server
-    # (ExtendedResourceToleration), whatever created them
-    reserve_gpus = any(GPU not in pool["shape"] for pool in pools)
+    # (ExtendedResourceToleration), whatever created them. A pod that asks for a
+    # fraction of a GPU in an annotation does not, which is why the form can turn
+    # this off.
+    reserve_gpus = args.reserve_gpus == "true" and any(GPU not in pool["shape"] for pool in pools)
     for pool in pools:
         gpus = pool["shape"].get(GPU)
         labels = [f"slurm.parallel.works/pool={pool['id']}", f"slurm.parallel.works/partition={pool['partition']}"]
@@ -205,6 +207,7 @@ def main():
             command.add_argument("--job-prefix", required=True)
             command.add_argument("--address", required=True)
             command.add_argument("--kubectl", required=True)
+            command.add_argument("--reserve-gpus", default="true")
             command.add_argument("--definition", default="")
             command.add_argument("--catalog", default="")
     args = parser.parse_args()

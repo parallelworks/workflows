@@ -38,6 +38,8 @@ STARTING_STATES = {"PENDING", "CONFIGURING", "REQUEUED", "REQUEUE_FED", "REQUEUE
 POOL_LABEL = "slurm.parallel.works/pool"
 JOB_LABEL = "slurm.parallel.works/job-id"
 GPU_LABEL = "slurm.parallel.works/gpu"
+# What NVIDIA's GPU Operator labels a GPU node with, and what GPU workloads select
+GPU_PRESENT_LABEL = "nvidia.com/gpu.present"
 GPU_RESOURCE = "nvidia.com/gpu"
 # RKE2 gives a node the provider ID rke2://<node name>
 PROVIDER_ID = "rke2://"
@@ -215,6 +217,7 @@ class Provider(pb_grpc.CloudProviderServicer):
         if str(shape.get(GPU_RESOURCE, "0")) not in ("0", ""):
             resources[GPU_RESOURCE] = str(shape[GPU_RESOURCE])
             labels[GPU_LABEL] = "true"
+            labels[GPU_PRESENT_LABEL] = "true"
         for key, value in labels.items():
             node.metadata.labels[key] = value
         node.spec.providerID = PROVIDER_ID + name

@@ -94,7 +94,8 @@ in the usual way, by an administrator sharing a namespace with a group.
   class. It uses the NVIDIA driver a node's image already has. When another pool
   has no GPUs, the GPU pool's nodes are tainted
   `nvidia.com/gpu=present:NoSchedule` and kept for the pods that ask for a GPU,
-  which get the toleration from the API server.
+  which get the toleration from the API server (unless **Keep GPU nodes for pods
+  that ask for a GPU** is off).
 - **Storage**: the default storage class, `shared`, keeps each volume in a
   directory under the run's directory on the shared filesystem, so a volume
   outlives the worker that used it and is reachable from every node. It is
@@ -126,8 +127,9 @@ used.
 - **Connection to ACTIVATE**: the cluster's name on the platform. The cluster ID
   is only for a user who cannot look the name up.
 - **Kubernetes**: the RKE2 version and the autoscaler image (same Kubernetes
-  minor version), the GPU Operator's version, pods on the controller node, the
-  API server's public address.
+  minor version), the GPU Operator's version, pods on the controller node,
+  whether GPU nodes are kept for pods that ask for a GPU, the API server's public
+  address.
 
 ## How it works
 

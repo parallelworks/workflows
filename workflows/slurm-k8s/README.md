@@ -17,7 +17,8 @@ cluster.
 2. Run this workflow on it with at least one worker pool (a partition and the
    most nodes it may hold). The run stays open for as long as the cluster serves;
    its `kubernetes` job shows nodes joining and leaving.
-3. Connect it to the platform, once per start of the SLURM cluster (below).
+3. Connect it to the platform, once for as long as the controller keeps its
+   address and its disk (below).
 4. Run Kubernetes workflows on it, or use `kubectl` after `pw kube auth <name>`.
 
 **Cancel the run to remove the cluster.** The cancel stops the autoscaler, cancels
@@ -56,11 +57,16 @@ cluster is registered. So the order is:
    restart), checks that a token of its own is accepted, and reports when the
    platform reaches the cluster.
 
-The registration holds for every run on the same start of the SLURM cluster:
-the address does not change and the certificate authority is kept on the
-controller. A DNS name that follows the controller (form input **Public address
-of the API server**) keeps the registration's endpoint valid when the
-controller's address changes.
+The registration holds for as long as the controller keeps its public address
+and its disk, where the certificate authority is: every run in between serves
+the same endpoint and certificate. What a stop and start of a cloud cluster
+keeps depends on the platform. On canary.parallel.works (December 2026) the
+controller keeps its disk and gets a new address, unless the cluster's
+definition names a fixed one (`ipAddress`, an IP resource of the platform);
+destroying the cluster loses both. After a change, edit the registration with
+the values the run prints: the cluster's ID stays. A DNS name that follows the
+controller (form input **Public address of the API server**) saves the edit of
+the endpoint.
 
 The run creates what the platform asks of a cluster: the binding of the group
 `parallelworks:cluster-admins` to `cluster-admin`, through which organization

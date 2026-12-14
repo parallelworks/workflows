@@ -7,22 +7,35 @@ app_dir="${run_dir}/workflows/slurm-k8s/app"
 # On the shared filesystem: the worker jobs read the agent's files from it
 state_dir="${run_dir}/k8s"
 volumes_dir="${state_dir}/volumes"
+# The release's tarball, checksums and install script, for the controller and the workers
+artifacts_dir="${state_dir}/artifacts"
 export KUBECONFIG="${state_dir}/kubeconfig"
 
-K3S=/usr/local/bin/k3s
-# Which run the Kubernetes on this node belongs to. Outside k3s's own directories:
+# Where the release's tarball installs
+RKE2=/usr/local/bin/rke2
+rke2_data=/var/lib/rancher/rke2
+# Which run the Kubernetes on this node belongs to. Outside RKE2's own directories:
 # it has to outlive an uninstall that did not finish, so that the next teardown,
 # and the next run's preflight, still know there is something of that run to remove
 owner_file=/var/lib/slurm-k8s/owner
-auth_config=/etc/rancher/k3s/authentication.yaml
+auth_config=/etc/rancher/rke2/authentication.yaml
+network_manager_conf=/etc/NetworkManager/conf.d/rke2-canal.conf
 provider_unit=slurm-k8s-autoscaler
 # Outlives a run on purpose (main.sh): the API server's certificate authority
 ca_store=/var/lib/slurm-k8s/server-ca
+# Root's copy of what it installs from: root may not read the shared filesystem
+install_stage=/var/lib/slurm-k8s/install
 provider_port=8086
+helm_version=v3.22.2
 job_prefix="k8s-${PW_RUN_SLUG}"
 
+# RKE2 unpacks kubectl with its other binaries at the server's first start
 kubectl() {
-    "${K3S}" kubectl "$@"
+    "${rke2_data}/bin/kubectl" "$@"
+}
+
+helm() {
+    "${state_dir}/bin/helm" "$@"
 }
 
 # Read with sudo, like the unit file in teardown.sh: neither depends on the mode
@@ -48,8 +61,7 @@ platform_issuer() {
 # replaced without a restart. Usernames and groups arrive as the apiserver flags of the
 # platform's documentation would deliver them.
 write_auth_config() {
-    local audience=$1 tmp
-    tmp=$(mktemp)
+    local audience=$1
     {
         echo "apiVersion: apiserver.config.k8s.io/v1"
         echo "kind: AuthenticationConfiguration"
@@ -71,12 +83,31 @@ write_auth_config() {
             echo "        claim: groups"
             echo "        prefix: \"parallelworks:\""
         fi
-    } > "${tmp}"
-    sudo install -m 600 "${tmp}" "${auth_config}.new"
-    sudo mv "${auth_config}.new" "${auth_config}"
-    rm -f "${tmp}"
+    # Written in place: RKE2 mounts this one file into the API server's pod, where a
+    # file moved over it would never show
+    } | sudo tee "${auth_config}" > /dev/null
+    sudo chmod 600 "${auth_config}"
 }
 
 auth_config_audience() {
     sudo sed -n '/audiences:/{n;s/^[[:space:]]*-[[:space:]]*//;s/"//g;p}' "${auth_config}" 2> /dev/null
+}
+
+# Removes RKE2 from this node with the release's own scripts: the copies main.sh
+# took from the tarball, which are whole even when the installation was cut short,
+# else the installed ones. Safe to repeat.
+uninstall_rke2() {
+    local copies=$1 log=${2:-/dev/null} scripts
+    scripts=$(dirname "${RKE2}")
+    if [ -s "${copies}/rke2-uninstall.sh" ] && [ -s "${copies}/rke2-killall.sh" ]; then
+        # Run from root's own copy: root may not read the shared filesystem
+        scripts=${install_stage}/uninstall
+        sudo install -d -m 700 "${install_stage}" "${scripts}"
+        for script in rke2-uninstall.sh rke2-killall.sh; do
+            sudo tee "${scripts}/${script}" < "${copies}/${script}" > /dev/null
+            sudo chmod 700 "${scripts}/${script}"
+        done
+    fi
+    sudo test -x "${scripts}/rke2-uninstall.sh" || return 0
+    sudo "${scripts}/rke2-uninstall.sh" >> "${log}" 2>&1
 }

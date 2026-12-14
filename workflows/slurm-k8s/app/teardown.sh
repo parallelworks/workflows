@@ -49,36 +49,32 @@ for attempt in $(seq 1 30); do
 done
 
 if [ "${owner}" == "${slug}" ]; then
-    # A step cancelled during the installation leaves the root install script running,
-    # and what it writes after an uninstall would stay
+    # A step cancelled during the installation leaves what it ran as root running,
+    # and what that writes after an uninstall would stay
     waited=0
-    while sudo pgrep -f "[s]h ${target_dir}/k8s/install.sh" > /dev/null && [ ${waited} -lt 300 ]; do
+    while sudo pgrep -f "[s]h ${install_stage}/install.sh|[d]nf install -y ${install_stage}/" > /dev/null && [ ${waited} -lt 300 ]; do
         sleep 5
         waited=$((waited + 5))
     done
-    if [ -x /usr/local/bin/k3s-uninstall.sh ]; then
-        sudo /usr/local/bin/k3s-uninstall.sh > /dev/null 2>&1
-    else
-        # The installation was cut short before it wrote its uninstall script: k3s
-        # never ran, and this is what the script lays down up to that point
-        sudo rpm -e k3s-selinux 2> /dev/null
-        sudo rm -f /etc/yum.repos.d/rancher-k3s-common*.repo /usr/local/bin/k3s-killall.sh \
-            /etc/systemd/system/k3s.service /etc/systemd/system/k3s.service.env
-        for link in kubectl crictl ctr; do
-            [ "$(readlink "/usr/local/bin/${link}")" != "k3s" ] || sudo rm -f "/usr/local/bin/${link}"
-        done
-        sudo rm -rf "${K3S}" /var/lib/rancher/k3s /var/lib/kubelet /run/k3s
-        sudo systemctl daemon-reload
+    log=/dev/null
+    [ -z "${target_dir}" ] || [ ! -d "${target_dir}/k8s" ] || log="${target_dir}/k8s/uninstall.log"
+    uninstall_rke2 "${target_dir}/k8s/uninstall" "${log}"
+    # What RKE2's uninstall script does not know of
+    sudo rm -rf /etc/rancher/rke2 /etc/rancher/node /run/k3s "${install_stage}"
+    if sudo test -e "${network_manager_conf}"; then
+        sudo rm -f "${network_manager_conf}"
+        sudo systemctl reload NetworkManager 2> /dev/null
     fi
-    # What the uninstall script leaves: the node's k3s password and the empty parents
-    sudo rm -rf /etc/rancher/k3s /etc/rancher/node
-    sudo rmdir /etc/rancher /var/lib/rancher 2> /dev/null
+    # What the uninstall leaves empty, and the pod network's chains without rules
+    sudo rmdir /etc/rancher /var/lib/rancher /opt/cni 2> /dev/null
+    sudo iptables -t nat -X FLANNEL-POSTRTG 2> /dev/null
+    sudo iptables -t filter -X FLANNEL-FWD 2> /dev/null
 fi
 
 if [ -n "${target_dir}" ] && [ -d "${target_dir}/k8s" ]; then
     sudo rm -rf "${target_dir}/k8s/volumes"
     rm -rf "${target_dir}/k8s/kubeconfig" "${target_dir}/k8s/agent-token" "${target_dir}/k8s/autoscaler/tls" \
-        "${target_dir}/k8s/bin" "${target_dir}/k8s/rpms" "${target_dir}/k8s"/agent-*.yaml
+        "${target_dir}/k8s/bin" "${target_dir}/k8s/rpms" "${target_dir}/k8s/artifacts" "${target_dir}/k8s"/agent-*.yaml
 fi
 { set +x; } 2> /dev/null
 
@@ -87,12 +83,17 @@ left=""
 ! pgrep -f "[j]ournalctl -u ${provider_unit} --follow" > /dev/null || [ "${owner}" != "${slug}" ] || left="${left} the provider's log follower"
 ! sudo grep -qs "(run ${slug})" "${unit_file}" || left="${left} ${provider_unit}.service"
 if [ "${owner}" == "${slug}" ]; then
-    ! pgrep -f "${K3S} (server|agent)" > /dev/null || left="${left} k3s processes"
-    for path in "${K3S}" /etc/rancher/k3s /var/lib/rancher/k3s /etc/systemd/system/k3s.service; do
+    ! pgrep -f "${RKE2} (server|agent)" > /dev/null || left="${left} RKE2 processes"
+    ! pgrep -f "${rke2_data}/data/[^/]*/bin/containerd-shim" > /dev/null || left="${left} containers"
+    for path in "${RKE2}" /etc/rancher/rke2 "${rke2_data}" /var/lib/kubelet /run/k3s /usr/local/lib/systemd/system/rke2-server.service "${network_manager_conf}"; do
         ! sudo test -e "${path}" || left="${left} ${path}"
     done
-    # Only a clean node gives up the mark of whose cluster it carried
-    [ -n "${left}" ] || sudo rm -f "${owner_file}"
+    # Only a clean node gives up the mark of whose cluster it carried, and with it
+    # the scripts that remove the rest
+    if [ -z "${left}" ]; then
+        sudo rm -f "${owner_file}"
+        [ -z "${target_dir}" ] || rm -rf "${target_dir}/k8s/uninstall"
+    fi
 fi
 if [ -n "${left}" ]; then
     echo "::error title=Error::The Kubernetes cluster of run ${slug} on $(hostname -s) was not removed completely:${left}. Run 'bash ${app_dir}/teardown.sh ${slug}' in ${run_dir} there"

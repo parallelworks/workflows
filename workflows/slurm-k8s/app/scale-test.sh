@@ -1,12 +1,16 @@
 #!/bin/bash
-# Proves the elasticity end to end: a pod that only a worker node can run makes the
-# autoscaler submit a SLURM job, runs on the node that job provides, and once it is
-# gone the node is released and its job leaves the queue.
+# Proves the elasticity end to end: a pod for the first worker pool makes the
+# autoscaler submit a SLURM job and runs on the node that job provides, where it
+# sees a GPU when the pool has them; once it is gone the node is released and its
+# job leaves the queue.
 set -o pipefail
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source inputs.sh
 source workflows/slurm-k8s/app/lib.sh
 pod="scale-test-${PW_RUN_SLUG}"
+image=rancher/mirrored-library-busybox:1.38.0
+# nvidia-smi needs libraries the image above does not have
+gpu_image=nvcr.io/nvidia/cuda:13.4.3-base-ubi9
 
 fail() {
     echo "::error title=Error::$1"
@@ -17,6 +21,19 @@ fail() {
     exit 1
 }
 
+# The pool that grows first; where its nodes have GPUs the pod has to see one
+read -r pool gpus < <(python3 -c 'import json, sys; pool = json.load(open(sys.argv[1]))["pools"][0]; print(pool["id"], pool["shape"].get("nvidia.com/gpu", 0))' "${state_dir}/autoscaler/config.json")
+[ -n "${pool}" ] || fail "Could not read the worker pools from ${state_dir}/autoscaler/config.json"
+runtime_class=""
+gpu_limit=""
+command='echo running on $(hostname) with $(nproc) CPUs && sleep 20'
+if [ "${gpus:-0}" != "0" ]; then
+    runtime_class="runtimeClassName: nvidia"
+    gpu_limit="limits: {nvidia.com/gpu: 1}"
+    image=${gpu_image}
+    command='echo running on $(hostname) with $(nproc) CPUs && nvidia-smi -L && sleep 20'
+fi
+
 kubectl apply -f - <<HERE || fail "Could not create the test pod"
 apiVersion: v1
 kind: Pod
@@ -25,21 +42,18 @@ metadata:
   namespace: default
 spec:
   restartPolicy: Never
-  affinity:
-    nodeAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        nodeSelectorTerms:
-          - matchExpressions:
-              - key: slurm.parallel.works/pool
-                operator: Exists
+  ${runtime_class}
+  nodeSelector:
+    slurm.parallel.works/pool: ${pool}
   containers:
     - name: test
-      image: rancher/mirrored-library-busybox:1.38.0
-      command: ["sh", "-c", "echo running on \$(hostname) with \$(nproc) CPUs; sleep 20"]
+      image: ${image}
+      command: ["sh", "-c", "${command}"]
       resources:
         requests:
           cpu: 500m
           memory: 256Mi
+        ${gpu_limit}
 HERE
 
 budget=$(((autoscaling_node_start_timeout_minutes + 5) * 60))
@@ -62,7 +76,6 @@ echo "$(date) The test pod ran on ${node}: SLURM job ${job} on ${host}"
 kubectl delete pod "${pod}" --wait=false
 
 # A pool at its minimum keeps its nodes: there the test ends with the pod
-pool=$(kubectl get node "${node}" -o jsonpath='{.metadata.labels.slurm\.parallel\.works/pool}' 2> /dev/null)
 minimum=$(python3 -c 'import json, sys; print(next((p.get("min_nodes", 0) for p in json.load(open(sys.argv[1]))["pools"] if p["id"] == sys.argv[2]), 0))' "${state_dir}/autoscaler/config.json" "${pool}")
 if [ "$(kubectl get nodes -l "slurm.parallel.works/pool=${pool}" --no-headers 2> /dev/null | wc -l)" -le "${minimum:-0}" ]; then
     echo "::notice::Scaling works: the test pod ran on ${node} (${host}), the node of SLURM job ${job}. Pool ${pool} keeps at least ${minimum} nodes, so this one stays."

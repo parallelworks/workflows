@@ -3,7 +3,7 @@
 
 A node group is a worker pool: one SLURM partition. A node is one exclusive
 single-node job in it, named <job_prefix>-<pool>, whose script (worker.sh) runs
-a k3s agent that registers as slurm-<pool>-<job id>. The autoscaler decides when
+an RKE2 agent that registers as slurm-<pool>-<job id>. The autoscaler decides when
 a pool grows and which node goes; this service only turns those decisions into
 sbatch and scancel, and reports the jobs back as the pool's instances.
 """
@@ -39,7 +39,9 @@ POOL_LABEL = "slurm.parallel.works/pool"
 JOB_LABEL = "slurm.parallel.works/job-id"
 GPU_LABEL = "slurm.parallel.works/gpu"
 GPU_RESOURCE = "nvidia.com/gpu"
-NODE_ID = re.compile(r"^(?:k3s://)?slurm-(?P<pool>.+)-(?P<job>\d+)$")
+# RKE2 gives a node the provider ID rke2://<node name>
+PROVIDER_ID = "rke2://"
+NODE_ID = re.compile(r"^(?:rke2://)?slurm-(?P<pool>.+)-(?P<job>\d+)$")
 
 # cloudprovider.OtherErrorClass: a failure that is not the cloud running out of capacity
 OTHER_ERROR_CLASS = 99
@@ -200,7 +202,7 @@ class Provider(pb_grpc.CloudProviderServicer):
             "kubernetes.io/hostname": name,
             "kubernetes.io/os": "linux",
             "kubernetes.io/arch": shape.get("arch", "amd64"),
-            "node.kubernetes.io/instance-type": "k3s",
+            "node.kubernetes.io/instance-type": "rke2",
             POOL_LABEL: pool["id"],
             "slurm.parallel.works/partition": pool["partition"],
         }
@@ -215,7 +217,7 @@ class Provider(pb_grpc.CloudProviderServicer):
             labels[GPU_LABEL] = "true"
         for key, value in labels.items():
             node.metadata.labels[key] = value
-        node.spec.providerID = "k3s://" + name
+        node.spec.providerID = PROVIDER_ID + name
         for taint in pool.get("taints", []):
             node.spec.taints.add(key=taint["key"], value=taint["value"], effect=taint["effect"])
         for key, value in resources.items():
@@ -357,13 +359,13 @@ class Provider(pb_grpc.CloudProviderServicer):
         for job_id, job in sorted(self.live_jobs(pool["id"], context).items()):
             creating = job["state"] in STARTING_STATES
             instances.append(pb.Instance(
-                id="k3s://" + self.node_name(pool["id"], job_id),
+                id=PROVIDER_ID + self.node_name(pool["id"], job_id),
                 status=pb.InstanceStatus(
                     instanceState=pb.InstanceStatus.instanceCreating if creating else pb.InstanceStatus.instanceRunning),
             ))
         for job_id, record in sorted(self.state.failed(pool["id"]).items()):
             instances.append(pb.Instance(
-                id="k3s://" + self.node_name(pool["id"], job_id),
+                id=PROVIDER_ID + self.node_name(pool["id"], job_id),
                 status=pb.InstanceStatus(
                     instanceState=pb.InstanceStatus.instanceCreating,
                     errorInfo=pb.InstanceErrorInfo(

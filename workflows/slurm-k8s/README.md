@@ -7,7 +7,9 @@ worker; a worker that nothing needs has its job cancelled. SLURM's own elasticit
 therefore starts and stops the cloud instances, and an idle cluster costs the
 controller only. Connected to ACTIVATE, the cluster runs the Kubernetes workflows
 of this repository (`workflows/mlflow/yamls/k8s.yaml`, the `general_k8s.yaml`
-variants) like any other.
+variants) like any other. The distribution is [RKE2](https://docs.rke2.io), with
+NVIDIA's GPU Operator on the GPU nodes, which is what NVIDIA Run:ai asks of a
+cluster.
 
 ## Using it
 
@@ -55,11 +57,9 @@ cluster is registered. So the order is:
 
 The registration holds for every run on the same start of the SLURM cluster:
 the address does not change and the certificate authority is kept on the
-controller. A cloud cluster gets a new IP address and a new disk every time it
-starts, so the first run after a start has another endpoint and another CA
-certificate: edit the registration with the two values that run prints. The
-cluster's ID stays. A DNS name that follows the controller (form input **Public
-address of the API server**) saves the endpoint edit, not the certificate's.
+controller. A DNS name that follows the controller (form input **Public address
+of the API server**) keeps the registration's endpoint valid when the
+controller's address changes.
 
 The run creates what the platform asks of a cluster: the binding of the group
 `parallelworks:cluster-admins` to `cluster-admin`, through which organization
@@ -69,16 +69,18 @@ in the usual way, by an administrator sharing a namespace with a group.
 
 ## What the cluster is
 
-- **Control plane**: [k3s](https://k3s.io) on the controller node, as a systemd
-  service. The node is tainted, so only the cluster's own services run there
-  (unless **Run pods on the controller node** is on).
+- **Control plane**: an RKE2 server on the controller node, as a systemd
+  service, installed from the release's tarball. The node is tainted, so only
+  the cluster's own services run there (unless **Run pods on the controller
+  node** is on). RKE2's ingress controller and volume snapshot controller are
+  left out.
 - **Workers**: one exclusive single-node SLURM job per node, named
-  `k8s-<run>-<pool>`. Its script installs a k3s agent from the run's directory on
-  the shared filesystem (nothing is downloaded on the node) and holds the node
-  while the agent runs. The node registers as `slurm-<pool>-<job id>` with the
-  labels `slurm.parallel.works/pool`, `/partition`, `/job-id` and `/hostname`.
-  A guard unit outside the job removes the agent, its pods and its files as soon
-  as the job is gone, however it ended.
+  `k8s-<run>-<pool>`. Its script installs an RKE2 agent from the run's directory
+  on the shared filesystem (the node downloads only container images) and holds
+  the node while the agent runs. The node registers as `slurm-<pool>-<job id>`
+  with the labels `slurm.parallel.works/pool`, `/partition`, `/job-id` and
+  `/hostname`. A guard unit outside the job removes the agent, its pods and its
+  files as soon as the job is gone, however it ended.
 - **Scaling**: the Kubernetes [Cluster Autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler),
   with its external gRPC cloud provider served by `app/autoscaler/provider.py` on
   the controller. The autoscaler decides, by simulating the scheduler, whether a
@@ -87,11 +89,12 @@ in the usual way, by an administrator sharing a namespace with a group.
   node" into `scancel`. A pod that no pool's node could ever run starts nothing.
   The first pool listed that fits is grown first.
 - **GPUs**: a pool whose nodes have GPUs (by the platform's catalog or SLURM's
-  `Gres`) gets NVIDIA's device plugin, so its nodes offer `nvidia.com/gpu`; the
-  nodes need the NVIDIA container runtime, which k3s finds by itself and serves
-  as the `nvidia` runtime class. When another pool has no GPUs, the GPU pool's
-  nodes are tainted `nvidia.com/gpu=present:NoSchedule` and kept for the pods
-  that ask for a GPU, which get the toleration from the API server.
+  `Gres`) gets NVIDIA's [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/),
+  which makes its nodes offer `nvidia.com/gpu` and provides the `nvidia` runtime
+  class. It uses the NVIDIA driver a node's image already has. When another pool
+  has no GPUs, the GPU pool's nodes are tainted
+  `nvidia.com/gpu=present:NoSchedule` and kept for the pods that ask for a GPU,
+  which get the toleration from the API server.
 - **Storage**: the default storage class, `shared`, keeps each volume in a
   directory under the run's directory on the shared filesystem, so a volume
   outlives the worker that used it and is reachable from every node. It is
@@ -118,11 +121,13 @@ used.
   (SLURM's suspend time comes on top before the instance stops), the minutes a
   worker may take to join before its job is cancelled and its pool passed over
   for a while, and **Test scaling at start**, which runs a short pod on a new
-  worker and waits for the worker's release.
+  worker of the first pool, asking for a GPU when the pool has them, and waits
+  for the worker's release.
 - **Connection to ACTIVATE**: the cluster's name on the platform. The cluster ID
   is only for a user who cannot look the name up.
-- **Kubernetes**: the k3s version and the autoscaler image (same Kubernetes minor
-  version), pods on the controller node, the API server's public address.
+- **Kubernetes**: the RKE2 version and the autoscaler image (same Kubernetes
+  minor version), the GPU Operator's version, pods on the controller node, the
+  API server's public address.
 
 ## How it works
 
@@ -133,12 +138,14 @@ Every job runs on the controller node.
    the tools, no other Kubernetes there, free ports, and that SLURM accepts a
    worker job in every pool (`sbatch --test-only`). A run that fails here has
    touched nothing.
-2. **kubernetes** (`app/main.sh`) starts the guard, installs the k3s server, the
-   storage class, the platform's role bindings, the provider (a systemd service
-   of the user) and the autoscaler, then checks them every minute and streams the
-   provider's log. Five checks without one of them end the run in error. Its
-   cleanup (`app/teardown.sh`) removes everything, and says so or names what it
-   could not remove.
+2. **kubernetes** (`app/main.sh`) starts the guard, downloads the RKE2 release
+   once for the controller and the workers, installs the server, the storage
+   class, the platform's role bindings, the GPU Operator when a pool has GPUs,
+   the provider (a systemd service of the user) and the autoscaler, then checks
+   them every minute and streams the provider's log. Five checks without one of
+   them end the run in error. Its cleanup (`app/teardown.sh`) removes everything
+   with RKE2's own uninstall script, and says so or names what it could not
+   remove.
 3. **wait_for_cluster** completes once the API server answers, the controller
    node is Ready and the autoscaler has reported every pool, which it only does
    after a full loop against the provider.
@@ -152,16 +159,17 @@ Every job runs on the controller node.
 |---|---|
 | `~/pw/jobs/<run>/k8s/` on the controller | `kubeconfig`, `ca.crt`, `autoscaler/config.json` (the pools and their node shapes), `autoscaler/state.json` |
 | `~/pw/jobs/<run>/k8s/workers/<job id>.out` | each worker job's output |
-| `~/pw/jobs/<run>/k8s/teardown.guard.log` | the guard's teardown, when it ran |
+| `~/pw/jobs/<run>/k8s/teardown.guard.log`, `uninstall.log` | the guard's teardown, when it ran, and the output of RKE2's uninstall script |
 | `/var/lib/slurm-k8s/` on the controller | `owner`, the run whose cluster is on the node, removed once a teardown found the node clean; `server-ca/`, the kept certificate authority |
-| `sudo journalctl -u k3s`, `-u slurm-k8s-autoscaler` | the control plane and the provider |
+| `sudo journalctl -u rke2-server`, `-u slurm-k8s-autoscaler` | the control plane and the provider |
 | `kubectl -n kube-system logs deployment/cluster-autoscaler` | why the autoscaler did or did not scale |
 | `kubectl -n kube-system get configmap cluster-autoscaler-status -o yaml` | each pool's size and health as the autoscaler sees it |
 | `kubectl describe pod <pod>` | `TriggeredScaleUp`, or `NotTriggerScaleUp` with the reason |
 
 `<run>` is `<workflow>/<run number>` for a registered workflow and the run's slug
-for one launched from a file. On the controller, `export
-KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes `kubectl` the cluster's admin.
+for one launched from a file. On the controller, `kubectl` is
+`/var/lib/rancher/rke2/bin/kubectl`, and `export
+KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes it the cluster's admin.
 
 ## Limits
 
@@ -169,12 +177,6 @@ KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes `kubectl` the cluster's admin.
   may take to join are over; the autoscaler then cancels the job and passes its
   pool over for a while. `pw cluster nodes <cluster>` shows such a node as
   `failed`.
-- GPU pools have run as far as the worker job's submission for a pod that asks
-  for a GPU; the node side (the device plugin, a pod using the GPU) has not been
-  run, for lack of GPU capacity in the test cluster's zone (December 2026).
-- Worker nodes with SELinux enforcing are handled (k3s's policy, NFS volumes) but
-  have not been run: the test cluster's compute nodes are permissive. Its
-  controller is enforcing.
 - The platform's cost tracking for Kubernetes clusters installs a pod with a
   volume and no toleration for the controller node: it holds one worker for as
   long as it is enabled, unless **Run pods on the controller node** is on.
@@ -182,7 +184,8 @@ KUBECONFIG=~/pw/jobs/<run>/k8s/kubeconfig` makes `kubectl` the cluster's admin.
 ## Requirements
 
 A SLURM cluster whose controller and compute nodes have `sudo` without a
-password, systemd, a home directory shared between them that the nodes' root can
-read (no root squash), and outbound internet for the container images; `python3`
-with `venv` on the controller. The compute nodes must reach the controller's port
-6443, and the nodes each other on UDP 8472 (the pod network).
+password, systemd, a home directory shared between them, and outbound internet
+for the RKE2 release and the container images; `python3` with `venv` on the
+controller. The compute nodes must reach the controller's ports 9345 and 6443,
+and the nodes each other on UDP 8472 (the pod network) and TCP 10250. The
+controller and the compute nodes have the same processor architecture.

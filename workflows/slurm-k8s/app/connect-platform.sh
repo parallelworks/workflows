@@ -82,8 +82,8 @@ fi
 # The kubeconfig the platform hands out carries the registered endpoint and CA
 registered_config=$(mktemp)
 KUBECONFIG=${registered_config} pw kube auth "${name}" > /dev/null 2>&1
-registered_url=$(KUBECONFIG=${registered_config} "${K3S}" kubectl config view --raw -o jsonpath='{.clusters[0].cluster.server}' 2> /dev/null)
-registered_ca=$(KUBECONFIG=${registered_config} "${K3S}" kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' 2> /dev/null | base64 -d 2> /dev/null)
+registered_url=$(KUBECONFIG=${registered_config} kubectl config view --raw -o jsonpath='{.clusters[0].cluster.server}' 2> /dev/null)
+registered_ca=$(KUBECONFIG=${registered_config} kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' 2> /dev/null | base64 -d 2> /dev/null)
 rm -f "${registered_config}"
 stale=""
 [ -z "${registered_url}" ] || [ "${registered_url%/}" == "${api_url}" ] || stale="its endpoint is ${registered_url}"

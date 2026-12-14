@@ -28,6 +28,7 @@ jobs:
           platform_cluster_id="${{ inputs.platform.cluster_id }}"
           kubernetes_version="${{ inputs.kubernetes.version }}"
           kubernetes_autoscaler_image="${{ inputs.kubernetes.autoscaler_image }}"
+          kubernetes_gpu_operator_version="${{ inputs.kubernetes.gpu_operator_version }}"
           kubernetes_schedule_on_controller="${{ inputs.kubernetes.schedule_on_controller }}"
           kubernetes_api_address="${{ inputs.kubernetes.api_address }}"
           EOF
@@ -166,13 +167,18 @@ jobs:
         items:
           version:
             type: string
-            label: k3s version
-            description: A k3s release tag. The autoscaler image below must be of the same Kubernetes minor version.
-            default: v1.37.3+k3s1
+            label: RKE2 version
+            description: An RKE2 release tag. The autoscaler image below must be of the same Kubernetes minor version.
+            default: v1.36.7+rke2r1
           autoscaler_image:
             type: string
             label: Cluster Autoscaler image
-            default: registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0
+            default: registry.k8s.io/autoscaling/cluster-autoscaler:v1.36.2
+          gpu_operator_version:
+            type: string
+            label: NVIDIA GPU Operator version
+            description: Installed when a worker pool's nodes have GPUs.
+            default: v26.3.3
           schedule_on_controller:
             type: boolean
             label: Run pods on the controller node

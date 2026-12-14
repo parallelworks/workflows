@@ -12,7 +12,7 @@ fail() {
 }
 
 set -x
-for tool in sbatch squeue scancel sinfo curl openssl python3 systemctl sudo; do
+for tool in sbatch squeue scancel sinfo curl openssl python3 systemctl sudo tar; do
     command -v ${tool} > /dev/null || fail "${tool} is not installed on $(hostname -s)"
 done
 sudo -n true 2> /dev/null || fail "${USER} has no sudo without a password on $(hostname -s), which installing Kubernetes needs"
@@ -31,11 +31,14 @@ if sudo test -e "${owner_file}"; then
             fail "$(hostname -s) already runs the Kubernetes cluster of run ${owner} (${status:-status unknown}): a cluster takes one at a time, cancel that run first"
             ;;
     esac
+elif systemctl cat rke2-server.service > /dev/null 2>&1 || sudo test -d "${rke2_data}"; then
+    fail "$(hostname -s) has an RKE2 installation that no run of this workflow made: remove it first (rke2-uninstall.sh)"
 elif systemctl cat k3s.service > /dev/null 2>&1 || sudo test -d /var/lib/rancher/k3s; then
-    fail "$(hostname -s) has a k3s installation that no run of this workflow made: remove it first (/usr/local/bin/k3s-uninstall.sh)"
+    fail "$(hostname -s) has a k3s installation: remove it first (/usr/local/bin/k3s-uninstall.sh)"
 fi
 
-for port in 6443 10250 ${provider_port}; do
+# The API server, RKE2's supervisor, the kubelet, etcd and the autoscaler's provider
+for port in 6443 9345 10250 2379 2380 ${provider_port}; do
     ! sudo ss -Htln "sport = :${port}" | grep -q . || fail "Port ${port} is already in use on $(hostname -s)"
 done
 

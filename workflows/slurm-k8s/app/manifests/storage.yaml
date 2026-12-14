@@ -1,8 +1,8 @@
 # The default storage class keeps its volumes in a directory of the shared
-# filesystem, which every node mounts, in place of k3s's node-local one: a volume
-# on a worker's own disk would be lost with the node, and its claim could never be
-# used again. The helper pod that creates and removes a volume's directory runs on
-# the controller node, where the directory is local.
+# filesystem, which every node mounts: a volume on a worker's own disk would be
+# lost with the node, and its claim could never be used again. The helper pod that
+# creates and removes a volume's directory runs on the controller node, where the
+# directory is local.
 apiVersion: v1
 kind: ServiceAccount
 metadata:

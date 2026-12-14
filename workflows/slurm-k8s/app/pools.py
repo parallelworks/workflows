@@ -3,7 +3,7 @@
 
 check   validates the pools against SLURM (the partition exists, sbatch accepts the
         directives) and prints one line per pool.
-render  writes the autoscaler provider's config, the k3s agent config of each pool
+render  writes the autoscaler provider's config, the RKE2 agent config of each pool
         and the autoscaler's pool priorities, and prints what a node of each pool
         is taken to offer.
 
@@ -153,7 +153,7 @@ def render(args):
                 pool["taints"].append({"key": GPU, "value": "present", "effect": "NoSchedule"})
         with open(f"{args.state_dir}/agent-{pool['id']}.yaml", "w") as f:
             f.write(f"server: {json.dumps(args.server_url)}\n")
-            f.write("token-file: /etc/rancher/k3s/agent-token\n")
+            f.write("token-file: /etc/rancher/rke2/agent-token\n")
             f.write("node-label:\n")
             for label in labels:
                 f.write(f"  - {json.dumps(label)}\n")
@@ -178,7 +178,7 @@ def render(args):
         "state_dir": args.state_dir,
         "workers_dir": f"{args.state_dir}/workers",
         "state_file": f"{args.state_dir}/autoscaler/state.json",
-        "kubectl": [args.k3s, "kubectl", "--kubeconfig", f"{args.state_dir}/kubeconfig"],
+        "kubectl": [args.kubectl, "--kubeconfig", f"{args.state_dir}/kubeconfig"],
         "pools": pools,
     }
     with open(f"{args.state_dir}/autoscaler/config.json", "w") as f:
@@ -204,7 +204,7 @@ def main():
             command.add_argument("--server-url", required=True)
             command.add_argument("--job-prefix", required=True)
             command.add_argument("--address", required=True)
-            command.add_argument("--k3s", required=True)
+            command.add_argument("--kubectl", required=True)
             command.add_argument("--definition", default="")
             command.add_argument("--catalog", default="")
     args = parser.parse_args()

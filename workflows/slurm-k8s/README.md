@@ -63,10 +63,17 @@ the same endpoint and certificate. What a stop and start of a cloud cluster
 keeps depends on the platform. On canary.parallel.works (December 2026) the
 controller keeps its disk and gets a new address, unless the cluster's
 definition names a fixed one (`ipAddress`, an IP resource of the platform);
-destroying the cluster loses both. After a change, edit the registration with
-the values the run prints: the cluster's ID stays. A DNS name that follows the
-controller (form input **Public address of the API server**) saves the edit of
-the endpoint.
+destroying the cluster loses the disk, and the address too unless it is a fixed
+one. After a change, edit the registration with the values the run prints: the
+cluster's ID stays. A DNS name that follows the controller (form input **Public
+address of the API server**) saves the edit of the endpoint.
+
+To keep a registration over a cluster that is destroyed and provisioned again
+(a move to another cloud network, another controller type), copy
+`/var/lib/slurm-k8s/server-ca` to the same place on the new controller before
+its first run, owned by root and readable by nobody else: it holds the
+authority's private key. The first run then serves the certificate the
+registration already trusts.
 
 The run creates what the platform asks of a cluster: the binding of the group
 `parallelworks:cluster-admins` to `cluster-admin`, through which organization

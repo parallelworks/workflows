@@ -51,7 +51,9 @@ cluster is registered. So the order is:
    Open to the workspaces alone, a Kubernetes workflow started with its inputs
    given still runs, but the platform does not see the cluster: it lists it with
    no CPUs, its list of the cluster's namespaces (what a form's namespace field
-   reads) fails, and `connect_platform` keeps waiting.
+   reads) fails, `connect_platform` keeps waiting, and an edit of the
+   registration's endpoint or CA certificate is refused (`Couldn't connect to the
+   cluster`), because the platform checks the new values by calling the cluster.
 3. Register the cluster (an organization administrator, under Kubernetes
    clusters) with the endpoint and the CA certificate the `connect_platform` job
    prints: `https://<controller IP>:6443` and the contents of
@@ -68,7 +70,7 @@ keeps depends on the platform. On canary.parallel.works (December 2026) the
 controller keeps its disk and gets a new address, unless the cluster's
 definition names a fixed one (`ipAddress`, an IP resource of the platform);
 destroying the cluster loses the disk, and the address too unless it is a fixed
-one. After a change, edit the registration with the values the run prints: the
+one. `pw cluster events <cluster>` tells a stop from a destroy. After a change, edit the registration with the values the run prints: the
 cluster's ID stays. A DNS name that follows the controller (form input **Public
 address of the API server**) saves the edit of the endpoint.
 

@@ -316,6 +316,25 @@ after the cluster's script ended.
   reads) answered 500 within three seconds, `kubectl` from a machine
   outside the rule timed out, and `connect_platform` stayed in its last wait, which
   does not fail the run.
+- **A registration's endpoint or CA certificate changes only while the platform
+  reaches the cluster** (canary.parallel.works, 2026-12-15): `PATCH
+  organizations/<org>/kubernetes/<name>` with `{"name", "endpoint", "caCert"}`
+  (the PEM in base64; an organization administrator) answered 400
+  `kubernetes_cluster_unreachable` while port 6443 admitted the workspace's address
+  alone, and 204 seconds after the rule also admitted the address of the platform's
+  own calls: it asks the new endpoint for its version under the new CA before it
+  stores them. The ID stays, so a run already waiting connects without a restart.
+- **The check of a stale registration needs `kubectl` on the PATH**: `pw kube auth`
+  writes the kubeconfig by calling it, and RKE2's is under
+  `/var/lib/rancher/rke2/bin` only. With its output discarded the check read an
+  empty kubeconfig and said nothing about a registration that held the CA of a
+  controller since destroyed; `connect-platform.sh` now passes that directory and
+  says when it could not read the registration (2026-12-15, the warning seen on a
+  run started before the registration was updated).
+- **`pw cluster events <cluster>` shows what a "restart" was**: a `cluster:destroy`
+  followed by `cluster:start` gives a new controller with an empty disk (its
+  hostname carries the next number), so the CA is a new one, where `pw cluster
+  stop` and `start` kept both.
 - **Verified end to end on RKE2** (2026-12-14): with the cluster registered and the
   run started with its name, `connect_platform` wrote the registration's ID as the
   audience, the API server accepted the run's token ten seconds later as

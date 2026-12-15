@@ -1,0 +1,28 @@
+# NVIDIA's GPU Operator on a cluster whose GPU nodes come and go. The operator's own
+# pods stay on the controller node: one that landed on a worker would have to be
+# evicted before the worker's release. Its daemonsets tolerate a GPU pool's taint by
+# default, and skip the driver on a node that already has one.
+operator:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+node-feature-discovery:
+  master:
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: "true"
+  gc:
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: "true"
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+toolkit:
+  env:
+    # RKE2's containerd, as RKE2's documentation gives it for the operator
+    - name: CONTAINERD_SOCKET
+      value: /run/k3s/containerd/containerd.sock

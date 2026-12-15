@@ -1,0 +1,4 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-15T11:02:51Z,,pass,unknown,98f759a,8702bf5,0691332,67c32b5,67c32b5,slurm-to-k8s,alvaro,desired-boar,450,
+2026-12-15T12:42:28Z,,pass,unknown,df47924,8702bf5,0691332,333d605,333d605,slurm-to-k8s,alvaro,musical-grizzly,221,
+2026-12-15T14:59:57Z,,pass,unknown,2a7ea2d,8702bf5,49c8bc3,98f0e84,98f0e84,slurm-to-k8s,alvaro,patient-escargot,218,

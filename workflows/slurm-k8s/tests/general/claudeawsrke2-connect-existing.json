@@ -1,0 +1,30 @@
+{
+  "_test": {
+    "timeout_s": 900,
+    "endpoint": false,
+    "leftover_patterns": [],
+    "verify": {
+      "answers": "KUBECONFIG=$HOME/pw/slurm-k8s/kubeconfig /var/lib/rancher/rke2/bin/kubectl get node control-plane --no-headers | grep -qw Ready"
+    },
+    "leftover_commands": {
+      "half-installed": "sudo ls -d /var/lib/slurm-k8s/install 2> /dev/null | wc -l"
+    }
+  },
+  "resource": "pw://alvaro/claudeawsrke2",
+  "workers": [
+    {
+      "partition": "cpu",
+      "max_nodes": 2
+    }
+  ],
+  "autoscaling": {
+    "idle_minutes": 2,
+    "node_start_timeout_minutes": 20,
+    "scale_test": false
+  },
+  "platform": {
+    "register": false,
+    "cluster_name": "k8sclaudeawsrke2-alvaro",
+    "timeout_minutes": 10
+  }
+}

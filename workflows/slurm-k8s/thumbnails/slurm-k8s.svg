@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original drawing for this workflow, source of slurm-k8s.png: a control plane and the worker nodes that come and go around it -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <rect width="120" height="120" rx="18" fill="#12233f"/>
+  <g stroke="#7fb2ff" stroke-width="3" stroke-linecap="round">
+    <line x1="60" y1="60" x2="25" y2="28"/>
+    <line x1="60" y1="60" x2="95" y2="28"/>
+    <line x1="60" y1="60" x2="95" y2="92"/>
+    <line x1="60" y1="60" x2="25" y2="92" stroke-dasharray="4 6" stroke="#4d6a96"/>
+  </g>
+  <rect x="42" y="42" width="36" height="36" rx="7" fill="#2f6fed"/>
+  <path d="M60 50 l8 5 v10 l-8 5 l-8 -5 v-10 z" fill="none" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="12" y="15" width="26" height="26" rx="5" fill="#35c28a"/>
+  <rect x="82" y="15" width="26" height="26" rx="5" fill="#35c28a"/>
+  <rect x="82" y="79" width="26" height="26" rx="5" fill="#35c28a"/>
+  <rect x="12" y="79" width="26" height="26" rx="5" fill="none" stroke="#4d6a96" stroke-width="3" stroke-dasharray="5 5"/>
+</svg>

@@ -1,0 +1,6 @@
+date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
+2026-12-15T12:30:45Z,,pass,ok,a433c70,8702bf5,0691332,333d605,333d605,slurm-to-k8s,alvaro,smiling-lizard,19,
+2026-12-15T12:54:43Z,,pass,ok,fd8f4c2,8702bf5,49c8bc3,d184871,d184871,slurm-to-k8s,alvaro,fresh-tetra,19,
+2026-12-15T14:32:03Z,,pass,ok,8851023,8702bf5,49c8bc3,98f0e84,98f0e84,slurm-to-k8s,alvaro,upward-stingray,19,
+2026-12-15T14:47:41Z,,pass,ok,8851023,8702bf5,49c8bc3,98f0e84,98f0e84,slurm-to-k8s,alvaro,just-garfish,20,
+2026-12-15T15:04:57Z,,pass,ok,8851023,8702bf5,49c8bc3,98f0e84,98f0e84,slurm-to-k8s,alvaro,finer-lobster,20,

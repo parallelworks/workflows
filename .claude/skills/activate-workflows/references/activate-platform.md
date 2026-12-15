@@ -113,6 +113,12 @@ pw workflows run my-session -i '{"resource":"pw://<user>/<cluster>","scheduler":
 >   `pw cluster ls -o json` whenever the YAML declares `compute-resources`.
 >   A `kubernetes-clusters` input (standalone `k8s.yaml`,
 >   `k8s.cluster`) takes the **bare cluster name**; `kubernetes-namespaces` a string.
+> - **canary.parallel.works resolves the input itself (December 2026)** and refuses the
+>   object: `workflow_run_inputs_invalid`, "takes a pw:// URI: write
+>   `pw://<user>/<name>`, or `pw://<name>` for a managed or Kubernetes cluster, not an
+>   object". There the URI is the whole input, and the hybrid k8s YAMLs ran with
+>   `"resource": "pw://<k8s-cluster>"`. The test runner tries the object first and
+>   launches again with the URI on that refusal.
 
 **The workspace as a resource:** `include-workspace: true` on a `compute-clusters`
 input makes the user workspace selectable. Pass `"workspace"` (aliases:

@@ -1,0 +1,19 @@
+{
+  "_test": {
+    "timeout_s": 1200,
+    "endpoint": false,
+    "scheduler": true,
+    "leftover_patterns": [
+      "provider.py"
+    ],
+    "leftover_commands": {
+      "rke2": "pgrep -f '/rke2 (server|agent)' | wc -l",
+      "containers": "pgrep containerd-shim | wc -l",
+      "units": "systemctl list-unit-files --no-legend 'rke2*' 'slurm-k8s*' | wc -l",
+      "files": "sudo ls -d /etc/rancher /var/lib/rancher /var/lib/kubelet /run/k3s /opt/cni /usr/local/bin/rke2 /var/lib/slurm-k8s/owner /var/lib/slurm-k8s/ready /var/lib/slurm-k8s/install /etc/systemd/system/slurm-k8s-autoscaler.service /etc/NetworkManager/conf.d/rke2-canal.conf $HOME/pw/slurm-k8s 2> /dev/null | wc -l",
+      "interfaces": "ip -o link show | grep -c -E 'flannel|cali|cni0'"
+    }
+  },
+  "resource": "pw://alvaro/claudeawsrke2",
+  "action": "remove"
+}

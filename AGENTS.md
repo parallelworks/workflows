@@ -209,6 +209,14 @@ the run is the teardown**. Everything else Kubernetes — anatomy, dev loop, inp
 tests, debugging, cluster facts — is in one place:
 `.claude/skills/activate-workflows/references/k8s-workflows.md`.
 
+`workflows/slurm-k8s` makes such a cluster out of an elastic SLURM cluster: RKE2 on the
+controller node, worker nodes that are SLURM jobs the Cluster Autoscaler submits and
+cancels, NVIDIA's GPU Operator on the GPU nodes, and the platform's sign-in. Its run
+installs the cluster as services of the node and completes: the cluster outlives it,
+running the workflow again checks and repairs it, and its remove action is the
+teardown. What it taught is in
+`.claude/skills/activate-workflows/references/software/kubernetes-on-slurm.md`.
+
 To convert an older session-tunnel workflow to the endpoint shape, follow
 `.claude/skills/activate-workflows/references/session-to-endpoint-upgrade.md`
 (which workflows those are and where they live: MIGRATION.md).
@@ -386,6 +394,9 @@ paths): validate that statically.
     `_test.ready_job` names the job that proves it works; pass = that job completes
     while the run is still `running`, and the runner cancels the run before its
     leftover checks
+  - a service the run installs on the node and leaves there (`slurm-k8s`):
+    `_test.endpoint: false`, pass = the run completes, `_test.verify` for what it
+    left running, and a test of the remove action whose leftover checks all read 0
   - Kubernetes: pass = the `wait_for_endpoint_k8s` job completes while the run is
     still `running`; teardown = `pw workflows runs cancel <slug>` (tests under
     `tests/k8s/` and `tests/general_k8s/`; details in

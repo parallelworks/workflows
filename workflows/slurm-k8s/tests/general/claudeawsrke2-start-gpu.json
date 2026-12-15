@@ -1,0 +1,34 @@
+{
+  "_test": {
+    "timeout_s": 2700,
+    "endpoint": false,
+    "scheduler": true,
+    "leftover_patterns": [],
+    "verify": {
+      "installed-by-this-run": "[ \"$(sudo sed -n 's/^run_slug=//p' /var/lib/slurm-k8s/owner)\" = \"$RUN_SLUG\" ]",
+      "starts-with-the-node": "[ \"$(systemctl is-enabled rke2-server)\" = enabled ] && [ \"$(systemctl is-enabled slurm-k8s-autoscaler)\" = enabled ]",
+      "marked-ready": "sudo test -e /var/lib/slurm-k8s/ready",
+      "outside-the-run": "test -s $HOME/pw/slurm-k8s/kubeconfig && ! test -e $HOME/pw/jobs/$RUN_SLUG/k8s",
+      "answers": "KUBECONFIG=$HOME/pw/slurm-k8s/kubeconfig /var/lib/rancher/rke2/bin/kubectl get node control-plane --no-headers | grep -qw Ready"
+    },
+    "leftover_commands": {
+      "half-installed": "sudo ls -d /var/lib/slurm-k8s/install 2> /dev/null | wc -l"
+    }
+  },
+  "resource": "pw://alvaro/claudeawsrke2",
+  "workers": [
+    {
+      "partition": "gpu",
+      "max_nodes": 2
+    }
+  ],
+  "autoscaling": {
+    "idle_minutes": 2,
+    "node_start_timeout_minutes": 20,
+    "scale_test": true
+  },
+  "platform": {
+    "register": true,
+    "timeout_minutes": 10
+  }
+}

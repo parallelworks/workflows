@@ -77,6 +77,12 @@ because the platform hydrates only `compute-clusters` inputs — a `compute-reso
 input reaches the workflow as a raw string, leaving `.ip` empty so `ssh.remoteHost`
 steps run on the workspace instead of the cluster.
 
+A platform that resolves a `compute-resources` input itself takes only the `pw://`
+URI (`pw://<name>` for a Kubernetes cluster) and refuses the object with
+`workflow_run_inputs_invalid` (canary.parallel.works, December 2026). The runner
+launches with the object and, on that refusal, once more with the URI in its
+place, so the same test file serves both.
+
 The runner never probes the endpoint URL. **Checking that the endpoint is healthy is
 the workflow's responsibility**: every `wait_for_endpoint` job calls the
 `wait_for_endpoint` subworkflow, which probes the listed URL with the run's
@@ -96,7 +102,7 @@ Optional, stripped before launch.
 | `endpoint` | cluster | `false` for a workflow that registers no endpoint (a batch job such as `activate-batch`): pass = the run reaches `completed`; teardown has nothing to delete but still checks leftovers and queued jobs | `true` |
 | `warm_marker` | cluster | path or list of paths on the resource; all exist → phase `warm`, none → `cold`, some → `partial` | none |
 | `setup` | cluster | shell snippet run on the resource before launch; must be idempotent (seed files, create dirs) | none |
-| `leftover_patterns` | cluster | process patterns that must not survive teardown, matched against `ps -u $USER -o args` | `["pw endpoints"]` |
+| `leftover_patterns` | cluster | process patterns that must not survive teardown, matched against `ps -u $USER -o args`, so a process of root needs a `leftover_commands` entry with `pgrep` (`slurm-k8s`) | `["pw endpoints"]` |
 | `leftover_commands` | cluster | `{name: shell snippet}`; each snippet must print `0` after teardown, e.g. `docker ps -q \| wc -l` for containers `ps` cannot see. The checks run in one shell that `ps` lists, so a snippet must not contain a `leftover_patterns` entry verbatim (`name=filebrowser_` with the pattern `filebrowser --config`) | none |
 | `leftover_kinds` | k8s | object kinds that must be gone after teardown; drop `persistentvolumeclaims` for a test that sets `pvc_persist: true` | `deployments`, `services`, `pods`, `persistentvolumeclaims`, `secrets` |
 | `resource` | cluster | the resource the runner checks (warm marker, leftovers) when the form has no `resource`, e.g. librechat `general-all` with its `librechat_resource` | none |
@@ -154,7 +160,9 @@ teardown (why, and everything else k8s: `.claude/skills/activate-workflows/refer
   left in `k8s.namespace` (every k8s YAML here names its objects after the run), and
   the endpoint gone. The check needs `kubectl` on this machine; the runner configures
   it with `pw kube auth --no-context-switch <cluster>` and uses the `pw#<cluster>`
-  context. Without `kubectl` the cleanup column is `unknown`.
+  context. Without `kubectl`, or from a machine the cluster's firewall keeps away
+  from its API server, the cleanup column is `unknown`: run the tests from a
+  machine that reaches it (the workflows' own `kubectl` runs on the workspace).
 - **Failure log.** `logs/<slug>.txt` also gets the last 40 namespace events, where
   scheduling problems show up (k8s reference §6).
 - **Versions.** Nothing is fetched from GitHub on this lane (the YAML is read locally

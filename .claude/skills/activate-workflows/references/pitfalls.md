@@ -10,7 +10,7 @@
 > [activate-platform.md](activate-platform.md). Lessons about one piece of software
 > (OpenFOAM, Dakota, ParaView, conda environments, Singularity/SIF images, MPI benchmarks,
 > dask-jobqueue, PhysicsNeMo, PostgreSQL, Pydio Cells, File Browser, Design Explorer, Grafana +
-> Prometheus, the GT-SUITE scheduler) live
+> Prometheus, the GT-SUITE scheduler, Kubernetes on SLURM with RKE2 and Cluster Autoscaler) live
 > in [software/](software/), one file per tool — grep both when a symptom is unclear.
 >
 > Sections: validation · inputs and expressions · jobs, outputs, matrix and retries ·
@@ -165,6 +165,13 @@
   failing the run, so the script checks the value and names the variable
   (`workflows/gitlab/lib/controller.sh`; verified 2026-11-09 on
   activate.parallel.works, reference §3).
+
+- **A `list` input renders as JSON** (`[{"max_nodes":2,"partition":"cpu"}]`, the
+  template's optional fields included as `""`), but only where the shell cannot touch
+  its quotes: write it with a quoted heredoc (`cat <<'EOF' > workers.json`) or inside
+  single quotes, never inside `echo "..."` (verified 2026-12-10, `workflows/slurm-k8s`).
+  A `slurm-partitions` item of the template takes the top-level resource
+  (`resource: ${{ inputs.resource }}`).
 
 ## Jobs, outputs, matrix and retries
 
@@ -549,6 +556,17 @@
   `noexec`). Look at one through a job that holds it: `srun --jobid=<id> --overlap
   bash -c '...'`.
 
+- **A cloud cluster's controller can have `/tmp` mounted `noexec` too** (2026-12-10,
+  an AWS cluster on Rocky 9.8: `venv/bin/pip: Permission denied`). Install under the
+  home directory; a script read by an interpreter (`sh /tmp/x.sh`) and a file copied
+  out with `install` are fine.
+- **What a workflow starts as a systemd service is outside every process tree the
+  platform or SLURM kills.** A step's cancel, `scancel` and the test runner's
+  process check (`ps -u $USER`) all miss it. Tie its life to the process that owns
+  it with a transient guard unit (`systemd-run ... worker-guard.sh <pid>`) that removes it
+  when that process is gone, and keep the step's `cleanup:` as the path that reports
+  (`workflows/slurm-k8s/app/worker-guard.sh`, for each worker job; 2026-12-10).
+
 ## Endpoints and the service
 
 - **The service listens on the port `pw endpoints run` assigned** (`{port}` / `$PORT`,
@@ -872,6 +890,46 @@
   other pattern written in it included: a `pkill -f 'probe/s[123] 900'` killed its own
   shell because an earlier line of the same call spelled `probe/s1 900` (2026-11-24).
   Match on the process name (`pgrep -x`, `pkill -x`) where there is one.
+
+- **`pkill -f <pattern>` sent through `pw ssh` kills the shell that carries it**: the
+  remote `bash -c '<your command>'` has the pattern on its own command line, and the
+  rest of the command never runs, with no output and exit 0 (2026-12-10). Bracket
+  one character (`pkill -f "[a]pp/main.sh"`). A `pw ssh` that left a script
+  running in the background (`nohup setsid ... > file 2>&1 < /dev/null &`) did not
+  return until that script ended.
+- **A run's steps on a cloud cluster's controller can call `pw kube ls`, `pw kube
+  token <cluster>`, `pw cluster definition get` and `pw api ...`** with the run's key
+  (`permissions: ['*']`; verified 2026-12-10). `pw api auth/whoami/organization`
+  names the organization the `organizations/<org>/...` routes need; no `PW_*`
+  variable does. `pw api auth/session` carries the launcher's roles
+  (`organizationAdmin`, `organization`; verified 2026-12-15 from a run's step), so
+  a workflow whose later steps need an organization administrator checks it in
+  preprocessing and fails before it has done anything (`slurm-k8s/app/preflight.sh`).
+- **A cluster test with nothing to check after its run records
+  `cleanup=leftover:unchecked`** (2026-12-15: `leftover_patterns: []`, no
+  `leftover_commands`, no scheduler check): give it one `leftover_commands` entry
+  that must print 0 (`workflows/slurm-k8s/tests/general/claudeawsrke2-start-again.json`).
+- **A run launched while the user workspace is scaled down ends at once with
+  `Reason: user_workspace_not_running`**, no job started and no `Slug:` worth
+  waiting on (verified 2026-12-15 on canary.parallel.works, after ten minutes
+  without a run). `pw workspace status` shows it and `pw workspace start` brings
+  it back in seconds; a script that launches runs checks the slug it got before
+  it polls.
+- **A `hidden:`/`ignore:` condition sees an input the CLI left out as unset, whatever
+  its `default`** (verified 2026-12-15 on canary.parallel.works: a list input with
+  `ignore: ${{ inputs.action != 'start' }}` rendered empty in a run launched without
+  `action`, whose default is `start`, while `${{ inputs.action }}` in a step was
+  `start`). Write the condition so that unset means the default:
+  `inputs.action == 'release' || inputs.action == 'remove'`
+  (`workflows/slurm-k8s/yamls/general.yaml`, where the jobs' `if:` are written the
+  same way).
+- **A boolean input the CLI leaves out takes its `default`, and `ignore:` does not
+  blank what the CLI passes** (verified 2026-12-15 on canary.parallel.works with
+  `default: true` and `hidden:`/`ignore: ${{ inputs.<boolean> }}` on a
+  `kubernetes-clusters` input marked `optional: true`): the run saw the boolean as
+  `true` without it in the inputs, and the ignored input's value as passed. A
+  script decides on the boolean itself, never on the other input being empty, and a
+  test of the other branch passes the boolean as `false`.
 
 ## Code delivery and tests
 

@@ -1,0 +1,30 @@
+# Values for the components RKE2 packages, which it reads from its manifests
+# directory. Both stay on the controller node. Left alone, RKE2 adds a DNS replica
+# per node that must not share a node with another: one on a worker can never move,
+# so the autoscaler would never release that worker.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-coredns
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    replicaCount: 1
+    autoscaler:
+      enabled: false
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: "true"
+---
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: rke2-metrics-server
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: "true"
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule

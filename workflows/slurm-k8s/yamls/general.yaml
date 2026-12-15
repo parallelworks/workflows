@@ -157,7 +157,7 @@ jobs:
             type: boolean
             label: Create or update the Kubernetes cluster on ACTIVATE
             description: Organization administrators only; anyone else's run fails at its first job. The cluster is registered as k8s<SLURM cluster>-<its owner>, and that registration's endpoint and CA certificate are kept this cluster's.
-            tooltip: The name is fixed so that a run never changes another cluster's registration. The first run creates it and later runs reuse it, with its ID, namespaces and shares; a cancelled run leaves it in place. The platform checks a changed endpoint or CA certificate by calling the cluster, so TCP port 6443 of the controller must be open to it.
+            tooltip: The name is fixed so that a run never changes another cluster's registration. The first run creates it and later runs reuse it, under the same ID; a cancelled run leaves it in place. Namespaces and their shares are in Kubernetes itself and go with the cluster. The platform checks a changed endpoint or CA certificate by calling the cluster, so TCP port 6443 of the controller must be open to it.
             default: true
           cluster_name:
             type: kubernetes-clusters

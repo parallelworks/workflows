@@ -42,11 +42,11 @@ job, before anything is installed.
 - The cluster is registered as `k8s<SLURM cluster>-<its owner>`:
   `k8smyslurmcluster-jdoe` for `pw://jdoe/myslurmcluster`. The name is fixed, so a
   run can never change another cluster's registration.
-- The first run creates the registration. Later runs reuse it, with its
-  namespaces and shares, and replace an endpoint or a CA certificate that is no
-  longer this cluster's: the controller got a new address, or the cluster was
-  destroyed and provisioned again (a stop and start keeps the certificate
-  authority). The job's log shows what the registration held before.
+- The first run creates the registration. Later runs reuse it, under the same
+  ID, and replace an endpoint or a CA certificate that is no longer this
+  cluster's: the controller got a new address, or the cluster was destroyed and
+  provisioned again (a stop and start keeps the certificate authority). The
+  job's log shows what the registration held before.
 - A cancelled run leaves the registration in place.
 
 With the option off, the run changes nothing on the platform. The cluster stays
@@ -63,6 +63,8 @@ Kubernetes as a cancel does.
 
 Organization administrators are administrators of the cluster. Everyone else
 gets in the usual way, by an administrator sharing a namespace with a group.
+Namespaces and their shares are objects of Kubernetes, not of the registration:
+they go with the cluster at every cancel and are made again on the next one.
 
 ## What the cluster is
 

@@ -1,3 +1,4 @@
 date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
 2026-12-15T10:26:06Z,,pass,ok,673e9c9,8702bf5,b71e21b,026aaba,026aaba,slurm-to-k8s,alvaro,cute-troll,128,
 2026-12-15T12:47:49Z,,pass,ok,a433c70,8702bf5,0691332,333d605,333d605,slurm-to-k8s,alvaro,optimum-redbird,37,
+2026-12-15T14:45:41Z,,pass,ok,8851023,8702bf5,49c8bc3,98f0e84,98f0e84,slurm-to-k8s,alvaro,trusted-manatee,38,

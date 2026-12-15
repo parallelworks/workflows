@@ -1,3 +1,4 @@
 date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
 2026-12-15T12:13:53Z,,pass,ok,a433c70,8702bf5,0691332,333d605,333d605,slurm-to-k8s,alvaro,relaxed-ibex,27,
 2026-12-15T12:28:21Z,,pass,ok,a433c70,8702bf5,0691332,333d605,333d605,slurm-to-k8s,alvaro,grand-racer,27,
+2026-12-15T14:30:31Z,,pass,ok,8851023,8702bf5,49c8bc3,98f0e84,98f0e84,slurm-to-k8s,alvaro,flying-goat,28,

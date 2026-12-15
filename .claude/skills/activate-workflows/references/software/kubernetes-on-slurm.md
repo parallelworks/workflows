@@ -130,6 +130,18 @@
   installation as clean (2026-12-10). It cancels the worker jobs by name after
   stopping the provider that submits them, and a `squeue` that fails is not "no
   jobs".
+- **What a later run may change, and whose cluster it is** (2026-12-15, after a
+  review before the pull request). The cluster keeps its pools, its autoscaler's
+  settings and its versions from the run that installed it (`cluster.env` carries
+  the idle and start times the scale test needs); a later run applies only the
+  connection to the platform and the API server's public address. An address the
+  form gave stays until the form gives another, so a run that leaves the input
+  empty does not move a cluster off its DNS name; the SLURM cluster's own address
+  is followed instead. The API server accepts one registration's ID at a time, and
+  a run that replaces it says so in a warning. The owner file names the account
+  that installed the cluster: its files are in that account's home directory and
+  its worker jobs are that account's, so a run of any other account stops in the
+  preflight, whatever its action.
 - **What makes a restart work**: nothing of the cluster under a run's directory
   (the provider's script, its generated gRPC code, the worker's scripts, the
   kubeconfig, the volumes: all in `~/pw/slurm-k8s`), worker jobs named after the run

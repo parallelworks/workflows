@@ -50,7 +50,7 @@ jobs:
   kubernetes:
     needs:
       - preprocessing
-    if: ${{ inputs.action == 'start' }}
+    if: ${{ inputs.action != 'release' && inputs.action != 'remove' }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
@@ -63,7 +63,7 @@ jobs:
   connect_platform:
     needs:
       - kubernetes
-    if: ${{ inputs.action == 'start' }}
+    if: ${{ inputs.action != 'release' && inputs.action != 'remove' }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
@@ -73,7 +73,7 @@ jobs:
   scale_test:
     needs:
       - kubernetes
-    if: ${{ inputs.action == 'start' && inputs.autoscaling.scale_test }}
+    if: ${{ inputs.action != 'release' && inputs.action != 'remove' && inputs.autoscaling.scale_test }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
@@ -127,8 +127,8 @@ jobs:
       workers:
         type: list
         label: Worker pools
-        hidden: ${{ inputs.action != 'start' }}
-        ignore: ${{ inputs.action != 'start' }}
+        hidden: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
+        ignore: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
         description: Each pool takes its nodes from one partition, one exclusive single-node job per node. The first pool listed that fits the waiting pods grows first. A cluster that already runs keeps the pools it was created with.
         min: 1
         template:
@@ -159,8 +159,8 @@ jobs:
       autoscaling:
         type: group
         label: Autoscaling
-        hidden: ${{ inputs.action != 'start' }}
-        ignore: ${{ inputs.action != 'start' }}
+        hidden: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
+        ignore: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
         items:
           idle_minutes:
             type: number
@@ -184,8 +184,8 @@ jobs:
       platform:
         type: group
         label: Connection to ACTIVATE
-        hidden: ${{ inputs.action != 'start' }}
-        ignore: ${{ inputs.action != 'start' }}
+        hidden: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
+        ignore: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
         items:
           register:
             type: boolean
@@ -219,8 +219,8 @@ jobs:
         type: group
         label: Kubernetes
         collapsed: true
-        hidden: ${{ inputs.action != 'start' }}
-        ignore: ${{ inputs.action != 'start' }}
+        hidden: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
+        ignore: ${{ inputs.action == 'release' || inputs.action == 'remove' }}
         items:
           version:
             type: string

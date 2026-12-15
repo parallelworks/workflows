@@ -3,3 +3,4 @@ date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched
 2026-12-10T15:46:52Z,,pass,ok,7fbb57c,8702bf5,8f45c7c,507bdc6,507bdc6,slurm-to-k8s,alvaro,creative-condor,25,
 2026-12-14T10:52:44Z,,pass,ok,eda4039,8702bf5,8f45c7c,d5dea53,d5dea53,slurm-to-k8s,alvaro,special-drum,20,
 2026-12-14T12:04:11Z,,pass,ok,9d177a8,8702bf5,8f45c7c,3979fa4,3979fa4,slurm-to-k8s,alvaro,ruling-terrapin,20,
+2026-12-15T11:51:11Z,,pass,ok,0444311,8702bf5,0691332,44b0881,44b0881,slurm-to-k8s,alvaro,one-monkfish,20,

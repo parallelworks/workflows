@@ -1,0 +1,58 @@
+Run loved-monkfish: error (5s)
+Reason: executorExitedEarly
+
+Failed jobs/steps:
+
+  preprocessing > Check the Cluster (error, 0s)
+    + sudo -n true
+    + python3 -c 'import venv, ensurepip'
+    + '[' -n canary.parallel.works ']'
+    + '[' '' == true ']'
+    + sudo test -r /home/alvaro/pw/jobs/loved-monkfish/workflows/slurm-k8s/app/lib.sh
+    + mode=install
+    + sudo test -e /var/lib/slurm-k8s/owner
+    + systemctl cat rke2-server.service
+    + sudo test -d /var/lib/rancher/rke2
+    + systemctl cat k3s.service
+    + sudo test -d /var/lib/rancher/k3s
+    + '[' install == install ']'
+    + for port in 6443 9345 10250 2379 2380 ${provider_port}
+    + sudo ss -Htln 'sport = :6443'
+    + grep -q .
+    + for port in 6443 9345 10250 2379 2380 ${provider_port}
+    + sudo ss -Htln 'sport = :9345'
+    + grep -q .
+    + for port in 6443 9345 10250 2379 2380 ${provider_port}
+    + sudo ss -Htln 'sport = :10250'
+    + grep -q .
+    + for port in 6443 9345 10250 2379 2380 ${provider_port}
+    + sudo ss -Htln 'sport = :2379'
+    + grep -q .
+    + for port in 6443 9345 10250 2379 2380 ${provider_port}
+    + sudo ss -Htln 'sport = :2380'
+    + grep -q .
+    + for port in 6443 9345 10250 2379 2380 ${provider_port}
+    + sudo ss -Htln 'sport = :8086'
+    + grep -q .
+    + python3 /home/alvaro/pw/jobs/loved-monkfish/workflows/slurm-k8s/app/pools.py check --workers workers.json
+    Traceback (most recent call last):
+      File "/home/alvaro/pw/jobs/loved-monkfish/workflows/slurm-k8s/app/pools.py", line 218, in <module>
+        main()
+      File "/home/alvaro/pw/jobs/loved-monkfish/workflows/slurm-k8s/app/pools.py", line 214, in main
+        {"check": check, "render": render}[args.command](args)
+      File "/home/alvaro/pw/jobs/loved-monkfish/workflows/slurm-k8s/app/pools.py", line 89, in check
+        for pool in load_pools(args.workers):
+      File "/home/alvaro/pw/jobs/loved-monkfish/workflows/slurm-k8s/app/pools.py", line 34, in load_pools
+        rows = json.load(f)
+      File "/usr/lib64/python3.9/json/__init__.py", line 293, in load
+        return loads(fp.read(),
+      File "/usr/lib64/python3.9/json/__init__.py", line 346, in loads
+        return _default_decoder.decode(s)
+      File "/usr/lib64/python3.9/json/decoder.py", line 337, in decode
+        obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+      File "/usr/lib64/python3.9/json/decoder.py", line 355, in raw_decode
+        raise JSONDecodeError("Expecting value", s, err.value) from None
+    json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
+    + exit 1
+
+Summary: 1 job(s) failed, 1 step(s) failed

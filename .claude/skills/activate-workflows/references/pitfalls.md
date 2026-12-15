@@ -905,6 +905,14 @@
   (`organizationAdmin`, `organization`; verified 2026-12-15 from a run's step), so
   a workflow whose later steps need an organization administrator checks it in
   preprocessing and fails before it has done anything (`slurm-k8s/app/preflight.sh`).
+- **A `hidden:`/`ignore:` condition sees an input the CLI left out as unset, whatever
+  its `default`** (verified 2026-12-15 on canary.parallel.works: a list input with
+  `ignore: ${{ inputs.action != 'start' }}` rendered empty in a run launched without
+  `action`, whose default is `start`, while `${{ inputs.action }}` in a step was
+  `start`). Write the condition so that unset means the default:
+  `inputs.action == 'release' || inputs.action == 'remove'`
+  (`workflows/slurm-k8s/yamls/general.yaml`, where the jobs' `if:` are written the
+  same way).
 - **A boolean input the CLI leaves out takes its `default`, and `ignore:` does not
   blank what the CLI passes** (verified 2026-12-15 on canary.parallel.works with
   `default: true` and `hidden:`/`ignore: ${{ inputs.<boolean> }}` on a

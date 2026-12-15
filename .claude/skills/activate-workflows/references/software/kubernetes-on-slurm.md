@@ -314,8 +314,8 @@ after the cluster's script ended.
   before, its pod on a worker; the platform listed the cluster with 0 CPUs, `GET
   organizations/<org>/kubernetes/<name>/namespaces` (what a form's namespace field
   reads) answered 500 within three seconds, `kubectl` from a machine
-  outside the rule timed out, and `connect_platform` stayed in its last wait, which
-  does not fail the run.
+  outside the rule timed out, and `connect_platform` stayed in its last wait, where
+  it now fails the run at its time limit.
 - **A registration's endpoint or CA certificate changes only while the platform
   reaches the cluster** (canary.parallel.works, 2026-12-15): `PATCH
   organizations/<org>/kubernetes/<name>` with `{"name", "endpoint", "caCert"}`

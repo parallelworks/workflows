@@ -117,6 +117,19 @@
   `release` therefore stops the provider's unit (enabled, so it starts with the
   node) before it cancels the jobs; SLURM powered the nodes down 270 s later
   (`SuspendTime=300`), and the stop went through.
+- **The run installs, proves and ends; a mark of readiness decides its cleanup.** A
+  step's `cleanup:` runs when its job ends, success included, so `cleanup.sh`
+  removes the installation unless `/var/lib/slurm-k8s/ready` is there, and the
+  mark is written only once the autoscaler reported every pool, by a step of the
+  same job. A failure or a cancel before that leaves nothing; after it the cluster
+  stays. A later run reads the owner file and the mark in its preflight and only
+  checks: it starts what is stopped and never reinstalls over a cluster that holds
+  state. What it cannot repair it names, and asks for the removal.
+- **The removal keeps the owner file until its last check is clean**, and names
+  what it could not remove: one that dropped the file first reported a half-removed
+  installation as clean (2026-12-10). It cancels the worker jobs by name after
+  stopping the provider that submits them, and a `squeue` that fails is not "no
+  jobs".
 - **What makes a restart work**: nothing of the cluster under a run's directory
   (the provider's script, its generated gRPC code, the worker's scripts, the
   kubeconfig, the volumes: all in `~/pw/slurm-k8s`), worker jobs named after the run

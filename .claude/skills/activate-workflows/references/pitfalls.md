@@ -905,6 +905,10 @@
   (`organizationAdmin`, `organization`; verified 2026-12-15 from a run's step), so
   a workflow whose later steps need an organization administrator checks it in
   preprocessing and fails before it has done anything (`slurm-k8s/app/preflight.sh`).
+- **A cluster test with nothing to check after its run records
+  `cleanup=leftover:unchecked`** (2026-12-15: `leftover_patterns: []`, no
+  `leftover_commands`, no scheduler check): give it one `leftover_commands` entry
+  that must print 0 (`workflows/slurm-k8s/tests/general/claudeawsrke2-start-again.json`).
 - **A run launched while the user workspace is scaled down ends at once with
   `Reason: user_workspace_not_running`**, no job started and no `Slug:` worth
   waiting on (verified 2026-12-15 on canary.parallel.works, after ten minutes

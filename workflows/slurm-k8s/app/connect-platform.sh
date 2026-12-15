@@ -81,10 +81,14 @@ fi
 
 # The kubeconfig the platform hands out carries the registered endpoint and CA
 registered_config=$(mktemp)
-KUBECONFIG=${registered_config} pw kube auth "${name}" > /dev/null 2>&1
+# 'pw kube auth' writes it with the kubectl on the PATH, where RKE2's is not
+PATH="${rke2_data}/bin:${PATH}" KUBECONFIG=${registered_config} pw kube auth "${name}" > /dev/null 2>&1
 registered_url=$(KUBECONFIG=${registered_config} kubectl config view --raw -o jsonpath='{.clusters[0].cluster.server}' 2> /dev/null)
 registered_ca=$(KUBECONFIG=${registered_config} kubectl config view --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' 2> /dev/null | base64 -d 2> /dev/null)
 rm -f "${registered_config}"
+if [ -z "${registered_url}" ]; then
+    echo "::notice::The registration of ${name} could not be read ('pw kube auth ${name}' gave no kubeconfig), so its endpoint and CA certificate were not compared with this cluster's."
+fi
 stale=""
 [ -z "${registered_url}" ] || [ "${registered_url%/}" == "${api_url}" ] || stale="its endpoint is ${registered_url}"
 [ -z "${registered_ca}" ] || [ "$(openssl x509 -noout -fingerprint -sha256 <<< "${registered_ca}" 2> /dev/null)" == "$(openssl x509 -noout -fingerprint -sha256 -in "${state_dir}/ca.crt")" ] \

@@ -10,9 +10,9 @@
 # reports its window ready. The session outlives the run until it is stopped; Isaac Sim
 # ends with it, and so does a scheduled session's scheduler job.
 #
-# One variant for every platform: the session is scheduled by the platform, not by the
-# script submitter, so the form names an environment where the other workflows carry a
-# SLURM or PBS block per platform.
+# The session is scheduled by the platform, not by the script submitter, so the form
+# names an environment of the cluster where the other workflows name a partition. The
+# hsp and noaa variants add the account, the QoS and, on hsp, the node type as fields.
 # Running it accepts NVIDIA's Isaac Sim license (the container's ACCEPT_EULA):
 # https://www.nvidia.com/en-us/agreements/enterprise-software/isaac-sim-additional-software-and-materials-license/
 permissions:

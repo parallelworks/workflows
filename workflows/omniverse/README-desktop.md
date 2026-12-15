@@ -38,6 +38,9 @@ session's terminal:
 | GPUs per job | 0 | as a scheduler directive; 0 for cloud clusters, whose GPU nodes define no GRES |
 | Scheduler directives | none | `#SBATCH` or `#PBS` lines for the session's job |
 | Scheduling parameters | none | other parameters of the environment, `key=value` per line (`account=...`, `qos=...`) |
+| SLURM account, QoS | the environment's | `hsp-desktop` and `noaa-desktop`, on-premises SLURM clusters |
+| Node type | none | `hsp-desktop`, the DSRC systems that select nodes by constraint; the GPU nodes of the Navy and AFRL ones are `mla` |
+| PBS account | the environment's | `hsp-desktop` |
 | Application | Isaac Sim (PhysX) | or with Newton physics |
 | Stage to follow | none | a stage directory or a `.usd`, `.usda` or `.usdc` file; see below |
 | Software | `${HOME}/pw/software` | a SIF of your own, the install directory |
@@ -57,9 +60,13 @@ An [environment](https://parallelworks.com/docs/compute/environments) is a parti
 queue with its limits and defaults, listed on the cluster's Environments tab and by
 `pw environments ls --cluster <cluster>`. Every partition has one of its own name; a
 cluster's owner can add others, and `pw environments get --cluster <cluster> <name>`
-shows the parameters one takes and requires. That is why this workflow has one variant
-for every platform and no SLURM or PBS block: what differs between sites is in their
-environments.
+shows the parameters one takes and requires. What differs between sites is mostly in
+their environments, so the `hsp-desktop` (`activate.hpc.mil`) and `noaa-desktop`
+(`noaa.parallel.works`) variants only add the account, the QoS and, on `hsp`, the node
+type as fields. A field left empty keeps the environment's own value, and a line typed
+under Scheduling parameters or Scheduler directives wins over the field. Directives are
+one parameter of the environment: a node type, a number of GPUs or a directive given on
+the form replaces all the directives saved in the environment.
 
 The install directory, a stage to follow and the run's directory must be on a file
 system the compute nodes share, since the step on the login node and Isaac Sim on the

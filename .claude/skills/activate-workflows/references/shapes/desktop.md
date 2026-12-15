@@ -45,8 +45,10 @@ The resource, then a `cluster` group hidden when the resource has no scheduler:
 takes in place of a SLURM or PBS block: an **Environment** (empty: the one named after
 the default partition or queue), an optional walltime (empty: the environment's
 default), cores, GPUs, scheduler directives, and a `key=value` editor for the
-environment's other parameters. One `general` variant serves every platform, because a
-site's scheduler settings live in its environments, not in the YAML.
+environment's other parameters. A site's scheduler settings live in its environments, so
+the `hsp` and `noaa` variants only add fields for what a user picks per run: the account,
+the QoS and (`hsp`) the node type. **Create Inputs** writes them into the parameters and
+directives files ahead of the editors' lines, and the scripts are the same.
 
 ## What "done" and "clean" mean here
 

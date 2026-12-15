@@ -112,7 +112,7 @@ in turn.
 | **Batch job** | the script finishes; the run fails when it fails | `script_submitter` once, then a step that reads the exit file the script wrote | `activate-batch` (smallest), `benchmarks`, `3dcs`, `cwl-mpi-hello-world`, `openfoam-naca`, `usd-export`, `probe`'s `general_run_tests.yaml` | `shapes/batch.md` |
 | **Callable step** (login node only) | its steps finish; one `general.yaml` for every platform | plain `run:` steps; a detached `pw endpoints run` with a `!success()` handler when it serves a page | `doe`, `dakota`, `design-explorer`, `wait_for_endpoint` | `shapes/composed.md` |
 | **Composed** | the study or loop finishes | `uses:` of the rows above: a matrix of evaluators, retry-as-loop, a live page | `doe-openfoam`, `dakota-openfoam`, `openfoam-naca`'s `*-restart.yaml` | `shapes/composed.md` |
-| **Desktop session** | the application in a platform desktop session reports ready; the session outlives the run until `pw sessions stop` | one plain `run:` step on the login node: `pw sessions create --type desktop` (with `--environment` for a compute node the platform schedules), the application started on the session's display, a step `cleanup:` that ends both when the run did not get that far; one `general` variant | `omniverse/yamls/general-desktop.yaml` | `shapes/desktop.md` |
+| **Desktop session** | the application in a platform desktop session reports ready; the session outlives the run until `pw sessions stop` | one plain `run:` step on the login node: `pw sessions create --type desktop` (with `--environment` for a compute node the platform schedules), the application started on the session's display, a step `cleanup:` that ends both when the run did not get that far | `omniverse/yamls/general-desktop.yaml` | `shapes/desktop.md` |
 | **Kubernetes** | never: cancelling the run is the teardown | the sidecar pod jobs; no submitter, nothing checked out | `mlflow/yamls/k8s.yaml` (k8s-only), `openvscode/yamls/general_k8s.yaml` (hybrid) | `references/k8s-workflows.md` |
 
 The rows combine: a **service plus the work that uses it** (`burst-render-demo`,
@@ -288,10 +288,11 @@ To convert an older session-tunnel workflow to the endpoint shape, follow
   job (the session's worker) and starts the session on its node, where the step starts
   the application through `pw ssh worker/<id>`. Stopping the session ends the job. The
   form therefore names an **environment** of the cluster and its parameters in place of
-  the SLURM and PBS blocks, and one `general` variant serves every platform: what
-  differs between sites is in their environments. Recorded on a cloud SLURM cluster
-  (December 2026): the route on a compute node up to the application's start, its
-  failure and its cancels, queued and running; PBS has not been run.
+  the SLURM and PBS blocks; the `hsp` and `noaa` variants add the account, the QoS and
+  (`hsp`) the node type as fields, passed on as parameters and a directive, and run the
+  same scripts. Recorded on a cloud SLURM cluster (December 2026): the route on a
+  compute node up to the application's start, its failure and its cancels, queued and
+  running; PBS has not been run.
 - **No new KasmVNC desktops.** Do not start a KasmVNC container or compose the
   `kasmvnc` or `vncserver` workflows in new work; both are to be retired in favor of
   platform desktop sessions (decided November 2026).

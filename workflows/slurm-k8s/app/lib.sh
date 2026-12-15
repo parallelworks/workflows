@@ -4,8 +4,10 @@ run_dir="${PW_PARENT_JOB_DIR:-${PWD}}"
 run_dir="${run_dir%/}"
 app_dir="${run_dir}/workflows/slurm-k8s/app"
 
-# On the shared filesystem: the worker jobs read the agent's files from it
-state_dir="${run_dir}/k8s"
+# The cluster's own directory. Outside every run's: the cluster outlives the run
+# that installed it. On the shared filesystem: the worker jobs read the agent's
+# files from it
+state_dir="${HOME}/pw/slurm-k8s"
 volumes_dir="${state_dir}/volumes"
 # The release's tarball, checksums and install script, for the controller and the workers
 artifacts_dir="${state_dir}/artifacts"
@@ -14,10 +16,14 @@ export KUBECONFIG="${state_dir}/kubeconfig"
 # Where the release's tarball installs
 RKE2=/usr/local/bin/rke2
 rke2_data=/var/lib/rancher/rke2
-# Which run the Kubernetes on this node belongs to. Outside RKE2's own directories:
+# Which run installed the Kubernetes on this node. Outside RKE2's own directories:
 # it has to outlive an uninstall that did not finish, so that the next teardown,
-# and the next run's preflight, still know there is something of that run to remove
+# and the next run's preflight, still know there is something to remove
 owner_file=/var/lib/slurm-k8s/owner
+# Written once the cluster answered and the autoscaler reported its pools. A
+# cluster with it is left alone by the run that made it and found by the next one;
+# an installation without it did not finish, and is removed
+ready_file=/var/lib/slurm-k8s/ready
 auth_config=/etc/rancher/rke2/authentication.yaml
 network_manager_conf=/etc/NetworkManager/conf.d/rke2-canal.conf
 # In the file this workflow installs there, which is not RKE2's own package's
@@ -30,7 +36,6 @@ ca_store=/var/lib/slurm-k8s/server-ca
 install_stage=/var/lib/slurm-k8s/install
 provider_port=8086
 helm_version=v3.22.2
-job_prefix="k8s-${PW_RUN_SLUG}"
 
 # RKE2 unpacks kubectl with its other binaries at the server's first start
 kubectl() {
@@ -46,6 +51,12 @@ helm() {
 owner_slug() {
     sudo sed -n 's/^run_slug=//p' "${owner_file}" 2> /dev/null
 }
+
+# The worker jobs are named after the run that installed the cluster, which is
+# this run on a node without one
+cluster_tag=$(owner_slug)
+cluster_tag=${cluster_tag:-${PW_RUN_SLUG}}
+job_prefix="k8s-${cluster_tag}"
 
 # The worker jobs of a run, one id per line. It fails when squeue does: an empty
 # answer would read as no job left

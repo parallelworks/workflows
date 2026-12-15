@@ -12,12 +12,13 @@
 # changes nothing in it.
 #
 # A run that asked for the connection fails when the platform has not reached the
-# cluster by the time limit, and says what kept it out.
+# cluster by the time limit, and says what kept it out. Kubernetes stays: the next
+# run finds it and only has the connection left to make.
 set -o pipefail
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source inputs.sh
 source workflows/slurm-k8s/app/lib.sh
-source cluster.env
+source "${state_dir}/cluster.env"
 
 register=false
 name=${platform_cluster_name}
@@ -31,6 +32,7 @@ timeout_minutes=${platform_timeout_minutes:-10}
 deadline=$(($(date +%s) + timeout_minutes * 60))
 option="Create or update the Kubernetes cluster on ACTIVATE"
 firewall="It connects from outside the cluster, so TCP port 6443 of the controller must be open to the platform: a firewall rule of the cluster's network."
+again="Kubernetes stays on $(hostname -s): run this workflow again once that is put right."
 
 fail() {
     echo "::error title=Error::$1"
@@ -201,7 +203,7 @@ if [ -n "${stale}" ] && [ "${register}" == "true" ]; then
         if out_of_time; then
             rm -f "${body}"
             case "${code}" in
-                kubernetes_cluster_unreachable) fail "The platform could not reach ${api_url} in ${timeout_minutes} minutes, so the registration of ${name} keeps what it held (${stale}). ${firewall}" ;;
+                kubernetes_cluster_unreachable) fail "The platform could not reach ${api_url} in ${timeout_minutes} minutes, so the registration of ${name} keeps what it held (${stale}). ${firewall} ${again}" ;;
                 kubernetes_oidc_unauthorized) fail "The platform reached ${api_url} but the API server refused its token for ${timeout_minutes} minutes, so the registration of ${name} keeps what it held (${stale}): $(refusal_message "${answer}")" ;;
                 *) fail "${PW_PLATFORM_HOST} did not answer the update of the registration of ${name} for ${timeout_minutes} minutes, so it keeps what it held (${stale})" ;;
             esac
@@ -227,9 +229,9 @@ while true; do
     fi
     if out_of_time; then
         if [ -n "${stale}" ]; then
-            fail "The platform did not connect to ${name} in ${timeout_minutes} minutes because its registration does not match this cluster: ${stale}. An organization administrator sets its endpoint to ${api_url} and its CA certificate to ${state_dir}/ca.crt, or runs this workflow with '${option}' on."
+            fail "The platform did not connect to ${name} in ${timeout_minutes} minutes because its registration does not match this cluster: ${stale}. An organization administrator sets its endpoint to ${api_url} and its CA certificate to ${state_dir}/ca.crt, or runs this workflow with '${option}' on. Kubernetes stays on $(hostname -s)."
         fi
-        fail "The platform did not reach ${name} at ${api_url} in ${timeout_minutes} minutes. ${firewall} Kubernetes itself was running; the run ends because the connection was asked for."
+        fail "The platform did not reach ${name} at ${api_url} in ${timeout_minutes} minutes. ${firewall} ${again}"
     fi
     if [ "${told}" == "false" ]; then
         echo "::notice::The platform does not reach ${name} yet. ${firewall} The run waits ${timeout_minutes} minutes in all."

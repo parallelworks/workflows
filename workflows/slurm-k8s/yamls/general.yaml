@@ -11,7 +11,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: canary
+          branch: slurm-to-k8s
           sparse_checkout:
             - workflows/slurm-k8s/app
       - name: Create Inputs
@@ -20,6 +20,7 @@ jobs:
           env | grep '^PW_' | grep -v 'PW_API_KEY' > inputs.sh
           sed -i 's/=\(.*\)/="\1"/' inputs.sh
           cat <<'EOF' >> inputs.sh
+          action="${{ inputs.action }}"
           resource_ip="${{ inputs.resource.ip }}"
           resource_name="${{ inputs.resource.name }}"
           resource_namespace="${{ inputs.resource.namespace }}"
@@ -49,44 +50,58 @@ jobs:
   kubernetes:
     needs:
       - preprocessing
+    if: ${{ inputs.action == 'start' }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
-      - name: Start and Monitor Kubernetes
-        early-cancel: any-job-failed
+      - name: Install Kubernetes or Check the One There
         run: bash workflows/slurm-k8s/app/main.sh
-        cleanup: bash workflows/slurm-k8s/app/teardown.sh
-
-  wait_for_cluster:
-    needs:
-      - preprocessing
-    ssh:
-      remoteHost: ${{ inputs.resource.ip }}
-    steps:
+        cleanup: bash workflows/slurm-k8s/app/cleanup.sh
       - name: Wait for the Cluster
-        early-cancel: any-job-failed
         run: bash workflows/slurm-k8s/app/wait-for-cluster.sh
 
   connect_platform:
     needs:
-      - wait_for_cluster
+      - kubernetes
+    if: ${{ inputs.action == 'start' }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
       - name: Connect the Cluster to the Platform
-        early-cancel: any-job-failed
         run: bash workflows/slurm-k8s/app/connect-platform.sh
 
   scale_test:
     needs:
-      - wait_for_cluster
-    if: ${{ inputs.autoscaling.scale_test }}
+      - kubernetes
+    if: ${{ inputs.action == 'start' && inputs.autoscaling.scale_test }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
       - name: Run a Pod on a Worker and Wait for Its Release
-        early-cancel: any-job-failed
         run: bash workflows/slurm-k8s/app/scale-test.sh
+
+  release_workers:
+    needs:
+      - preprocessing
+    if: ${{ inputs.action == 'release' }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Release the Workers
+        run: bash workflows/slurm-k8s/app/release.sh
+
+  remove:
+    needs:
+      - preprocessing
+    if: ${{ inputs.action == 'remove' }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Remove the Cluster
+        run: |
+          [ "$(cat mode 2> /dev/null)" == "remove" ] || exit 0
+          bash workflows/slurm-k8s/app/teardown.sh || exit 1
+          echo "::notice::Kubernetes is removed from ${{ inputs.resource.name }}: its worker jobs, its control plane, and the volumes of its storage class. Its registration on ACTIVATE stays, for the next cluster made on this SLURM cluster."
 
 'on':
   execute:
@@ -94,12 +109,27 @@ jobs:
       resource:
         type: compute-clusters
         label: SLURM cluster
-        description: Kubernetes runs on this cluster's controller node until the run is cancelled; a cluster takes one at a time.
+        description: Kubernetes runs on this cluster's controller node, and its worker nodes are jobs of this cluster. A cluster takes one.
         include-workspace: false
+      action:
+        type: dropdown
+        label: Action
+        description: Kubernetes outlives the run that starts it. Start does nothing to a cluster that is in order, so it is also what to run after the SLURM cluster was stopped and started, or destroyed.
+        tooltip: Release ends every worker job and keeps new ones from starting, which the platform asks for before it stops a SLURM cluster; Kubernetes and its workloads are kept, and the next Start gives the waiting pods new workers. Remove uninstalls Kubernetes and deletes the volumes of its storage class.
+        default: start
+        options:
+          - value: start
+            label: Start the cluster, or check and repair the one that runs
+          - value: release
+            label: Release the workers, before stopping the SLURM cluster
+          - value: remove
+            label: Remove the cluster
       workers:
         type: list
         label: Worker pools
-        description: Each pool takes its nodes from one partition, one exclusive single-node job per node. The first pool listed that fits the waiting pods grows first.
+        hidden: ${{ inputs.action != 'start' }}
+        ignore: ${{ inputs.action != 'start' }}
+        description: Each pool takes its nodes from one partition, one exclusive single-node job per node. The first pool listed that fits the waiting pods grows first. A cluster that already runs keeps the pools it was created with.
         min: 1
         template:
           partition:
@@ -129,6 +159,8 @@ jobs:
       autoscaling:
         type: group
         label: Autoscaling
+        hidden: ${{ inputs.action != 'start' }}
+        ignore: ${{ inputs.action != 'start' }}
         items:
           idle_minutes:
             type: number
@@ -152,6 +184,8 @@ jobs:
       platform:
         type: group
         label: Connection to ACTIVATE
+        hidden: ${{ inputs.action != 'start' }}
+        ignore: ${{ inputs.action != 'start' }}
         items:
           register:
             type: boolean
@@ -177,7 +211,7 @@ jobs:
           timeout_minutes:
             type: number
             label: Minutes to wait for the platform to reach the cluster
-            description: A run that asked for the connection fails after this long, naming what kept the platform out, and removes Kubernetes.
+            description: A run that asked for the connection fails after this long and names what kept the platform out. Kubernetes stays, for the next run to connect.
             min: 1
             step: 1
             default: 10
@@ -185,6 +219,8 @@ jobs:
         type: group
         label: Kubernetes
         collapsed: true
+        hidden: ${{ inputs.action != 'start' }}
+        ignore: ${{ inputs.action != 'start' }}
         items:
           version:
             type: string

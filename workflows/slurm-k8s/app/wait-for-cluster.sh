@@ -1,8 +1,9 @@
 #!/bin/bash
 # The run's evidence that the cluster works: it completes once the API server
 # answers, the controller node is Ready and the autoscaler has reported every worker
-# pool, which it only does after a full loop against the SLURM provider. It fails
-# the run when that never happens.
+# pool, which it only does after a full loop against the SLURM provider. Only then
+# is a new cluster marked ready, which is what lets it outlive this run: without
+# the mark, the job's cleanup removes the installation.
 set -o pipefail
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source inputs.sh
@@ -14,15 +15,8 @@ fail() {
     exit 1
 }
 
-# The kubernetes job fails the run when it cannot install the cluster, which cancels
-# this step: the limit here only keeps the wait from being open-ended
-waited=0
-until [ -f control-plane.started ]; do
-    [ ${waited} -lt 1800 ] || fail "The control plane was not installed within ${waited} s"
-    sleep 5
-    waited=$((waited + 5))
-done
-source cluster.env
+mode=$(cat mode 2> /dev/null)
+source "${state_dir}/cluster.env" || fail "The cluster on $(hostname -s) has no ${state_dir}/cluster.env"
 
 pools=$(python3 -c 'import json, sys; print(" ".join(p["id"] for p in json.load(open(sys.argv[1]))["pools"]))' "${state_dir}/autoscaler/config.json")
 waited=0
@@ -43,4 +37,9 @@ while true; do
     waited=$((waited + 10))
 done
 
-echo "::notice::Kubernetes ${kubernetes_version} is running on ${resource_name}, with worker pools: ${pools}. Its API server is ${api_url} (TCP port 6443 of the controller must be open to the platform and to kubectl clients) and its CA certificate is ${state_dir}/ca.crt on the controller. Cancel this run to remove the cluster."
+what="Kubernetes was already running on ${resource_name} and is in order"
+if [ "${mode}" == "install" ]; then
+    sudo touch "${ready_file}" || fail "Could not mark the cluster on $(hostname -s) as ready"
+    what="Kubernetes ${kubernetes_version} is now running on ${resource_name}"
+fi
+echo "::notice::${what}, with worker pools: ${pools}. Its API server is ${api_url} (TCP port 6443 of the controller must be open to the platform and to kubectl clients). It stays after this run: run this workflow again to check it, and with the action 'Remove the cluster' to remove it."

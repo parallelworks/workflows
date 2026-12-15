@@ -1,6 +1,9 @@
 #!/bin/bash
-# Checks the cluster before anything is installed on it: a run that fails here has
-# touched nothing.
+# Decides what this run does on the controller node and writes it to the file
+# "mode": install (no Kubernetes there), existing (check and repair the one
+# there), release, remove, or none (nothing to release or remove). An
+# installation is checked for before anything is installed: a run that fails here
+# has touched nothing.
 set -o pipefail
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source inputs.sh
@@ -10,6 +13,17 @@ fail() {
     echo "::error title=Error::$1"
     exit 1
 }
+
+action=${action:-start}
+if [ "${action}" != "start" ]; then
+    mode=${action}
+    if ! sudo test -e "${owner_file}"; then
+        mode=none
+        echo "::notice::$(hostname -s) has no Kubernetes cluster of this workflow: nothing to ${action}."
+    fi
+    echo "${mode}" > mode
+    exit 0
+fi
 
 set -x
 for tool in sbatch squeue scancel sinfo curl openssl python3 systemctl sudo tar; do
@@ -28,30 +42,44 @@ if [ "${platform_register}" == "true" ]; then
     esac
     echo "The Kubernetes cluster on ${PW_PLATFORM_HOST} will be $(registration_name)"
 fi
-# The cluster's files and the volumes of its storage class are under the run's directory
+# The cluster's files and the volumes of its storage class are on the shared filesystem
 sudo test -r "${app_dir}/lib.sh" || fail "root on $(hostname -s) cannot read ${run_dir}: the home directory must not squash root"
 
+mode=install
 if sudo test -e "${owner_file}"; then
     owner=$(owner_slug)
-    status=$(pw workflows runs view "${owner}" -o json 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2> /dev/null)
-    case "${status}" in
-        completed | error | canceled | failed | faulted)
-            echo "Kubernetes on $(hostname -s) was left behind by run ${owner} (${status}): removing it"
-            bash "${app_dir}/teardown.sh" "${owner}" || fail "Could not remove what run ${owner} left on $(hostname -s)"
-            ;;
-        *)
-            fail "$(hostname -s) already runs the Kubernetes cluster of run ${owner} (${status:-status unknown}): a cluster takes one at a time, cancel that run first"
-            ;;
-    esac
+    if sudo test -e "${ready_file}"; then
+        mode=existing
+    else
+        status=$(pw workflows runs view "${owner}" -o json 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2> /dev/null)
+        case "${status}" in
+            completed | error | canceled | failed | faulted)
+                echo "Run ${owner} (${status}) left an unfinished installation of Kubernetes on $(hostname -s): removing it"
+                bash "${app_dir}/teardown.sh" || fail "Could not remove what run ${owner} left on $(hostname -s)"
+                ;;
+            *)
+                fail "Kubernetes is being installed on $(hostname -s) by run ${owner} (${status:-status unknown}): wait for that run"
+                ;;
+        esac
+    fi
 elif systemctl cat rke2-server.service > /dev/null 2>&1 || sudo test -d "${rke2_data}"; then
-    fail "$(hostname -s) has an RKE2 installation that no run of this workflow made: remove it first (rke2-uninstall.sh)"
+    fail "$(hostname -s) has an RKE2 installation that this workflow did not make: remove it first (rke2-uninstall.sh)"
 elif systemctl cat k3s.service > /dev/null 2>&1 || sudo test -d /var/lib/rancher/k3s; then
     fail "$(hostname -s) has a k3s installation: remove it first (/usr/local/bin/k3s-uninstall.sh)"
 fi
 
-# The API server, RKE2's supervisor, the kubelet, etcd and the autoscaler's provider
-for port in 6443 9345 10250 2379 2380 ${provider_port}; do
-    ! sudo ss -Htln "sport = :${port}" | grep -q . || fail "Port ${port} is already in use on $(hostname -s)"
-done
-
-python3 "${app_dir}/pools.py" check --workers workers.json || exit 1
+if [ "${mode}" == "install" ]; then
+    # The API server, RKE2's supervisor, the kubelet, etcd and the autoscaler's provider
+    for port in 6443 9345 10250 2379 2380 ${provider_port}; do
+        ! sudo ss -Htln "sport = :${port}" | grep -q . || fail "Port ${port} is already in use on $(hostname -s)"
+    done
+    python3 "${app_dir}/pools.py" check --workers workers.json || exit 1
+    # The files of a cluster whose node is gone: a SLURM cluster destroyed and
+    # provisioned again with a home directory that outlived it
+    if [ -e "${state_dir}" ]; then
+        aside="${state_dir}.lost-$(date +%Y%m%d%H%M%S)"
+        mv "${state_dir}" "${aside}" || fail "Could not move ${state_dir}, which a cluster that is gone left, out of the way"
+        echo "::notice::${state_dir} held the files of a Kubernetes cluster that is no longer on $(hostname -s), its volumes included: they are now in ${aside}."
+    fi
+fi
+echo "${mode}" > mode

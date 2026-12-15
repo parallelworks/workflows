@@ -1,7 +1,10 @@
 #!/bin/bash
-# Runs on the controller node for as long as the run does: installs the Kubernetes
-# control plane, its storage class and the autoscaler, then watches them. They are
-# stopped by this step's cleanup (teardown.sh), which is how a run is ended.
+# Runs on the controller node. On a node without Kubernetes it installs the control
+# plane, its storage class and the autoscaler as services that start with the
+# node: the cluster outlives this run, and is removed by a run with the action
+# "remove". On a node that has it, it starts what is not running and gives the API
+# server's certificate the node's present address, which is the repair after a
+# stop and start of the SLURM cluster.
 set -o pipefail
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source inputs.sh
@@ -12,17 +15,100 @@ fail() {
     exit 1
 }
 
+mode=$(cat mode 2> /dev/null)
+now_private_ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+[ -n "${now_private_ip}" ] || fail "Could not find the address of $(hostname -s) on the cluster's network"
+now_api_address=${kubernetes_api_address:-${resource_ip}}
+
+# In a file of its own, so that a new public address replaces it without touching
+# the rest of the server's configuration
+write_tls_san() {
+    sudo install -d -m 755 /etc/rancher/rke2/config.yaml.d
+    {
+        echo "tls-san:"
+        printf '  - %s\n' "${now_api_address}" "${now_private_ip}" "$(hostname -s)" | sort -u
+    } | sudo tee /etc/rancher/rke2/config.yaml.d/tls-san.yaml > /dev/null
+    sudo chmod 644 /etc/rancher/rke2/config.yaml.d/tls-san.yaml
+}
+
+write_cluster_env() {
+    cat > "${state_dir}/cluster.env" <<HERE
+api_url="https://${now_api_address}:6443"
+api_address="${now_api_address}"
+private_ip="${now_private_ip}"
+HERE
+}
+
+wait_for_api() {
+    local waited=0
+    until sudo "${rke2_data}/bin/kubectl" --kubeconfig /etc/rancher/rke2/rke2.yaml get --raw /readyz > /dev/null 2>&1; do
+        [ ${waited} -lt 300 ] || return 1
+        sleep 5
+        waited=$((waited + 5))
+    done
+}
+
+pool_names() {
+    python3 -c 'import json, sys; print(", ".join("%s (up to %s nodes)" % (p.get("partition"), p.get("max_nodes")) for p in json.load(open(sys.argv[1]))))' "$1" 2> /dev/null
+}
+
 set -x
-started=$(date '+%Y-%m-%d %H:%M:%S')
+
+### A node that has the cluster: check and repair
+
+if [ "${mode}" == "existing" ]; then
+    remedy="Run this workflow with the action 'Remove the cluster', then again to create it anew"
+    source "${state_dir}/cluster.env" 2> /dev/null \
+        || fail "Kubernetes on $(hostname -s) has lost its files in ${state_dir}. ${remedy}"
+    [ "${private_ip}" == "${now_private_ip}" ] \
+        || fail "The address of $(hostname -s) on the cluster's network changed from ${private_ip} to ${now_private_ip}, which Kubernetes cannot follow. ${remedy}"
+
+    sudo systemctl enable rke2-server > /dev/null 2>&1
+    if ! systemctl is-active --quiet rke2-server; then
+        echo "$(date) The RKE2 server is not running: starting it"
+        sudo systemctl start rke2-server || {
+            sudo journalctl -u rke2-server --no-pager -n 40
+            fail "The RKE2 server on $(hostname -s) does not start (sudo journalctl -u rke2-server). ${remedy}"
+        }
+    fi
+    if [ "${api_address}" != "${now_api_address}" ]; then
+        echo "$(date) The API server's public address changed from ${api_address} to ${now_api_address}: its certificate gets the new one"
+        write_tls_san
+        sudo systemctl restart rke2-server || fail "The RKE2 server on $(hostname -s) did not restart with its new address (sudo journalctl -u rke2-server)"
+    fi
+    wait_for_api || fail "The Kubernetes API server on $(hostname -s) is not ready after 300 s (sudo journalctl -u rke2-server). ${remedy}"
+    kubectl wait --for=condition=Ready node/control-plane --timeout=300s \
+        || fail "The controller node of the Kubernetes cluster on $(hostname -s) does not become Ready. ${remedy}"
+    write_cluster_env
+
+    # Stopped by the action "release", or by nothing a run knows of
+    sudo systemctl enable ${provider_unit}.service > /dev/null 2>&1
+    if ! systemctl is-active --quiet ${provider_unit}; then
+        echo "$(date) The autoscaler's provider is not running: starting it"
+        sudo systemctl start ${provider_unit}.service || {
+            sudo journalctl -u ${provider_unit} --no-pager -n 40
+            fail "The autoscaler's provider on $(hostname -s) does not start (sudo journalctl -u ${provider_unit}). ${remedy}"
+        }
+    fi
+    kubectl -n kube-system rollout status deployment/cluster-autoscaler --timeout=300s \
+        || fail "The autoscaler of the Kubernetes cluster on $(hostname -s) is not available. ${remedy}"
+
+    { set +x; } 2> /dev/null
+    if ! python3 -c 'import json, sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' workers.json "${state_dir}/workers.json" 2> /dev/null; then
+        echo "::warning::The Kubernetes cluster on $(hostname -s) keeps the worker pools it was created with: $(pool_names "${state_dir}/workers.json"). This run asked for: $(pool_names workers.json). To change them, run this workflow with the action 'Remove the cluster', then again."
+    fi
+    echo "$(date) Kubernetes was already on $(hostname -s), installed by run ${cluster_tag}: nothing was installed"
+    exit 0
+fi
+[ "${mode}" == "install" ] || fail "The preflight left no decision for this run (mode '${mode}')"
+
+### A node without it: install
+
+mkdir -p "${state_dir}"/{bin,rpms,uninstall,workers,autoscaler/tls,autoscaler/gen} "${artifacts_dir}" "${volumes_dir}"
 # The directory's mode keeps the token, the kubeconfig and the keys in it private. A
 # umask would do it too, and would also reach what the installer writes as root
-mkdir -p "${state_dir}"/{bin,rpms,uninstall,workers,autoscaler/tls,autoscaler/gen} "${artifacts_dir}" "${volumes_dir}"
 chmod 700 "${state_dir}"
 
-private_ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-[ -n "${private_ip}" ] || fail "Could not find the address of $(hostname -s) on the cluster's network"
-api_address=${kubernetes_api_address:-${resource_ip}}
-api_url="https://${api_address}:6443"
 selinux=false
 [ "$(getenforce 2> /dev/null)" == "Enforcing" ] && selinux=true
 case "$(uname -m)" in
@@ -31,20 +117,12 @@ case "$(uname -m)" in
     *) fail "RKE2 has no release for the $(uname -m) processor of $(hostname -s)" ;;
 esac
 
-### Control plane
-
 sudo install -d -m 755 /etc/rancher /etc/rancher/rke2 "$(dirname "${owner_file}")"
 # Claimed in one step: of two runs that both passed the preflight, the second stops
 # here, and its cleanup finds the first one's name and leaves the cluster alone
-printf 'run_slug=%s\nrun_dir=%s\n' "${PW_RUN_SLUG}" "${run_dir}" \
+printf 'run_slug=%s\nstate_dir=%s\n' "${PW_RUN_SLUG}" "${state_dir}" \
     | sudo sh -c 'set -o noclobber; cat > "$1" && chmod 644 "$1"' sh "${owner_file}" \
     || fail "$(hostname -s) was taken by the Kubernetes cluster of run $(owner_slug) while this run started"
-
-# From here on the cluster is removed when this script is gone, however it ends
-sudo systemd-run --quiet --collect --unit "slurm-k8s-guard-${PW_RUN_SLUG}" --uid "${USER}" \
-    --setenv PW_PARENT_JOB_DIR="${run_dir}" --setenv PW_RUN_SLUG="${PW_RUN_SLUG}" \
-    --setenv USER="${USER}" --setenv HOME="${HOME}" --setenv PATH="${PATH}" \
-    /bin/bash "${app_dir}/guard.sh" $$ || fail "Could not start the cluster's cleanup guard"
 
 # The release's install script, tarball and checksums: the controller and every
 # worker install from this one download
@@ -91,10 +169,8 @@ write_auth_config "${platform_cluster_id}"
 {
     echo 'write-kubeconfig-mode: "0600"'
     echo "node-name: control-plane"
-    echo "node-ip: ${private_ip}"
-    echo "advertise-address: ${private_ip}"
-    echo "tls-san:"
-    printf '  - %s\n' "${api_address}" "${private_ip}" "$(hostname -s)" | sort -u
+    echo "node-ip: ${now_private_ip}"
+    echo "advertise-address: ${now_private_ip}"
     echo "agent-token-file: /etc/rancher/rke2/agent-token"
     echo "selinux: ${selinux}"
     echo "cni: canal"
@@ -109,14 +185,15 @@ write_auth_config "${platform_cluster_id}"
     echo "  - enable-admission-plugins=NodeRestriction,ExtendedResourceToleration"
 } | sudo tee /etc/rancher/rke2/config.yaml > /dev/null
 sudo chmod 644 /etc/rancher/rke2/config.yaml
+write_tls_san
 
 sudo env INSTALL_RKE2_ARTIFACT_PATH="${install_stage}" INSTALL_RKE2_TYPE=server sh "${install_stage}/install.sh" \
     && sudo test -x "${RKE2}" || fail "The RKE2 ${kubernetes_version} installation failed"
 sudo rm -rf "${install_stage}"
 
 # The API server's certificate authority is kept for the life of the controller's
-# disk and given back to RKE2 before its first start, so every run on one start of the
-# SLURM cluster serves the certificate its registration on the platform already
+# disk and given back to RKE2 before its first start, so a cluster removed and
+# created again serves the certificate its registration on the platform already
 # trusts. RKE2 creates the other authorities anew.
 rke2_tls="${rke2_data}/server/tls"
 if sudo test -s "${ca_store}/server-ca.key"; then
@@ -129,18 +206,16 @@ fi
 sudo install -d -m 700 "${rke2_data}/server" "${rke2_data}/server/manifests" \
     && sudo install -m 600 "${app_dir}/manifests/rke2-components.yaml" "${rke2_data}/server/manifests/slurm-k8s-components.yaml" \
     || fail "Could not give RKE2 the values of its packaged components"
-# Returns once the API server answers: the first start downloads the control plane's images
+# Enabled: the control plane comes back with the node after a stop and start of the
+# SLURM cluster. The start returns once the API server answers: the first one
+# downloads the control plane's images
+sudo systemctl enable rke2-server || fail "Could not enable the RKE2 server"
 sudo systemctl start rke2-server || {
     sudo journalctl -u rke2-server --no-pager -n 40
     fail "The RKE2 server did not start"
 }
 
-waited=0
-until sudo "${rke2_data}/bin/kubectl" --kubeconfig /etc/rancher/rke2/rke2.yaml get --raw /readyz > /dev/null 2>&1; do
-    [ ${waited} -lt 300 ] || fail "The Kubernetes API server was not ready within ${waited} s"
-    sleep 5
-    waited=$((waited + 5))
-done
+wait_for_api || fail "The Kubernetes API server was not ready within 300 s"
 if ! sudo test -s "${ca_store}/server-ca.key"; then
     sudo install -d -m 700 "$(dirname "${ca_store}")" "${ca_store}"
     sudo install -m 600 "${rke2_tls}/server-ca.crt" "${rke2_tls}/server-ca.key" "${ca_store}/"
@@ -174,9 +249,11 @@ if [ "${kubernetes_schedule_on_controller}" != "true" ]; then
         || fail "Could not keep the controller node for the cluster's own services"
 fi
 
-### What a worker job reads
+### What a worker job, and the provider, read: nothing of the cluster runs from a run's directory
 
 cp "${app_dir}/worker.sh" "${app_dir}/worker-guard.sh" "${app_dir}/rke2-canal.conf" "${state_dir}/"
+cp "${app_dir}/autoscaler/provider.py" "${state_dir}/autoscaler/provider.py"
+cp workers.json "${state_dir}/workers.json"
 chmod 700 "${state_dir}/worker.sh"
 
 ### Storage and what the platform asks for
@@ -199,7 +276,7 @@ if [ -n "${region}" ] && [ -n "${organization}" ] && [ -n "${PW_CSP}" ]; then
     pw api "organizations/${organization}/clouds/${PW_CSP}/regions/${region}/instance-types" > "${state_dir}/instance-types.json" 2> /dev/null
 fi
 python3 "${app_dir}/pools.py" render --workers workers.json --state-dir "${state_dir}" \
-    --server-url "https://${private_ip}:9345" --job-prefix "${job_prefix}" \
+    --server-url "https://${now_private_ip}:9345" --job-prefix "${job_prefix}" \
     --address "127.0.0.1:${provider_port}" --kubectl "${rke2_data}/bin/kubectl" \
     --reserve-gpus "${kubernetes_reserve_gpu_nodes:-true}" \
     --definition "${state_dir}/cluster-definition.json" --catalog "${state_dir}/instance-types.json" \
@@ -242,12 +319,15 @@ grpc_timeout: 30s
 HERE
 
 # Started as the real interpreter with the environment's packages on its path:
-# under SELinux, systemd does not execute a file of a home directory
+# under SELinux, systemd does not execute a file of a home directory. Enabled, and
+# restarted whenever it ends: it comes back with the node and waits there for the
+# API server and for SLURM
 site_packages=$("${provider_dir}/bin/python" -c 'import sysconfig; print(":".join(sorted({sysconfig.get_path("purelib"), sysconfig.get_path("platlib")})))')
 sudo tee /etc/systemd/system/${provider_unit}.service > /dev/null <<HERE
 [Unit]
 Description=SLURM provider of the Kubernetes Cluster Autoscaler (run ${PW_RUN_SLUG})
-After=rke2-server.service
+After=network-online.target remote-fs.target rke2-server.service
+RequiresMountsFor=${state_dir}
 
 [Service]
 User=${USER}
@@ -255,8 +335,8 @@ Environment=PYTHONUNBUFFERED=1
 Environment=GRPC_ENABLE_FORK_SUPPORT=0
 Environment=PYTHONPATH=${state_dir}/autoscaler/gen:${site_packages}
 Environment=PATH=${PATH}
-ExecStart=$(readlink -f "${provider_dir}/bin/python") ${app_dir}/autoscaler/provider.py --config ${state_dir}/autoscaler/config.json
-Restart=on-failure
+ExecStart=$(readlink -f "${provider_dir}/bin/python") ${state_dir}/autoscaler/provider.py --config ${state_dir}/autoscaler/config.json
+Restart=always
 RestartSec=5
 
 [Install]
@@ -264,6 +344,7 @@ WantedBy=multi-user.target
 HERE
 sudo chmod 644 /etc/systemd/system/${provider_unit}.service
 sudo systemctl daemon-reload
+sudo systemctl enable ${provider_unit}.service || fail "Could not enable the autoscaler's provider"
 sudo systemctl start ${provider_unit}.service || fail "The autoscaler's provider did not start"
 waited=0
 until sudo ss -Htln "sport = :${provider_port}" | grep -q .; do
@@ -290,60 +371,6 @@ if ! kubectl -n kube-system rollout status deployment/cluster-autoscaler --timeo
     fail "The autoscaler did not start"
 fi
 
-cat > cluster.env <<HERE
-api_url="${api_url}"
-api_address="${api_address}"
-private_ip="${private_ip}"
-HERE
-touch control-plane.started
-
-# The loop below runs for the life of the cluster: no trace, so this step's log
-# stays the autoscaler's
+write_cluster_env
 { set +x; } 2> /dev/null
-echo "$(date) Kubernetes ${kubernetes_version} is running on $(hostname -s); the API server is ${api_url} and its CA certificate is ${state_dir}/ca.crt"
-
-# The follower runs as root, so only sudo can end it; teardown.sh does the same for
-# one whose script was killed
-stream_provider_log() {
-    sudo journalctl -u ${provider_unit} --follow --no-pager --output cat "$@"
-}
-# The journal keeps the unit's lines of earlier runs
-stream_provider_log --lines all --since "${started}" &
-stream_pid=$!
-trap 'sudo pkill -f "[j]ournalctl -u ${provider_unit} --follow"' EXIT
-
-missed=0
-checks=0
-while true; do
-    problem=""
-    systemctl is-active --quiet rke2-server || problem="the RKE2 server is not running"
-    systemctl is-active --quiet ${provider_unit} || problem="${problem:+${problem}, }the autoscaler's provider is not running"
-    [ "$(owner_slug)" == "${PW_RUN_SLUG}" ] || problem="${problem:+${problem}, }the cluster no longer belongs to this run"
-    if [ -z "${problem}" ]; then
-        available=$(kubectl -n kube-system get deployment cluster-autoscaler -o jsonpath='{.status.availableReplicas}' 2> /dev/null)
-        [ "${available:-0}" -ge 1 ] || problem="the autoscaler is not available"
-    fi
-    if [ -n "${problem}" ]; then
-        missed=$((missed + 1))
-        echo "$(date) ${problem} (check ${missed}/5)"
-    else
-        missed=0
-    fi
-    [ ${missed} -lt 5 ] || break
-
-    if [ $((checks % 10)) -eq 0 ]; then
-        echo "$(date) nodes: $(kubectl get nodes --no-headers 2> /dev/null | awk '{printf "%s(%s) ", $1, $2}'); worker jobs: $(squeue --noheader --user "${USER}" --format '%i:%j:%T' | grep -c ":${job_prefix}-")"
-    fi
-    checks=$((checks + 1))
-
-    if ! kill -0 ${stream_pid} 2> /dev/null; then
-        stream_provider_log --lines 0 &
-        stream_pid=$!
-    fi
-    sleep 60
-done
-
-echo "::error title=Error::The Kubernetes cluster on $(hostname -s) stopped working: ${problem}"
-sudo journalctl -u rke2-server --no-pager -n 20
-sudo journalctl -u ${provider_unit} --no-pager -n 20
-exit 1
+echo "$(date) Kubernetes ${kubernetes_version} is installed on $(hostname -s); the API server is https://${now_api_address}:6443 and its CA certificate is ${state_dir}/ca.crt"

@@ -29,8 +29,10 @@ class; a guard on the controller does the same when a run ends without its
 cleanup. What stays is the run's directory with its logs, the registration on
 ACTIVATE, and the API server's certificate authority in `/var/lib/slurm-k8s`
 (root only), so that the next run serves a certificate the platform already
-trusts. A SLURM cluster takes one run at a time: a second one fails in seconds
-without touching the first.
+trusts. Destroying the SLURM cluster wipes the controller's disk and that
+authority with it: the next run makes a new one and, launched by an
+administrator, updates the registration (below). A SLURM cluster takes one run
+at a time: a second one fails in seconds without touching the first.
 
 ## Connecting it to ACTIVATE
 

@@ -201,9 +201,9 @@ if [ -n "${stale}" ] && [ "${register}" == "true" ]; then
         if out_of_time; then
             rm -f "${body}"
             case "${code}" in
-                kubernetes_cluster_unreachable) fail "The platform could not reach ${api_url} in ${timeout_minutes} minutes, so the registration of ${name} was not updated (${stale}). ${firewall}" ;;
-                kubernetes_oidc_unauthorized) fail "The platform reached ${api_url} but the API server refused its token for ${timeout_minutes} minutes, so the registration of ${name} was not updated (${stale}): $(refusal_message "${answer}")" ;;
-                *) fail "${PW_PLATFORM_HOST} did not answer the update of the registration of ${name} for ${timeout_minutes} minutes, so it was not updated (${stale})" ;;
+                kubernetes_cluster_unreachable) fail "The platform could not reach ${api_url} in ${timeout_minutes} minutes, so the registration of ${name} keeps what it held (${stale}). ${firewall}" ;;
+                kubernetes_oidc_unauthorized) fail "The platform reached ${api_url} but the API server refused its token for ${timeout_minutes} minutes, so the registration of ${name} keeps what it held (${stale}): $(refusal_message "${answer}")" ;;
+                *) fail "${PW_PLATFORM_HOST} did not answer the update of the registration of ${name} for ${timeout_minutes} minutes, so it keeps what it held (${stale})" ;;
             esac
         fi
         if [ "${told}" == "false" ]; then

@@ -17,8 +17,10 @@ cluster.
 2. Run this workflow on it with at least one worker pool (a partition and the
    most nodes it may hold). The run stays open for as long as the cluster serves;
    its `kubernetes` job shows nodes joining and leaving.
-3. Connect it to the platform, once for as long as the controller keeps its
-   address and its disk (below).
+3. An organization administrator's run registers the cluster on the platform and
+   keeps the registration current; anyone else's connects to a registration an
+   administrator made (below). Either way TCP port 6443 of the controller must be
+   open to the platform.
 4. Run Kubernetes workflows on it, or use `kubectl` after `pw kube auth <name>`.
 
 **Cancel the run to remove the cluster.** The cancel stops the autoscaler, cancels
@@ -29,7 +31,7 @@ cluster is the run's directory, for the logs, the Python environment of the
 autoscaler's provider in `~/pw/software/slurm-k8s`, which the next run reuses,
 and the API server's certificate authority in `/var/lib/slurm-k8s` (root only),
 so that the next run serves a certificate the platform already trusts. The
-registration on the platform is not touched.
+registration on the platform stays too.
 
 The cluster does not depend on the cancel reaching it: a guard on the controller
 removes it as soon as the step that started it is gone, however it ended, so a
@@ -41,45 +43,73 @@ fails in seconds without touching the first.
 
 The platform reaches a Kubernetes cluster at a public `https` endpoint and signs
 in to it with tokens it issues for the cluster's ID, which exists only once the
-cluster is registered. So the order is:
+cluster is registered.
 
-1. Start the run with **Name of the Kubernetes cluster on ACTIVATE** set to the
-   name the cluster has, or will have, on the platform.
-2. Open TCP port 6443 of the controller node to the platform and to the machines
-   that run `kubectl` (the user workspaces included). A `pw` endpoint cannot stand
-   in for it: the platform's session proxy removes the token the API server needs.
-   Open to the workspaces alone, a Kubernetes workflow started with its inputs
-   given still runs, but the platform does not see the cluster: it lists it with
-   no CPUs, its list of the cluster's namespaces (what a form's namespace field
-   reads) fails, `connect_platform` keeps waiting, and an edit of the
-   registration's endpoint or CA certificate is refused (`Couldn't connect to the
-   cluster`), because the platform checks the new values by calling the cluster.
-3. Register the cluster (an organization administrator, under Kubernetes
-   clusters) with the endpoint and the CA certificate the `connect_platform` job
-   prints: `https://<controller IP>:6443` and the contents of
-   `~/pw/jobs/<run>/k8s/ca.crt`.
-4. Nothing else: the run sees the registration, takes the cluster's ID from it,
-   makes the API server accept the platform's tokens for that ID (without a
-   restart), checks that a token of its own is accepted, and reports when the
-   platform reaches the cluster.
+**The firewall is yours to open**: TCP port 6443 of the controller node, to the
+platform and to the machines that run `kubectl` (the user workspaces included).
+It is a rule of the cluster's network, which the workflow cannot make. A `pw`
+endpoint cannot stand in for it: the platform's session proxy removes the token
+the API server needs. Open to the workspaces alone, a Kubernetes workflow started
+with its inputs given still runs, but the platform does not see the cluster: it
+lists it with no CPUs, its list of the cluster's namespaces (what a form's
+namespace field reads) fails, and a change of the registration's endpoint or CA
+certificate is refused (`Couldn't connect to the cluster`), because the platform
+checks the new values by calling the cluster.
 
-The registration holds for as long as the controller keeps its public address
-and its disk, where the certificate authority is: every run in between serves
-the same endpoint and certificate. What a stop and start of a cloud cluster
-keeps depends on the platform. On canary.parallel.works (December 2026) the
-controller keeps its disk and gets a new address, unless the cluster's
+**An organization administrator's run does the rest**, with **Create or update
+the Kubernetes cluster on ACTIVATE** on, as it is by default:
+
+- The cluster is registered as `k8s<SLURM cluster>-<its owner>`:
+  `k8smyslurmcluster-jdoe` for `pw://jdoe/myslurmcluster`. The name is not a
+  choice, so a run cannot change another cluster's registration, and a SLURM
+  cluster has one registration whoever launches the run.
+- The first run creates it, with the cluster's endpoint and CA certificate.
+  Later runs reuse it, with its ID, namespaces and shares, and replace an
+  endpoint or a CA certificate that is no longer this cluster's (a new address
+  after a start, a new certificate authority after a destroy). The
+  `connect_platform` job prints what the registration held before.
+- The run then makes the API server accept the platform's tokens for the
+  registration's ID (without a restart), checks that a token of its own is
+  accepted, and completes `connect_platform` when the platform reaches the
+  cluster. Kubernetes workflows take the cluster by that name.
+- A cancelled run leaves the registration in place.
+
+The run of anyone else fails at its first job, before anything is installed, and
+says that the option takes an organization administrator.
+
+**Everyone else turns the option off** and runs Kubernetes unconnected, or
+selects in **Kubernetes cluster on ACTIVATE** a cluster an administrator
+registered: by a run of theirs, or by hand under Kubernetes clusters, with the
+endpoint and the CA certificate `connect_platform` prints
+(`https://<controller IP>:6443` and the contents of
+`~/pw/jobs/<run>/k8s/ca.crt`). That run changes nothing in the registration and
+warns when its endpoint or CA certificate is another cluster's.
+
+**A run that asked for the connection does not wait for ever.** When the
+platform has not reached the cluster within **Minutes to wait for the platform
+to reach the cluster** (10 by default), the run fails, names what kept the
+platform out (the firewall, or a registration that is another cluster's) and
+removes Kubernetes as a cancel does.
+
+A registration is this cluster's for as long as the controller keeps its public
+address and its disk, where the certificate authority is: every run in between
+serves the same endpoint and certificate. What a stop and start of a cloud
+cluster keeps depends on the platform. On canary.parallel.works (December 2026)
+the controller keeps its disk and gets a new address, unless the cluster's
 definition names a fixed one (`ipAddress`, an IP resource of the platform);
 destroying the cluster loses the disk, and the address too unless it is a fixed
-one. `pw cluster events <cluster>` tells a stop from a destroy. After a change, edit the registration with the values the run prints: the
+one. `pw cluster events <cluster>` tells a stop from a destroy. An
+administrator's next run brings the registration up to date by itself; without
+one, an administrator edits it with the values the run prints, and the
 cluster's ID stays. A DNS name that follows the controller (form input **Public
-address of the API server**) saves the edit of the endpoint.
+address of the API server**) keeps the endpoint valid.
 
-To keep a registration over a cluster that is destroyed and provisioned again
-(a move to another cloud network, another controller type), copy
-`/var/lib/slurm-k8s/server-ca` to the same place on the new controller before
-its first run, owned by root and readable by nobody else: it holds the
-authority's private key. The first run then serves the certificate the
-registration already trusts.
+To keep a registration valid over a cluster that is destroyed and provisioned
+again without an administrator's run (a move to another cloud network, another
+controller type), copy `/var/lib/slurm-k8s/server-ca` to the same place on the
+new controller before its first run, owned by root and readable by nobody else:
+it holds the authority's private key. The first run then serves the certificate
+the registration already trusts.
 
 The run creates what the platform asks of a cluster: the binding of the group
 `parallelworks:cluster-admins` to `cluster-admin`, through which organization
@@ -144,8 +174,12 @@ used.
   for a while, and **Test scaling at start**, which runs a short pod on a new
   worker of the first pool, asking for a GPU when the pool has them, and waits
   for the worker's release.
-- **Connection to ACTIVATE**: the cluster's name on the platform. The cluster ID
-  is only for a user who cannot look the name up.
+- **Connection to ACTIVATE**: **Create or update the Kubernetes cluster on
+  ACTIVATE** (on by default, organization administrators only) registers the
+  cluster under a fixed name and keeps the registration current. Off, the run
+  connects to the Kubernetes cluster selected, unchanged, or to none; the
+  cluster ID is only for a user who cannot see that cluster. The minutes to
+  wait for the platform, after which a run that asked for the connection fails.
 - **Kubernetes**: the RKE2 version and the autoscaler image (same Kubernetes
   minor version), the GPU Operator's version, pods on the controller node,
   whether GPU nodes are kept for pods that ask for a GPU, the API server's public

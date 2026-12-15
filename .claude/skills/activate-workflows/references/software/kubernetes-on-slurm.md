@@ -44,9 +44,9 @@
   alone leaves it and its pods on a node SLURM believes free. A transient unit
   (`systemd-run`) that watches the batch script's pid and runs the uninstall when
   it is gone covers every way a job ends, a `SIGKILL` included. Start it before
-  the installation and it also removes one that was cut short. The same on the
-  controller: a guard unit removes the cluster when the workflow step that owns it
-  is gone.
+  the installation and it also removes one that was cut short. The controller had
+  the same guard while the cluster lived with its run; it went when the cluster
+  became one that outlives its run (the section below).
 - **The helm jobs of RKE2's packaged components tolerate no taint** unless the
   component is a bootstrap one (canal, CoreDNS): with `node-taint` in the server's
   config, `helm-install-rke2-metrics-server` and `helm-install-rke2-runtimeclasses`
@@ -100,6 +100,36 @@
 - **The images come from the registry at every worker's start** (`rancher/rke2-runtime`,
   `hardened-kubernetes`, `hardened-calico`, `hardened-flannel`, the pause image),
   which still makes a node Ready within a minute of its job's start.
+
+## A cluster that outlives its run, and a SLURM cluster that is stopped
+
+- **The control plane survives a stop and start of its node** (canary.parallel.works,
+  AWS, 2026-12-15) once `rke2-server` and the provider's unit are enabled: the
+  controller kept its disk and both of its addresses, the API server answered 61 s
+  after boot, the provider reaped the Node objects of the jobs that were gone, the
+  autoscaler submitted a new job for the pod that waited, and a Deployment with a
+  volume of the `shared` class ran again on the new worker 7 min after boot with
+  the file it had written before the stop. No run of the workflow was needed; the
+  run that followed took 17 s and found the cluster in order.
+- **The platform does not stop a SLURM cluster with compute nodes up** (`pw cluster
+  stop`: "Cluster nodes are still active", the API, so the web page too), and a
+  cancelled worker job is submitted again while a pod waits for it. The action
+  `release` therefore stops the provider's unit (enabled, so it starts with the
+  node) before it cancels the jobs; SLURM powered the nodes down 270 s later
+  (`SuspendTime=300`), and the stop went through.
+- **What makes a restart work**: nothing of the cluster under a run's directory
+  (the provider's script, its generated gRPC code, the worker's scripts, the
+  kubeconfig, the volumes: all in `~/pw/slurm-k8s`), worker jobs named after the run
+  that installed the cluster, which later runs read from the owner file, and a
+  provider unit with `Restart=always` and `RequiresMountsFor` the cluster's
+  directory.
+- **The API server's public names are a file of their own**
+  (`/etc/rancher/rke2/config.yaml.d/tls-san.yaml`), so a run that finds the
+  controller at another address rewrites that file alone and restarts
+  `rke2-server`, which then serves a certificate with the new name.
+- **A destroy takes the disk, and the cluster with it**; the home directory too on
+  a cluster that keeps it on the controller. The next run installs anew and
+  replaces the certificate in the registration.
 
 ## NVIDIA GPU Operator
 

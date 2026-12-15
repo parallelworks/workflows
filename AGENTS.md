@@ -114,7 +114,8 @@ in turn.
 | **Composed** | the study or loop finishes | `uses:` of the rows above: a matrix of evaluators, retry-as-loop, a live page | `doe-openfoam`, `dakota-openfoam`, `openfoam-naca`'s `*-restart.yaml` | `shapes/composed.md` |
 | **Desktop session** | the application in a platform desktop session reports ready; the session outlives the run until `pw sessions stop` | one plain `run:` step on the login node: `pw sessions create --type desktop` (with `--environment` for a compute node the platform schedules), the application started on the session's display, a step `cleanup:` that ends both when the run did not get that far; one `general` variant | `omniverse/yamls/general-desktop.yaml` | `shapes/desktop.md` |
 | **Kubernetes** | never: cancelling the run is the teardown | the sidecar pod jobs; no submitter, nothing checked out | `mlflow/yamls/k8s.yaml` (k8s-only), `openvscode/yamls/general_k8s.yaml` (hybrid) | `references/k8s-workflows.md` |
-| **Service that lives with its run** (on a cluster's controller) | never: cancelling the run is the teardown | a preflight, one long step that starts and watches the service with a `cleanup:`, a wait job that completes on evidence | `start_gt_scheduler`, `slurm-k8s` | `shapes/open-run.md` |
+| **Service that lives with its run** (on a cluster's controller) | never: cancelling the run is the teardown | a preflight, one long step that starts and watches the service with a `cleanup:`, a wait job that completes on evidence | `start_gt_scheduler` | `shapes/open-run.md` |
+| **Service installed on the node** (on a cluster's controller) | the service answers; it outlives the run, a later run checks and repairs it, and a run with its remove action is the teardown | a preflight that chooses between installing and checking, one job that installs and waits for the evidence, with a `cleanup:` that removes only an installation that did not get ready | `slurm-k8s` | `shapes/open-run.md` |
 
 The rows combine: a **service plus the work that uses it** (`burst-render-demo`,
 `monte-carlo-pricing`, `dask-slurm`, `ray-cluster`, `app-testbed`: jobs that `need`
@@ -212,8 +213,10 @@ tests, debugging, cluster facts — is in one place:
 
 `workflows/slurm-k8s` makes such a cluster out of an elastic SLURM cluster: RKE2 on the
 controller node, worker nodes that are SLURM jobs the Cluster Autoscaler submits and
-cancels, NVIDIA's GPU Operator on the GPU nodes, and the platform's sign-in. Its run stays open like `start_gt_scheduler`'s
-and cancelling it removes the cluster; what it taught is in
+cancels, NVIDIA's GPU Operator on the GPU nodes, and the platform's sign-in. Its run
+installs the cluster as services of the node and completes: the cluster outlives it,
+running the workflow again checks and repairs it, and its remove action is the
+teardown. What it taught is in
 `.claude/skills/activate-workflows/references/software/kubernetes-on-slurm.md`.
 
 To convert an older session-tunnel workflow to the endpoint shape, follow
@@ -388,10 +391,13 @@ paths): validate that statically.
     whether its own cleanup left anything, since the runner deletes nothing first
   - a failure path (a deliberate `exit 1`, an input the form forbids):
     `_test.expect: error`; test one per workflow, the success path never exercises it
-  - a run that stays open while it serves on a cluster (`start_gt_scheduler`,
-    `slurm-k8s`): `_test.ready_job` names the job that proves it works; pass = that job
-    completes while the run is still `running`, and the runner cancels the run before
-    its leftover checks
+  - a run that stays open while it serves on a cluster (`start_gt_scheduler`):
+    `_test.ready_job` names the job that proves it works; pass = that job completes
+    while the run is still `running`, and the runner cancels the run before its
+    leftover checks
+  - a service the run installs on the node and leaves there (`slurm-k8s`):
+    `_test.endpoint: false`, pass = the run completes, `_test.verify` for what it
+    left running, and a test of the remove action whose leftover checks all read 0
   - Kubernetes: pass = the `wait_for_endpoint_k8s` job completes while the run is
     still `running`; teardown = `pw workflows runs cancel <slug>` (tests under
     `tests/k8s/` and `tests/general_k8s/`; details in

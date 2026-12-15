@@ -1,38 +1,108 @@
 # Kubernetes on SLURM
 
-Turns an elastic SLURM cluster into a Kubernetes cluster: the control plane on the
-SLURM cluster's controller node, and worker nodes that are SLURM jobs. A pod that
-no node has room for makes the cluster submit a job, whose node joins as a worker;
-a worker that nothing needs has its job cancelled. SLURM's own elasticity starts
-and stops the cloud instances, so an idle cluster costs the controller only.
+This workflow is how you run a Kubernetes cluster on an elastic SLURM cluster in
+the cloud. One run installs Kubernetes on the SLURM cluster's controller node and
+ends; **the Kubernetes cluster stays**, until you remove it. Its worker nodes are
+SLURM jobs: a pod that no node has room for makes the cluster submit a job, whose
+node joins as a worker, and a worker that nothing needs has its job cancelled.
+SLURM's own elasticity starts and stops the cloud instances, so an idle cluster
+costs the controller only.
+
 Connected to ACTIVATE, it runs the Kubernetes workflows of this repository
 (`workflows/jupyterlab/yamls/k8s.yaml`, the `general_k8s.yaml` variants) like any
 other cluster. The distribution is [RKE2](https://docs.rke2.io), with NVIDIA's GPU
 Operator on the GPU nodes.
 
-## Using it
+## The life of the cluster
 
-1. Start the SLURM cluster, and open TCP port 6443 of its controller node to the
-   platform and to the machines that run `kubectl`, the user workspaces included.
-   That is a firewall rule of the cluster's network, which the workflow cannot
-   make.
-2. Run this workflow with at least one worker pool: a partition and the most
-   nodes it may hold. The run stays open for as long as the cluster serves.
-3. Wait for the `connect_platform` job. It names the Kubernetes cluster on
-   ACTIVATE: `k8s<SLURM cluster>-<its owner>`.
-4. Run Kubernetes workflows on that cluster, or use `kubectl` after
-   `pw kube auth <name>`.
+| When you | This happens | What you do next |
+|---|---|---|
+| **Run the workflow** on a SLURM cluster | Kubernetes is installed on the controller node and registered on ACTIVATE. The run completes in a few minutes; the cluster stays. | Use it. |
+| **Run the workflow again** | Nothing is installed. The run checks the cluster, starts what is not running and brings its registration up to date. | Nothing. |
+| **Stop the SLURM cluster and start it again** | Kubernetes comes back with the controller, with everything that was in it. Its pods get new workers. | Release the workers before the stop, and run the workflow after the start (below). |
+| **Destroy the SLURM cluster** | Kubernetes, its workloads and its volumes are gone with the controller's disk. | Provision the SLURM cluster and run the workflow: a new, empty Kubernetes cluster, under the same name on ACTIVATE. |
+| Run the workflow with **Remove the cluster** | Kubernetes is uninstalled and its volumes are deleted. The SLURM cluster is as it was. | Nothing. |
 
-**Cancel the run to remove the cluster.** The cancel ends every worker job,
-uninstalls Kubernetes from the controller and deletes the volumes of its storage
-class; a guard on the controller does the same when a run ends without its
-cleanup. What stays is the run's directory with its logs, the registration on
-ACTIVATE, and the API server's certificate authority in `/var/lib/slurm-k8s`
-(root only), so that the next run serves a certificate the platform already
-trusts. Destroying the SLURM cluster wipes the controller's disk and that
-authority with it: the next run makes a new one and, launched by an
-administrator, updates the registration (below). A SLURM cluster takes one run
-at a time: a second one fails in seconds without touching the first.
+The rule behind the table: **whatever happened to the SLURM cluster, run the
+workflow**. It installs what is missing, repairs what it finds, and does nothing
+to a cluster that is in order.
+
+## Before the first run
+
+- **An elastic SLURM cluster**, started, that meets the requirements at the end.
+- **TCP port 6443 of its controller node open** to the platform and to the
+  machines that run `kubectl`, the user workspaces included. That is a firewall
+  rule of the cluster's network, which the workflow cannot make.
+- **An organization administrator** launches the run that registers the cluster
+  on ACTIVATE. Anyone else turns **Create or update the Kubernetes cluster on
+  ACTIVATE** off (Connecting it to ACTIVATE, below).
+
+## Starting it
+
+Run the workflow with **Action** left at *Start the cluster* and at least one
+worker pool: a partition and the most nodes it may hold. The run installs
+Kubernetes, which takes about three minutes, registers it on ACTIVATE as
+`k8s<SLURM cluster>-<its owner>`, and completes. From then on:
+
+- Kubernetes workflows select that cluster; `kubectl` works after
+  `pw kube auth <name>`.
+- The first pod makes the cluster start a worker, which took five to eight
+  minutes to run it (AWS, December 2026). That is close to the ten minutes this
+  repository's Kubernetes workflows wait: a pool's **Minimum nodes** keeps nodes
+  ready.
+- Running the workflow again is always safe. On a cluster that is in order it
+  takes seconds and changes nothing; it keeps the worker pools the cluster was
+  created with, and says so when the form asks for others. To change the pools,
+  remove the cluster and start it again.
+
+A run that fails or is cancelled before Kubernetes is up removes what it
+installed.
+
+## Stopping and starting the SLURM cluster
+
+Kubernetes survives it, with its deployments, its volumes, its namespaces and
+whatever was installed in it. The platform does not stop a SLURM cluster while
+compute nodes are up, and the workers are compute nodes, so:
+
+1. **Run the workflow with *Release the workers*.** In seconds it cancels the
+   worker jobs and keeps new ones from starting. Kubernetes keeps running on the
+   controller; the pods that were on a worker wait.
+2. **Stop the SLURM cluster** once its compute nodes are down, which SLURM does
+   after its suspend time: five minutes on the cluster this was run on.
+3. **Start the SLURM cluster** when you want it back. Kubernetes starts with the
+   controller and gives the waiting pods new workers. On that cluster the API
+   server answered one minute after the controller booted, and a deployment was
+   running again on a new worker, with the data of its volume, seven minutes
+   after.
+4. **Run the workflow.** It checks the cluster and, when the controller came back
+   with another public address, puts that address in the API server's
+   certificate and in the registration on ACTIVATE. A cluster with a fixed
+   address needs neither, and the run only confirms that it is in order.
+
+After *Release the workers* without a stop, run the workflow again to give the
+pods their workers back.
+
+## Destroying the SLURM cluster
+
+A destroy deletes the controller's disk, and Kubernetes with it: its workloads,
+the volumes of its storage class, and the certificate authority of its API
+server. Nothing has to be released first.
+
+After provisioning the SLURM cluster again, **run the workflow**. It installs a
+new, empty Kubernetes cluster and, launched by an organization administrator,
+replaces the certificate in the registration on ACTIVATE, so the cluster keeps
+its name there. Deploy your workloads again: nothing of the old cluster comes
+back. On a SLURM cluster whose home directory outlives its controller, the old
+cluster's files, volumes included, are moved to `~/pw/slurm-k8s.lost-<date>`.
+
+## Removing Kubernetes
+
+Run the workflow with **Action** set to *Remove the cluster*. It cancels every
+worker job, uninstalls Kubernetes from the controller and deletes the volumes of
+its storage class, in under a minute. The SLURM cluster is left as it was. What
+stays is the registration on ACTIVATE and the API server's certificate authority
+in `/var/lib/slurm-k8s` (root only), so that a cluster started again on this
+controller serves a certificate the platform already trusts.
 
 ## Connecting it to ACTIVATE
 
@@ -46,85 +116,65 @@ job, before anything is installed.
   run can never change another cluster's registration.
 - The first run creates the registration. Later runs reuse it, under the same
   ID, and replace an endpoint or a CA certificate that is no longer this
-  cluster's: the controller got a new address, or the cluster was destroyed and
-  provisioned again (a stop and start keeps the certificate authority). The
-  job's log shows what the registration held before.
-- A cancelled run leaves the registration in place.
+  cluster's. The job's log shows what the registration held before.
+- Removing Kubernetes leaves the registration in place.
 
 With the option off, the run changes nothing on the platform. The cluster stays
 unconnected, or connects to the registration selected in **Kubernetes cluster on
 ACTIVATE**, which an administrator made with a run of their own or by hand, from
-the endpoint and the CA certificate that `connect_platform` prints. The run warns
-when that registration's endpoint or certificate is another cluster's.
+the endpoint and the CA certificate that the `connect_platform` job prints. The
+run warns when that registration's endpoint or certificate is another cluster's.
 
 A run that asked for the connection does not wait for ever. When the platform
 has not reached the cluster within **Minutes to wait for the platform to reach
-the cluster** (10 by default), the run fails, names the cause (port 6443 closed
-to the platform, or a registration that is another cluster's) and removes
-Kubernetes as a cancel does.
+the cluster** (10 by default), the run fails and names the cause: port 6443
+closed to the platform, or a registration that is another cluster's. Kubernetes
+stays; put the cause right and run the workflow again.
 
 Organization administrators are administrators of the cluster. Everyone else
 gets in the usual way, by an administrator sharing a namespace with a group.
-Namespaces and their shares are objects of Kubernetes, not of the registration:
-they go with the cluster at every cancel and are made again on the next one.
+Namespaces and their shares are objects of Kubernetes: they last as long as the
+cluster does.
 
 ## What the cluster is
 
-- **Control plane**: an RKE2 server on the controller node. The node is tainted,
-  so every pod waits for a worker unless **Run pods on the controller node** is
-  on.
+- **Control plane**: an RKE2 server on the controller node, as a service that
+  starts with the node. The node is tainted, so every pod waits for a worker
+  unless **Run pods on the controller node** is on.
 - **Workers**: one exclusive single-node SLURM job per node, named
-  `k8s-<run>-<pool>`. The node joins as `slurm-<pool>-<job id>` and cleans itself
-  when its job ends, however it ended. A job that reaches its walltime is a lost
-  node: its pods are rescheduled.
+  `k8s-<run that installed the cluster>-<pool>`. The node joins as
+  `slurm-<pool>-<job id>` and cleans itself when its job ends, however it ended.
+  A job that reaches its walltime is a lost node: its pods are rescheduled.
 - **Scaling**: the Kubernetes [Cluster Autoscaler](https://github.com/kubernetes/autoscaler/tree/master/cluster-autoscaler),
   with a provider on the controller that turns "one more node in this pool" into
   `sbatch` and "remove this node" into `scancel`. The first pool listed that fits
-  a waiting pod grows first; a pod that no pool could run starts nothing. A cloud
-  node took five to eight minutes to run its first pod (AWS, December 2026),
-  which is close to the ten minutes this repository's Kubernetes workflows wait:
-  a pool's **Minimum nodes** keeps nodes ready.
+  a waiting pod grows first; a pod that no pool could run starts nothing.
 - **GPUs**: a pool whose nodes have GPUs gets NVIDIA's [GPU Operator](https://docs.nvidia.com/datacenter/cloud-native/gpu-operator/),
   which uses the driver in the node's image and makes the nodes offer
   `nvidia.com/gpu`. Next to a pool without GPUs, they take only the pods that ask
   for a GPU, unless **Keep GPU nodes for pods that ask for a GPU** is off.
-- **Storage**: the default storage class, `shared`, keeps each volume under the
-  run's directory on the shared filesystem. A volume is reachable from every
-  node, outlives the worker that used it and is deleted with the cluster.
-
-## How it works
-
-Every job runs on the controller node.
-
-1. **preprocessing** checks the cluster before anything is installed: `sudo`, the
-   tools, no other Kubernetes, free ports, that SLURM accepts a job in every
-   pool, and the launcher's role when the cluster is to be registered.
-2. **kubernetes** installs RKE2, the storage class, the GPU Operator when a pool
-   has GPUs, and the autoscaler, then watches them until the run is cancelled.
-   Its cleanup removes all of it.
-3. **wait_for_cluster** completes once the API server answers and the autoscaler
-   has reported every pool.
-4. **connect_platform** registers or finds the cluster on ACTIVATE and completes
-   when the platform reaches it.
-5. **scale_test**, with **Test scaling at start**, runs a pod on a new worker and
-   waits for the worker's release.
+- **Storage**: the default storage class, `shared`, keeps each volume under
+  `~/pw/slurm-k8s/volumes` on the shared filesystem. A volume is reachable from
+  every node and outlives the worker that used it.
 
 ## Where to look
 
 | | |
 |---|---|
-| `~/pw/jobs/<run>/k8s/` on the controller | `kubeconfig` (the cluster's admin), `ca.crt`, `autoscaler/config.json` (the pools and what their nodes offer) |
-| `~/pw/jobs/<run>/k8s/workers/<job id>.out` | each worker job's output |
+| `~/pw/slurm-k8s/` on the controller | the cluster's files: `kubeconfig` (its admin), `ca.crt`, `workers.json` (the pools it was created with), `volumes/` |
+| `~/pw/slurm-k8s/workers/<job id>.out` | each worker job's output |
 | `sudo journalctl -u rke2-server`, `-u slurm-k8s-autoscaler` | the control plane and the autoscaler's provider |
 | `kubectl -n kube-system logs deployment/cluster-autoscaler` | why the autoscaler did or did not scale |
 | `kubectl describe pod <pod>` | `TriggeredScaleUp`, or `NotTriggerScaleUp` with the reason |
 
-`<run>` is `<workflow>/<run number>` for a registered workflow and the run's slug
-for one launched from a file. On the controller, `kubectl` is
-`/var/lib/rancher/rke2/bin/kubectl`, with `KUBECONFIG` set to the file above.
+On the controller, `kubectl` is `/var/lib/rancher/rke2/bin/kubectl`, with
+`KUBECONFIG` set to the file above.
 
 ## Limits
 
+- Nobody watches the cluster once its run has ended. Its services restart
+  themselves and with the node; when something stays broken, the next run of the
+  workflow says what, and asks for a removal when it cannot repair it.
 - A node the cloud cannot create holds its job until the **Minutes a worker may
   take to join** are over; its pool is then passed over for a while.
 - The autoscaler knows nothing of a scheduler's quotas: a pod held back over its
@@ -154,10 +204,12 @@ through SLURM and released them, and two pods of half a GPU shared one GPU.
 ## Tests
 
 `tests/general/` holds the recorded tests, run on an AWS cluster with a CPU and a
-GPU partition: a pod on a new worker and the worker's release, for each kind of
-pool; a cancel during the installation and one with a worker in use; the
-registration created, updated and connected to unchanged; and the two failures,
-a partition that does not exist and a registration the platform refuses.
+GPU partition: the cluster started with a pod on a new worker, for each kind of
+pool; the workflow run again on it; the workers released; the cluster removed
+with a worker in use; a cancel during the installation; the connection to a
+registration left unchanged; and two failures, a partition that does not exist
+and a registration the platform refuses. The stop and start of the SLURM cluster
+and its destroy were run by hand between those runs.
 
 ## Requirements
 

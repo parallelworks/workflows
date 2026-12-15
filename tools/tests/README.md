@@ -56,8 +56,7 @@ it as active and runs the warm-marker, setup and leftover checks there with
 A cluster-lane workflow whose run stays open while it serves, and is torn down by
 cancelling it, names the job that proves it works in `_test.ready_job`
 (`start_gt_scheduler`: `wait_for_scheduler`, which completes after the scheduler's
-first sensing cycle; `slurm-k8s`: `scale_test`, which completes once a pod ran on a
-node a SLURM job provided and that node was released). Pass = that job completes while the run is still running;
+first sensing cycle). Pass = that job completes while the run is still running;
 the runner then cancels the run, waits for it to reach a final status and makes the
 usual leftover checks, so every recorded launch also records a cancel. A run that
 ends first fails the test, unless the test expects the error.

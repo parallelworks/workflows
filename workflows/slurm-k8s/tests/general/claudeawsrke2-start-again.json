@@ -9,6 +9,9 @@
       "marked-ready": "sudo test -e /var/lib/slurm-k8s/ready",
       "answers": "KUBECONFIG=$HOME/pw/slurm-k8s/kubeconfig /var/lib/rancher/rke2/bin/kubectl get node control-plane --no-headers | grep -qw Ready",
       "provider-runs": "systemctl is-active --quiet slurm-k8s-autoscaler"
+    },
+    "leftover_commands": {
+      "half-installed": "sudo ls -d /var/lib/slurm-k8s/install 2> /dev/null | wc -l"
     }
   },
   "resource": "pw://alvaro/claudeawsrke2",

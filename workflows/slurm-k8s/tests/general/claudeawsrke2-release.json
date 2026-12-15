@@ -8,6 +8,9 @@
       "provider-stopped": "! systemctl is-active --quiet slurm-k8s-autoscaler",
       "provider-starts-with-the-node": "[ \"$(systemctl is-enabled slurm-k8s-autoscaler)\" = enabled ]",
       "kubernetes-kept": "systemctl is-active --quiet rke2-server && sudo test -e /var/lib/slurm-k8s/ready"
+    },
+    "leftover_commands": {
+      "half-installed": "sudo ls -d /var/lib/slurm-k8s/install 2> /dev/null | wc -l"
     }
   },
   "resource": "pw://alvaro/claudeawsrke2",

@@ -563,9 +563,9 @@
 - **What a workflow starts as a systemd service is outside every process tree the
   platform or SLURM kills.** A step's cancel, `scancel` and the test runner's
   process check (`ps -u $USER`) all miss it. Tie its life to the process that owns
-  it with a transient guard unit (`systemd-run ... guard.sh <pid>`) that removes it
+  it with a transient guard unit (`systemd-run ... worker-guard.sh <pid>`) that removes it
   when that process is gone, and keep the step's `cleanup:` as the path that reports
-  (`workflows/slurm-k8s/app/guard.sh`, `worker-guard.sh`; 2026-12-10).
+  (`workflows/slurm-k8s/app/worker-guard.sh`, for each worker job; 2026-12-10).
 
 ## Endpoints and the service
 

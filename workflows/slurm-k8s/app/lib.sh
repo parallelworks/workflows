@@ -52,6 +52,12 @@ owner_slug() {
     sudo sed -n 's/^run_slug=//p' "${owner_file}" 2> /dev/null
 }
 
+# The account that installed the cluster: its files are in that account's home
+# directory and its worker jobs are that account's
+owner_user() {
+    sudo sed -n 's/^user=//p' "${owner_file}" 2> /dev/null
+}
+
 # The worker jobs are named after the run that installed the cluster, which is
 # this run on a node without one
 cluster_tag=$(owner_slug)

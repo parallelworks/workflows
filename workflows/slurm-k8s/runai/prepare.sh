@@ -11,7 +11,7 @@
 # controller on the controller's ports 80 and 443 and the kube-prometheus-stack,
 # makes a certificate authority and a certificate for the name, and creates the
 # namespaces and secrets Run:ai's charts read them from. All of it lives in the
-# cluster and goes with the run; the authority is kept in
+# cluster and goes with it; the authority is kept in
 # /var/lib/slurm-k8s/runai-ca, so a browser that trusts it once keeps trusting it.
 # Running it again changes nothing that is already in place.
 set -o pipefail
@@ -24,14 +24,13 @@ fail() {
     exit 1
 }
 
-run_dir=$(sudo sed -n 's/^run_dir=//p' /var/lib/slurm-k8s/owner 2> /dev/null)
-[ -n "${run_dir}" ] && [ -s "${run_dir}/k8s/kubeconfig" ] || fail "No slurm-k8s cluster runs on this node"
-source "${run_dir}/cluster.env"
-state_dir="${run_dir}/k8s"
+state_dir=$(sudo sed -n 's/^state_dir=//p' /var/lib/slurm-k8s/owner 2> /dev/null)
+[ -n "${state_dir}" ] && [ -s "${state_dir}/kubeconfig" ] || fail "No slurm-k8s cluster runs on this node, or another account installed it"
+source "${state_dir}/cluster.env"
 export KUBECONFIG="${state_dir}/kubeconfig"
 kubectl() { /var/lib/rancher/rke2/bin/kubectl "$@"; }
 helm() { "${state_dir}/bin/helm" "$@"; }
-[ -x "${state_dir}/bin/helm" ] || fail "The run has no Helm: it installs it with the GPU Operator, so give the cluster a pool of GPU nodes"
+[ -x "${state_dir}/bin/helm" ] || fail "The cluster has no Helm: the workflow installs it with the GPU Operator, so give the cluster a pool of GPU nodes"
 
 domain=$1
 if [ -z "${domain}" ]; then

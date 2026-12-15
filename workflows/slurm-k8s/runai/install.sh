@@ -30,9 +30,8 @@ fail() {
 }
 
 [ -s "${key_file}" ] && [ -n "${admin}" ] || fail "Usage: install.sh <file with the NGC API key> <administrator's email> [chart version]"
-run_dir=$(sudo sed -n 's/^run_dir=//p' /var/lib/slurm-k8s/owner 2> /dev/null)
-[ -n "${run_dir}" ] && [ -s "${run_dir}/k8s/kubeconfig" ] || fail "No slurm-k8s cluster runs on this node"
-state_dir="${run_dir}/k8s"
+state_dir=$(sudo sed -n 's/^state_dir=//p' /var/lib/slurm-k8s/owner 2> /dev/null)
+[ -n "${state_dir}" ] && [ -s "${state_dir}/kubeconfig" ] || fail "No slurm-k8s cluster runs on this node, or another account installed it"
 export KUBECONFIG="${state_dir}/kubeconfig"
 kubectl() { /var/lib/rancher/rke2/bin/kubectl "$@"; }
 helm() { "${state_dir}/bin/helm" "$@"; }

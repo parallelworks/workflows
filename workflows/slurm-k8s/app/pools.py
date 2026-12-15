@@ -30,8 +30,11 @@ def fail(message):
 
 
 def load_pools(path):
-    with open(path) as f:
-        rows = json.load(f)
+    try:
+        with open(path) as f:
+            rows = json.load(f)
+    except ValueError:
+        rows = None
     if not isinstance(rows, list) or not rows:
         fail("The form has no worker pool: add at least one partition")
     pools = []

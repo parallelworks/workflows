@@ -21,7 +21,7 @@ set -x
 # The provider first: a worker it was submitting would land behind the scancel.
 # Stopped, not disabled: it starts with the node
 sudo systemctl stop ${provider_unit}.service || fail "Could not stop the autoscaler's provider"
-released=0
+released=""
 workers_left=true
 for attempt in $(seq 1 30); do
     if jobs=$(worker_jobs "${cluster_tag}"); then
@@ -29,11 +29,13 @@ for attempt in $(seq 1 30); do
             workers_left=false
             break
         fi
-        released=$((released + $(wc -w <<< "${jobs}")))
+        # A job stays listed for a while after its scancel
+        released=$(printf '%s\n' ${released} ${jobs} | sort -u)
         scancel ${jobs}
     fi
     sleep 5
 done
+released=$(wc -w <<< "${released}")
 { set +x; } 2> /dev/null
 [ "${workers_left}" == "false" ] || fail "Worker jobs are still listed after 150 s: $(worker_jobs "${cluster_tag}" | tr '\n' ' ')"
 

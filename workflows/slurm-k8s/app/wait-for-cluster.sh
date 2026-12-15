@@ -19,6 +19,7 @@ mode=$(cat mode 2> /dev/null)
 source "${state_dir}/cluster.env" || fail "The cluster on $(hostname -s) has no ${state_dir}/cluster.env"
 
 pools=$(python3 -c 'import json, sys; print(" ".join(p["id"] for p in json.load(open(sys.argv[1]))["pools"]))' "${state_dir}/autoscaler/config.json")
+[ -n "${pools}" ] || fail "Could not read the worker pools of the cluster on $(hostname -s) from ${state_dir}/autoscaler/config.json"
 waited=0
 while true; do
     ready=$(kubectl get --raw /readyz 2> /dev/null)
@@ -37,9 +38,9 @@ while true; do
     waited=$((waited + 10))
 done
 
-what="Kubernetes was already running on ${resource_name} and is in order"
+what="Kubernetes was already running on ${resource_name} and is in order. It keeps the worker pools, the autoscaling and the Kubernetes settings it was created with, whatever this run's form held: to change them, remove the cluster and start it again. It runs"
 if [ "${mode}" == "install" ]; then
     sudo touch "${ready_file}" || fail "Could not mark the cluster on $(hostname -s) as ready"
     what="Kubernetes ${kubernetes_version} is now running on ${resource_name}"
 fi
-echo "::notice::${what}, with worker pools: ${pools}. Its API server is ${api_url} (TCP port 6443 of the controller must be open to the platform and to kubectl clients). It stays after this run: run this workflow again to check it, and with the action 'Remove the cluster' to remove it."
+echo "::notice::${what} with worker pools: ${pools}. Its API server is ${api_url} (TCP port 6443 of the controller must be open to the platform and to kubectl clients). It stays after this run: run this workflow again to check it, and with the action 'Remove the cluster' to remove it."

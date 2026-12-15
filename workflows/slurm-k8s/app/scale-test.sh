@@ -7,6 +7,10 @@ set -o pipefail
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source inputs.sh
 source workflows/slurm-k8s/app/lib.sh
+# The cluster keeps the autoscaler's settings of the run that installed it
+source "${state_dir}/cluster.env" 2> /dev/null
+autoscaling_idle_minutes=${cluster_idle_minutes:-${autoscaling_idle_minutes}}
+autoscaling_node_start_timeout_minutes=${cluster_node_start_timeout_minutes:-${autoscaling_node_start_timeout_minutes}}
 pod="scale-test-${PW_RUN_SLUG}"
 image=rancher/mirrored-library-busybox:1.38.0
 # nvidia-smi needs libraries the image above does not have

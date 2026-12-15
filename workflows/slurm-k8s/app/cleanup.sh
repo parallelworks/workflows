@@ -5,6 +5,7 @@
 # removed, so a run that did not make a cluster leaves nothing.
 cd "${PW_PARENT_JOB_DIR:-${PWD}}"
 source workflows/slurm-k8s/app/lib.sh
+set -x
 
 if [ "$(owner_slug)" != "${PW_RUN_SLUG}" ]; then
     exit 0

@@ -14,12 +14,36 @@ fail() {
     exit 1
 }
 
+# The state of a run by its slug, empty when the platform does not tell
+run_status() {
+    pw workflows runs view "$1" -o json 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2> /dev/null
+}
+
 action=${action:-start}
+# Without it a missing cluster and an unreadable one would look the same
+sudo -n true 2> /dev/null || fail "${USER} has no sudo without a password on $(hostname -s), which this workflow needs"
+
+# The cluster's files are in the home directory of the account that installed it,
+# and its worker jobs are that account's: nobody else can check or remove it whole
+installer=$(owner_user)
+if [ -n "${installer}" ] && [ "${installer}" != "${USER}" ]; then
+    fail "The Kubernetes cluster on $(hostname -s) was installed by ${installer}: only a run launched by ${installer} can check, release or remove it"
+fi
+
 if [ "${action}" != "start" ]; then
     mode=${action}
     if ! sudo test -e "${owner_file}"; then
         mode=none
         echo "::notice::$(hostname -s) has no Kubernetes cluster of this workflow: nothing to ${action}."
+    elif ! sudo test -e "${ready_file}"; then
+        # Only a run known to be at work holds the removal back: it is the way out
+        # of every other state, an installation nobody can tell the run of included
+        owner=$(owner_slug)
+        status=$(run_status "${owner}")
+        case "${status}" in
+            "" | completed | error | canceled | failed | faulted) ;;
+            *) fail "Kubernetes is being installed on $(hostname -s) by run ${owner} (${status}): wait for that run, or cancel it" ;;
+        esac
     fi
     echo "${mode}" > mode
     exit 0
@@ -29,7 +53,6 @@ set -x
 for tool in sbatch squeue scancel sinfo curl openssl python3 systemctl sudo tar; do
     command -v ${tool} > /dev/null || fail "${tool} is not installed on $(hostname -s)"
 done
-sudo -n true 2> /dev/null || fail "${USER} has no sudo without a password on $(hostname -s), which installing Kubernetes needs"
 python3 -c 'import venv, ensurepip' 2> /dev/null || fail "python3 on $(hostname -s) cannot create a virtual environment (venv and ensurepip)"
 [ -n "${PW_PLATFORM_HOST}" ] || fail "PW_PLATFORM_HOST is not set in this run"
 if [ "${platform_register}" == "true" ]; then
@@ -51,7 +74,7 @@ if sudo test -e "${owner_file}"; then
     if sudo test -e "${ready_file}"; then
         mode=existing
     else
-        status=$(pw workflows runs view "${owner}" -o json 2> /dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("status", ""))' 2> /dev/null)
+        status=$(run_status "${owner}")
         case "${status}" in
             completed | error | canceled | failed | faulted)
                 echo "Run ${owner} (${status}) left an unfinished installation of Kubernetes on $(hostname -s): removing it"
@@ -76,7 +99,7 @@ if [ "${mode}" == "install" ]; then
     python3 "${app_dir}/pools.py" check --workers workers.json || exit 1
     # The files of a cluster whose node is gone: a SLURM cluster destroyed and
     # provisioned again with a home directory that outlived it
-    if [ -e "${state_dir}" ]; then
+    if [ -e "${state_dir}" ] && ! sudo test -e "${owner_file}"; then
         aside="${state_dir}.lost-$(date +%Y%m%d%H%M%S)"
         mv "${state_dir}" "${aside}" || fail "Could not move ${state_dir}, which a cluster that is gone left, out of the way"
         echo "::notice::${state_dir} held the files of a Kubernetes cluster that is no longer on $(hostname -s), its volumes included: they are now in ${aside}."

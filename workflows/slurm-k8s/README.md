@@ -51,9 +51,11 @@ completes, in two to three minutes. From then on:
   repository's Kubernetes workflows wait: a pool's **Minimum nodes** keeps nodes
   ready.
 - Running the workflow again is always safe. On a cluster that is in order it
-  takes seconds and changes nothing; it keeps the worker pools the cluster was
-  created with, and says so when the form asks for others. To change the pools,
-  remove the cluster and start it again.
+  takes seconds and installs nothing. The cluster keeps the worker pools, the
+  autoscaling and the Kubernetes settings it was created with, whatever the form
+  holds: to change them, remove the cluster and start it again. What a later
+  run does apply is the connection to ACTIVATE and the API server's public
+  address.
 
 A run that fails or is cancelled before Kubernetes is up removes what it
 installed.
@@ -77,7 +79,8 @@ compute nodes are up, and the workers are compute nodes, so:
 4. **Run the workflow.** It checks the cluster and, when the controller came back
    with another public address, puts that address in the API server's
    certificate and in the registration on ACTIVATE. A cluster with a fixed
-   address needs neither, and the run only confirms that it is in order.
+   address, or one that was given a DNS name in **Public address of the API
+   server**, needs neither, and the run only confirms that it is in order.
 
 After *Release the workers* without a stop, run the workflow again to give the
 pods their workers back.
@@ -100,10 +103,17 @@ included, are moved to `~/pw/slurm-k8s.lost-<date>`.
 
 Run the workflow with **Action** set to *Remove the cluster*. It cancels every
 worker job, uninstalls Kubernetes from the controller and deletes the volumes of
-its storage class, in under a minute. The SLURM cluster is left as it was. What
-stays is the registration on ACTIVATE and the API server's certificate authority
-in `/var/lib/slurm-k8s` (root only), so that a cluster started again on this
-controller serves a certificate the platform already trusts.
+its storage class, in under a minute. What stays is the registration on
+ACTIVATE, the API server's certificate authority in `/var/lib/slurm-k8s` (root
+only), so that a cluster started again on this controller serves a certificate
+the platform already trusts, and two things of no consequence: the Python
+environment of the autoscaler's provider in `~/pw/software/slurm-k8s`, which the
+next cluster reuses, and `~/pw/slurm-k8s-uninstall.log`.
+
+Only the account that installed the cluster can check, release or remove it:
+its files are in that account's home directory and its worker jobs are that
+account's. A run launched by anyone else on a shared SLURM cluster stops at its
+first job and says who installed it.
 
 ## Connecting it to ACTIVATE
 
@@ -118,6 +128,9 @@ job, before anything is installed.
 - The first run creates the registration. Later runs reuse it, under the same
   ID, and replace an endpoint or a CA certificate that is no longer this
   cluster's. The job's log shows what the registration held before.
+- The API server accepts the tokens of one registration at a time. A run that
+  connects the cluster to another one than before says so in a warning: the
+  earlier registration stops working.
 - Removing Kubernetes leaves the registration in place.
 
 With the option off, the run changes nothing on the platform. The cluster stays
@@ -206,12 +219,14 @@ through SLURM and released them, and two pods of half a GPU shared one GPU.
 
 `tests/general/` holds the recorded tests, run on an AWS cluster with a CPU and a
 GPU partition: the cluster started with a pod on a new worker, for each kind of
-pool; the workflow run again on it; the workers released; the cluster removed
-with a worker in use; a cancel during the installation; the connection to a
-registration left unchanged; and two failures, a partition that does not exist
-and a registration the platform refuses. The stop and start of the SLURM cluster,
-its destroy, and a controller that comes back under another public name were
-run by hand between those runs, as described above.
+pool; the workflow run again on it; the workers released; the cluster removed;
+a cancel during the installation; the connection to a registration left
+unchanged; and two failures, a partition that does not exist and a registration
+the platform refuses. They run in that order on one cluster: all but the first
+of each kind act on the cluster the one before left. The stop and start of the
+SLURM cluster, its destroy, a removal with a worker in use and a controller that
+comes back under another public name were run by hand between those runs, as
+described above.
 
 ## Requirements
 

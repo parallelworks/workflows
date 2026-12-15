@@ -18,7 +18,12 @@ fail() {
 mode=$(cat mode 2> /dev/null)
 now_private_ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 [ -n "${now_private_ip}" ] || fail "Could not find the address of $(hostname -s) on the cluster's network"
+# An address the form gives stays the cluster's until the form gives another: a
+# later run that leaves the input empty keeps it. The SLURM cluster's own address
+# is followed instead, since a stop and start can change it
 now_api_address=${kubernetes_api_address:-${resource_ip}}
+now_address_given=false
+[ -z "${kubernetes_api_address}" ] || [ "${kubernetes_api_address}" == "${resource_ip}" ] || now_address_given=true
 
 # In a file of its own, so that a new public address replaces it without touching
 # the rest of the server's configuration
@@ -31,12 +36,26 @@ write_tls_san() {
     sudo chmod 644 /etc/rancher/rke2/config.yaml.d/tls-san.yaml
 }
 
+# What later runs need of this one: the addresses, and the autoscaler's settings,
+# which a cluster keeps from the run that installed it
 write_cluster_env() {
     cat > "${state_dir}/cluster.env" <<HERE
 api_url="https://${now_api_address}:6443"
 api_address="${now_api_address}"
+api_address_given="${now_address_given}"
 private_ip="${now_private_ip}"
+cluster_idle_minutes="${cluster_idle_minutes:-${autoscaling_idle_minutes}}"
+cluster_node_start_timeout_minutes="${cluster_node_start_timeout_minutes:-${autoscaling_node_start_timeout_minutes}}"
 HERE
+}
+
+wait_for_provider() {
+    local waited=0
+    until sudo ss -Htln "sport = :${provider_port}" | grep -q .; do
+        [ ${waited} -lt 60 ] || return 1
+        sleep 2
+        waited=$((waited + 2))
+    done
 }
 
 wait_for_api() {
@@ -62,6 +81,10 @@ if [ "${mode}" == "existing" ]; then
         || fail "Kubernetes on $(hostname -s) has lost its files in ${state_dir}. ${remedy}"
     [ "${private_ip}" == "${now_private_ip}" ] \
         || fail "The address of $(hostname -s) on the cluster's network changed from ${private_ip} to ${now_private_ip}, which Kubernetes cannot follow. ${remedy}"
+    if [ -z "${kubernetes_api_address}" ] && [ "${api_address_given}" == "true" ]; then
+        now_api_address=${api_address}
+        now_address_given=true
+    fi
 
     sudo systemctl enable rke2-server > /dev/null 2>&1
     if ! systemctl is-active --quiet rke2-server; then
@@ -77,6 +100,11 @@ if [ "${mode}" == "existing" ]; then
         sudo systemctl restart rke2-server || fail "The RKE2 server on $(hostname -s) did not restart with its new address (sudo journalctl -u rke2-server)"
     fi
     wait_for_api || fail "The Kubernetes API server on $(hostname -s) is not ready after 300 s (sudo journalctl -u rke2-server). ${remedy}"
+    # RKE2 writes its admin's kubeconfig again when it renews that certificate
+    if ! sudo cmp -s /etc/rancher/rke2/rke2.yaml "${KUBECONFIG}"; then
+        sudo cat /etc/rancher/rke2/rke2.yaml > "${KUBECONFIG}" && chmod 600 "${KUBECONFIG}" \
+            || fail "Could not renew ${KUBECONFIG} from RKE2's"
+    fi
     kubectl wait --for=condition=Ready node/control-plane --timeout=300s \
         || fail "The controller node of the Kubernetes cluster on $(hostname -s) does not become Ready. ${remedy}"
     write_cluster_env
@@ -90,6 +118,11 @@ if [ "${mode}" == "existing" ]; then
             fail "The autoscaler's provider on $(hostname -s) does not start (sudo journalctl -u ${provider_unit}). ${remedy}"
         }
     fi
+    # A unit that starts and dies a moment later still reads as started
+    wait_for_provider || {
+        sudo journalctl -u ${provider_unit} --no-pager -n 40
+        fail "The autoscaler's provider on $(hostname -s) is not listening on port ${provider_port} (sudo journalctl -u ${provider_unit}). ${remedy}"
+    }
     kubectl -n kube-system rollout status deployment/cluster-autoscaler --timeout=300s \
         || fail "The autoscaler of the Kubernetes cluster on $(hostname -s) is not available. ${remedy}"
 
@@ -104,11 +137,6 @@ fi
 
 ### A node without it: install
 
-mkdir -p "${state_dir}"/{bin,rpms,uninstall,workers,autoscaler/tls,autoscaler/gen} "${artifacts_dir}" "${volumes_dir}"
-# The directory's mode keeps the token, the kubeconfig and the keys in it private. A
-# umask would do it too, and would also reach what the installer writes as root
-chmod 700 "${state_dir}"
-
 selinux=false
 [ "$(getenforce 2> /dev/null)" == "Enforcing" ] && selinux=true
 case "$(uname -m)" in
@@ -120,9 +148,16 @@ esac
 sudo install -d -m 755 /etc/rancher /etc/rancher/rke2 "$(dirname "${owner_file}")"
 # Claimed in one step: of two runs that both passed the preflight, the second stops
 # here, and its cleanup finds the first one's name and leaves the cluster alone
-printf 'run_slug=%s\nstate_dir=%s\n' "${PW_RUN_SLUG}" "${state_dir}" \
+printf 'run_slug=%s\nstate_dir=%s\nuser=%s\n' "${PW_RUN_SLUG}" "${state_dir}" "${USER}" \
     | sudo sh -c 'set -o noclobber; cat > "$1" && chmod 644 "$1"' sh "${owner_file}" \
     || fail "$(hostname -s) was taken by the Kubernetes cluster of run $(owner_slug) while this run started"
+
+# Only now, with the node claimed: a run that lost the claim leaves no directory
+# for the next one to take for a lost cluster's
+mkdir -p "${state_dir}"/{bin,rpms,uninstall,workers,autoscaler/tls,autoscaler/gen} "${artifacts_dir}" "${volumes_dir}"
+# The directory's mode keeps the token, the kubeconfig and the keys in it private. A
+# umask would do it too, and would also reach what the installer writes as root
+chmod 700 "${state_dir}"
 
 # The release's install script, tarball and checksums: the controller and every
 # worker install from this one download
@@ -346,15 +381,10 @@ sudo chmod 644 /etc/systemd/system/${provider_unit}.service
 sudo systemctl daemon-reload
 sudo systemctl enable ${provider_unit}.service || fail "Could not enable the autoscaler's provider"
 sudo systemctl start ${provider_unit}.service || fail "The autoscaler's provider did not start"
-waited=0
-until sudo ss -Htln "sport = :${provider_port}" | grep -q .; do
-    if [ ${waited} -ge 60 ]; then
-        sudo journalctl -u ${provider_unit} --no-pager -n 40
-        fail "The autoscaler's provider is not listening on port ${provider_port}"
-    fi
-    sleep 2
-    waited=$((waited + 2))
-done
+wait_for_provider || {
+    sudo journalctl -u ${provider_unit} --no-pager -n 40
+    fail "The autoscaler's provider is not listening on port ${provider_port}"
+}
 
 kubectl -n kube-system create secret generic cluster-autoscaler-provider \
     --from-file=cloud-config="${tls}/cloud-config" --from-file=ca.crt="${tls}/ca.crt" \

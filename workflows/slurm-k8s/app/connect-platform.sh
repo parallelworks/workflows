@@ -103,6 +103,7 @@ echo "::endgroup::"
 
 if [ -z "${name}" ]; then
     if [ -n "${cluster_id}" ]; then
+        [ "$(auth_config_audience)" == "${cluster_id}" ] || write_auth_config "${cluster_id}"
         echo "::notice::The API server accepts the platform's tokens for the cluster ID ${cluster_id}. With no Kubernetes cluster selected, nothing was checked: its registration must hold the endpoint ${api_url} and the CA certificate in ${state_dir}/ca.crt."
     else
         echo "::notice::This cluster is not connected to ${PW_PLATFORM_HOST}: the form selected no Kubernetes cluster and '${option}' was off."
@@ -142,9 +143,12 @@ while [ -z "${cluster_id}" ]; do
 done
 echo "$(date) The platform's ID of ${name} is ${cluster_id}"
 
-if [ "$(auth_config_audience)" != "${cluster_id}" ]; then
+before=$(auth_config_audience)
+if [ "${before}" != "${cluster_id}" ]; then
     write_auth_config "${cluster_id}"
     echo "$(date) The API server now accepts the platform's tokens for ${cluster_id}"
+    # It accepts one ID at a time: another registration that pointed here stops working
+    [ -z "${before}" ] || echo "::warning::The API server on $(hostname -s) accepted the platform's tokens for the cluster ID ${before} until now and accepts those of ${name} (ID ${cluster_id}) instead: a Kubernetes cluster registered on ${PW_PLATFORM_HOST} under the other ID no longer connects to it."
 fi
 
 # The API server reads the new audience within a minute or so of the file changing
@@ -163,6 +167,7 @@ for attempt in $(seq 1 30); do
             | python3 -c 'import json, sys; user = json.load(sys.stdin)["status"]["userInfo"]; print(user["username"], "in groups", ", ".join(user.get("groups", [])))' 2> /dev/null)
         [ -n "${whoami}" ] && break
     fi
+    out_of_time && break
     sleep 10
 done
 rm -f "${header}"

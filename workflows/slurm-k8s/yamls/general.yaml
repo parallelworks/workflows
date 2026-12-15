@@ -11,7 +11,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: canary
+          branch: slurm-to-k8s
           sparse_checkout:
             - workflows/slurm-k8s/app
       - name: Create Inputs
@@ -250,5 +250,5 @@ jobs:
           api_address:
             type: string
             label: Public address of the API server
-            description: Empty uses the cluster's IP address. A DNS name that follows the controller keeps the registration valid when its IP changes.
+            description: Empty uses the SLURM cluster's IP address and follows it when it changes; a cluster that was given a name keeps it until another is given. A DNS name that follows the controller keeps the registration valid when its IP changes.
             optional: true

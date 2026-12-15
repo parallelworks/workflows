@@ -14,11 +14,13 @@ exec 9> "${HOME}/pw/.slurm-k8s-teardown.lock"
 flock 9
 set -x
 
-tag=$(owner_slug)
-if [ -z "${tag}" ]; then
+if ! sudo test -e "${owner_file}"; then
     echo "$(hostname -s) has no Kubernetes cluster of this workflow"
     exit 0
 fi
+# An owner file that names no run still marks a cluster to remove
+tag=$(owner_slug)
+tag=${tag:-unknown}
 # The directory the installation named; a cluster of the workflow's first version
 # kept it in its run's directory
 target=$(sudo sed -n 's/^state_dir=//p' "${owner_file}" 2> /dev/null)

@@ -48,6 +48,10 @@ cluster is registered. So the order is:
 2. Open TCP port 6443 of the controller node to the platform and to the machines
    that run `kubectl` (the user workspaces included). A `pw` endpoint cannot stand
    in for it: the platform's session proxy removes the token the API server needs.
+   Open to the workspaces alone, a Kubernetes workflow started with its inputs
+   given still runs, but the platform does not see the cluster: it lists it with
+   no CPUs, its list of the cluster's namespaces (what a form's namespace field
+   reads) fails, and `connect_platform` keeps waiting.
 3. Register the cluster (an organization administrator, under Kubernetes
    clusters) with the endpoint and the CA certificate the `connect_platform` job
    prints: `https://<controller IP>:6443` and the contents of

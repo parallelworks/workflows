@@ -309,7 +309,13 @@ after the cluster's script ended.
   the user workspace's address for every `kubectl` of a workflow's jobs, and one
   other address for the platform's own calls (the cluster's CPUs and memory on the
   Kubernetes page). The address the platform provisions controllers from never
-  called it.
+  called it. With the rule narrowed to the workspace's address alone (2026-12-15),
+  a JupyterLab run started from the CLI with its namespace given completed as
+  before, its pod on a worker; the platform listed the cluster with 0 CPUs, `GET
+  organizations/<org>/kubernetes/<name>/namespaces` (what a form's namespace field
+  reads) answered 500 within three seconds, `kubectl` from a machine
+  outside the rule timed out, and `connect_platform` stayed in its last wait, which
+  does not fail the run.
 - **Verified end to end on RKE2** (2026-12-14): with the cluster registered and the
   run started with its name, `connect_platform` wrote the registration's ID as the
   audience, the API server accepted the run's token ten seconds later as

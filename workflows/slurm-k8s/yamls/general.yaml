@@ -22,10 +22,13 @@ jobs:
           cat <<'EOF' >> inputs.sh
           resource_ip="${{ inputs.resource.ip }}"
           resource_name="${{ inputs.resource.name }}"
+          resource_namespace="${{ inputs.resource.namespace }}"
           autoscaling_idle_minutes="${{ inputs.autoscaling.idle_minutes }}"
           autoscaling_node_start_timeout_minutes="${{ inputs.autoscaling.node_start_timeout_minutes }}"
+          platform_register="${{ inputs.platform.register }}"
           platform_cluster_name="${{ inputs.platform.cluster_name }}"
           platform_cluster_id="${{ inputs.platform.cluster_id }}"
+          platform_timeout_minutes="${{ inputs.platform.timeout_minutes }}"
           kubernetes_version="${{ inputs.kubernetes.version }}"
           kubernetes_autoscaler_image="${{ inputs.kubernetes.autoscaler_image }}"
           kubernetes_gpu_operator_version="${{ inputs.kubernetes.gpu_operator_version }}"
@@ -150,17 +153,34 @@ jobs:
         type: group
         label: Connection to ACTIVATE
         items:
+          register:
+            type: boolean
+            label: Create or update the Kubernetes cluster on ACTIVATE
+            description: Organization administrators only; anyone else's run fails at its first job. The cluster is registered as k8s<SLURM cluster>-<its owner>, and that registration's endpoint and CA certificate are kept this cluster's.
+            tooltip: The name is fixed so that a run never changes another cluster's registration. The first run creates it and later runs reuse it, with its ID, namespaces and shares; a cancelled run leaves it in place. The platform checks a changed endpoint or CA certificate by calling the cluster, so TCP port 6443 of the controller must be open to it.
+            default: true
           cluster_name:
-            type: string
-            label: Name of the Kubernetes cluster on ACTIVATE
-            description: The run waits for a Kubernetes cluster registered under this name and connects to it. Empty leaves the cluster unconnected.
+            type: kubernetes-clusters
+            label: Kubernetes cluster on ACTIVATE
+            description: The run connects to this registration and changes nothing in it, which takes no administrator. Empty leaves the cluster unconnected.
             optional: true
-            tooltip: The platform issues tokens for a cluster under the ID it gave it at registration. The run prints the endpoint and the CA certificate to register, takes the ID from the registration as soon as it exists and makes the API server accept it, without a restart.
+            hidden: ${{ inputs.platform.register }}
+            ignore: ${{ inputs.platform.register }}
+            tooltip: The platform issues tokens for a cluster under the ID it gave it at registration. The run takes the ID from the registration and makes the API server accept it, without a restart, and reports a registration whose endpoint or CA certificate is another cluster's.
           cluster_id:
             type: string
             label: Cluster ID
-            description: Only when the run cannot look the name up, which takes an organization administrator until a namespace is shared with you.
+            description: Only when the run cannot look the cluster up, which takes an organization administrator until a namespace is shared with you.
             optional: true
+            hidden: ${{ inputs.platform.register }}
+            ignore: ${{ inputs.platform.register }}
+          timeout_minutes:
+            type: number
+            label: Minutes to wait for the platform to reach the cluster
+            description: A run that asked for the connection fails after this long, naming what kept the platform out, and removes Kubernetes.
+            min: 1
+            step: 1
+            default: 10
       kubernetes:
         type: group
         label: Kubernetes

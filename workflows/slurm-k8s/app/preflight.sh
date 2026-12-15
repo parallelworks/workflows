@@ -18,6 +18,16 @@ done
 sudo -n true 2> /dev/null || fail "${USER} has no sudo without a password on $(hostname -s), which installing Kubernetes needs"
 python3 -c 'import venv, ensurepip' 2> /dev/null || fail "python3 on $(hostname -s) cannot create a virtual environment (venv and ensurepip)"
 [ -n "${PW_PLATFORM_HOST}" ] || fail "PW_PLATFORM_HOST is not set in this run"
+if [ "${platform_register}" == "true" ]; then
+    # Before anything is installed: only an organization administrator registers a cluster
+    admin=$(pw api -q '.organizationAdmin' auth/session 2> /dev/null | head -n 1)
+    case "${admin}" in
+        true) ;;
+        false) fail "${PW_USER} is not an organization administrator on ${PW_PLATFORM_HOST}, which 'Create or update the Kubernetes cluster on ACTIVATE' takes. Turn it off to run Kubernetes unconnected, or connected to a cluster an administrator registered" ;;
+        *) fail "Could not tell whether ${PW_USER} is an organization administrator on ${PW_PLATFORM_HOST} (pw api auth/session gave '${admin}'), which 'Create or update the Kubernetes cluster on ACTIVATE' takes" ;;
+    esac
+    echo "The Kubernetes cluster on ${PW_PLATFORM_HOST} will be $(registration_name)"
+fi
 # The cluster's files and the volumes of its storage class are under the run's directory
 sudo test -r "${app_dir}/lib.sh" || fail "root on $(hostname -s) cannot read ${run_dir}: the home directory must not squash root"
 

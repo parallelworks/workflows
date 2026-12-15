@@ -18,5 +18,8 @@
       "partition": "no-such-partition",
       "max_nodes": 1
     }
-  ]
+  ],
+  "platform": {
+    "register": false
+  }
 }

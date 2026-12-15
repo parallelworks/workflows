@@ -55,6 +55,13 @@ worker_jobs() {
     awk -v prefix="k8s-$1-" 'index($2, prefix) == 1 {print $1}' <<< "${listed}"
 }
 
+# One registration on the platform per SLURM cluster, whoever launches the run: a
+# cluster's name and its owner's are unique together, and a name nobody chose
+# cannot be another cluster's by mistake
+registration_name() {
+    printf 'k8s%s-%s' "${resource_name}" "${resource_namespace:-${PW_USER}}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9-]/-/g'
+}
+
 platform_issuer() {
     echo "https://${PW_PLATFORM_HOST}/api/oidc"
 }

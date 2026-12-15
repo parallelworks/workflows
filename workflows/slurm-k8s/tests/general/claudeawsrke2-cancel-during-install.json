@@ -27,5 +27,8 @@
     "idle_minutes": 5,
     "node_start_timeout_minutes": 20,
     "scale_test": false
+  },
+  "platform": {
+    "register": false
   }
 }

@@ -161,7 +161,9 @@ teardown (why, and everything else k8s: `.claude/skills/activate-workflows/refer
   left in `k8s.namespace` (every k8s YAML here names its objects after the run), and
   the endpoint gone. The check needs `kubectl` on this machine; the runner configures
   it with `pw kube auth --no-context-switch <cluster>` and uses the `pw#<cluster>`
-  context. Without `kubectl` the cleanup column is `unknown`.
+  context. Without `kubectl`, or from a machine the cluster's firewall keeps away
+  from its API server, the cleanup column is `unknown`: run the tests from a
+  machine that reaches it (the workflows' own `kubectl` runs on the workspace).
 - **Failure log.** `logs/<slug>.txt` also gets the last 40 namespace events, where
   scheduling problems show up (k8s reference §6).
 - **Versions.** Nothing is fetched from GitHub on this lane (the YAML is read locally

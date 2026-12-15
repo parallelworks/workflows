@@ -331,6 +331,32 @@ after the cluster's script ended.
   controller since destroyed; `connect-platform.sh` now passes that directory and
   says when it could not read the registration (2026-12-15, the warning seen on a
   run started before the registration was updated).
+- **A run registers its cluster on the platform with its own key** (`permissions:
+  ['*']`, the launcher an organization administrator; canary.parallel.works,
+  2026-12-15, `connect-platform.sh`). `pw api -q .organizationAdmin auth/session`
+  answers `true` or `false` in the first job, before anything is installed, and
+  `.organization` names the organization of the routes. `POST
+  organizations/<org>/kubernetes` with `{"name", "endpoint", "caCert"}` (the PEM as
+  it is, where the `PATCH` wants it in base64) creates the registration without
+  calling the cluster and answers its `id`; the `PATCH` is the one that needs the
+  platform to reach the cluster, and the API server to accept the registration's ID
+  already, so the audience is written first. An endpoint the platform cannot
+  resolve is refused with `Unknown error`
+  (`tests/general/fail-registration-refused.json`).
+- **The registration's name is not a form input**: `k8s<SLURM cluster>-<its owner>`
+  (`inputs.resource.name` and `inputs.resource.namespace`, lowercase, anything but
+  letters, digits and hyphens made a hyphen). A name the user picks from the
+  platform's clusters can be another cluster's, whose endpoint and certificate an
+  update would replace; the owner, not the launcher, keeps one registration per
+  SLURM cluster, which matters because the API server accepts one ID at a time.
+- **Forcing each path of the registration on one controller** (2026-12-15): the
+  create path by deleting the registration (`DELETE
+  organizations/<org>/kubernetes/<name>`); the update path by creating it again
+  with a throwaway self-signed certificate, which the creation does not check; the
+  time limit with `kubernetes.api_address` set to a public address of the same
+  network that answers nothing (the compute nodes' NAT address) and a limit of two
+  minutes: the run retried, ended in `error` naming the firewall, left the
+  registration as it was and the controller clean.
 - **`pw cluster events <cluster>` shows what a "restart" was**: a `cluster:destroy`
   followed by `cluster:start` gives a new controller with an empty disk (its
   hostname carries the next number), so the CA is a new one, where `pw cluster

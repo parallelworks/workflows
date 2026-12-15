@@ -345,7 +345,15 @@ def k8s_leftovers(test, slug):
     k = kubectl(test)
     if not k:
         return None
-    r = sh(*k, "get", ",".join(test.meta["leftover_kinds"]), "-o", "name")
+    try:
+        r = sh(*k, "get", ",".join(test.meta["leftover_kinds"]), "-o", "name", timeout=60)
+    except subprocess.TimeoutExpired:
+        # A firewall that admits the workspaces but not this machine: kubectl keeps
+        # dialing. The leftovers are unknown, which is a verdict, where the
+        # exception ended the runner before it wrote the test's row
+        log(f"  kubectl got no answer from {test.cluster} in 60 s: this machine does not reach its API server")
+        _kube_ready[test.cluster] = False
+        return None
     if r.returncode != 0:
         log(f"  kubectl get failed: {(r.stderr or r.stdout).strip()[:200]}")
         return None
@@ -356,7 +364,11 @@ def k8s_events(test):
     k = kubectl(test)
     if not k:
         return ""
-    r = sh(*k, "get", "events", "--sort-by=.lastTimestamp")
+    try:
+        r = sh(*k, "get", "events", "--sort-by=.lastTimestamp", timeout=60)
+    except subprocess.TimeoutExpired:
+        _kube_ready[test.cluster] = False
+        return ""
     return "\n".join(r.stdout.splitlines()[-40:])
 
 

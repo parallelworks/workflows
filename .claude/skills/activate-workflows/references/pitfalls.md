@@ -901,7 +901,17 @@
   token <cluster>`, `pw cluster definition get` and `pw api ...`** with the run's key
   (`permissions: ['*']`; verified 2026-12-10). `pw api auth/whoami/organization`
   names the organization the `organizations/<org>/...` routes need; no `PW_*`
-  variable does.
+  variable does. `pw api auth/session` carries the launcher's roles
+  (`organizationAdmin`, `organization`; verified 2026-12-15 from a run's step), so
+  a workflow whose later steps need an organization administrator checks it in
+  preprocessing and fails before it has done anything (`slurm-k8s/app/preflight.sh`).
+- **A boolean input the CLI leaves out takes its `default`, and `ignore:` does not
+  blank what the CLI passes** (verified 2026-12-15 on canary.parallel.works with
+  `default: true` and `hidden:`/`ignore: ${{ inputs.<boolean> }}` on a
+  `kubernetes-clusters` input marked `optional: true`): the run saw the boolean as
+  `true` without it in the inputs, and the ignored input's value as passed. A
+  script decides on the boolean itself, never on the other input being empty, and a
+  test of the other branch passes the boolean as `false`.
 
 ## Code delivery and tests
 

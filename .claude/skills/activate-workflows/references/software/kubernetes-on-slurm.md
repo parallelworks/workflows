@@ -128,8 +128,19 @@
   controller at another address rewrites that file alone and restarts
   `rke2-server`, which then serves a certificate with the new name.
 - **A destroy takes the disk, and the cluster with it**; the home directory too on
-  a cluster that keeps it on the controller. The next run installs anew and
-  replaces the certificate in the registration.
+  a cluster that keeps it on the controller. Run for real on 2026-12-15: the
+  destroy of the SLURM cluster with Kubernetes on it took 2.5 min and asked for
+  nothing first, the provisioning 4 min, and the run that followed installed
+  anew, replaced the CA certificate in the registration (same ID) and connected,
+  in 2 min 25 s. A cluster's files found without its node, as a home directory that
+  outlives the controller would leave them, are moved to
+  `~/pw/slurm-k8s.lost-<date>` (tried with files put there by hand).
+- **A new public name is followed in one run** (2026-12-15, the form's address set
+  to an sslip.io name of the same controller): `tls-san.yaml` rewritten,
+  `rke2-server` restarted, the registration's endpoint replaced and the platform
+  connected at the new name, in 1 min. The same run with a name that does not
+  resolve ends in error at the registration and leaves Kubernetes serving; the
+  next run with the right address puts both back.
 
 ## NVIDIA GPU Operator
 

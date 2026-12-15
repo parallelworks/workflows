@@ -905,6 +905,12 @@
   (`organizationAdmin`, `organization`; verified 2026-12-15 from a run's step), so
   a workflow whose later steps need an organization administrator checks it in
   preprocessing and fails before it has done anything (`slurm-k8s/app/preflight.sh`).
+- **A run launched while the user workspace is scaled down ends at once with
+  `Reason: user_workspace_not_running`**, no job started and no `Slug:` worth
+  waiting on (verified 2026-12-15 on canary.parallel.works, after ten minutes
+  without a run). `pw workspace status` shows it and `pw workspace start` brings
+  it back in seconds; a script that launches runs checks the slug it got before
+  it polls.
 - **A `hidden:`/`ignore:` condition sees an input the CLI left out as unset, whatever
   its `default`** (verified 2026-12-15 on canary.parallel.works: a list input with
   `ignore: ${{ inputs.action != 'start' }}` rendered empty in a run launched without

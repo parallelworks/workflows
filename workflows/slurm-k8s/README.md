@@ -41,8 +41,8 @@ to a cluster that is in order.
 
 Run the workflow with **Action** left at *Start the cluster* and at least one
 worker pool: a partition and the most nodes it may hold. The run installs
-Kubernetes, which takes about three minutes, registers it on ACTIVATE as
-`k8s<SLURM cluster>-<its owner>`, and completes. From then on:
+Kubernetes, registers it on ACTIVATE as `k8s<SLURM cluster>-<its owner>`, and
+completes, in two to three minutes. From then on:
 
 - Kubernetes workflows select that cluster; `kubectl` works after
   `pw kube auth <name>`.
@@ -91,9 +91,10 @@ server. Nothing has to be released first.
 After provisioning the SLURM cluster again, **run the workflow**. It installs a
 new, empty Kubernetes cluster and, launched by an organization administrator,
 replaces the certificate in the registration on ACTIVATE, so the cluster keeps
-its name there. Deploy your workloads again: nothing of the old cluster comes
-back. On a SLURM cluster whose home directory outlives its controller, the old
-cluster's files, volumes included, are moved to `~/pw/slurm-k8s.lost-<date>`.
+its name there: two and a half minutes on the cluster this was run on. Deploy
+your workloads again: nothing of the old cluster comes back. On a SLURM cluster
+whose home directory outlives its controller, the old cluster's files, volumes
+included, are moved to `~/pw/slurm-k8s.lost-<date>`.
 
 ## Removing Kubernetes
 
@@ -208,8 +209,9 @@ GPU partition: the cluster started with a pod on a new worker, for each kind of
 pool; the workflow run again on it; the workers released; the cluster removed
 with a worker in use; a cancel during the installation; the connection to a
 registration left unchanged; and two failures, a partition that does not exist
-and a registration the platform refuses. The stop and start of the SLURM cluster
-and its destroy were run by hand between those runs.
+and a registration the platform refuses. The stop and start of the SLURM cluster,
+its destroy, and a controller that comes back under another public name were
+run by hand between those runs, as described above.
 
 ## Requirements
 

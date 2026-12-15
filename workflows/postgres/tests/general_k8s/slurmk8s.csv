@@ -1,3 +1,0 @@
-date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
-2026-12-14T16:57:33Z,,fail,,0e2187b,8702bf5,8f45c7c,db553e3,db553e3,slurm-to-k8s,alvaro,,0,"launch failed: { |   ""code"": ""workflow_run_inputs_invalid"", |   ""detail"": ""A platform input's value (or its default, if no value was given) doesn't match the input's type: inputs.resource is of type compute-resources, which takes a pw:// URI: write pw://\u003cuser\u003e/\u003cname\u003e, or pw://\u0"
-2026-12-14T17:11:44Z,,pass,ok,0e2187b,8702bf5,8f45c7c,db553e3,db553e3,slurm-to-k8s,alvaro,skilled-shiner,33,

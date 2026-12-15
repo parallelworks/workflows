@@ -367,8 +367,11 @@ after the cluster's script ended.
   `https://canary.parallel.works/api/oidc#user:<user>` in
   `parallelworks:cluster-admins`, and within a minute of port 6443 opening the
   platform listed the cluster's CPUs and the job completed. The repository's
-  Kubernetes workflows then ran on it unchanged (`tests/*k8s*/slurmk8s*.csv` of
-  mlflow, openvscode, jupyterlab and the others): their pods make the autoscaler
+  Kubernetes workflows then ran on it unchanged (mlflow, openvscode, jupyterlab,
+  kasmvnc, ollama-openwebui, metabase, pgadmin4 and postgres, standalone and
+  hybrid; the test kept is
+  `workflows/jupyterlab/tests/k8s/k8sclaudeawsrke2-alvaro-gpu.json`, on the
+  registration the workflow makes): their pods make the autoscaler
   start a node, which fits their 600 s wait for the deployment when the instance
   boots in about five minutes, and a pod that asks for `nvidia.com/gpu` lands on a
   GPU pool's node without a toleration in the workflow.

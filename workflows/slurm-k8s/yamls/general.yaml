@@ -11,7 +11,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: slurm-to-k8s
+          branch: canary
           sparse_checkout:
             - workflows/slurm-k8s/app
       - name: Create Inputs

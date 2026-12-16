@@ -230,11 +230,13 @@ cluster each, and the workflow clones the project there.
   every socket, so `lib/runner-service.py listener-uid <port>` checks who holds the
   port before anything is sent; (3) the runner, Jacamar and git reach GitLab through a
   forwarder of the run (`runner-service.py forward`) that opens each connection to the
-  port and relays it only once the accepted socket at the other end (`local = port,
-  remote = our ephemeral port` in `/proc/net/tcp`) belongs to that uid or to root
-  (docker-proxy); a process that takes the port over after GitLab stops is refused
-  before a byte is sent. The status page (`runner-service.py status`, the endpoint)
-  shows the listener's state the same way. Python 3.6 is enough for it.
+  port and relays it only once one reading of `/proc/net/tcp` shows that every socket
+  **listening** on the port belongs to that uid or to root (docker-proxy), and that the
+  socket at the other end of the connection (`local = port, remote = our ephemeral
+  port`) is theirs or not accepted yet; a process that takes the port over after GitLab
+  stops is refused before a byte is sent, whether it accepts the connection or lets it
+  wait. The status page (`runner-service.py status`, the endpoint) shows the
+  listener's state the same way. Python 3.6 is enough for it.
 - **Runners on another cluster reach GitLab through `pw sessions connect`** (verified
   2026-12-16: GitLab on an AWS cluster, the runner on a managed cluster and on a Google
   one, a pipeline's shell job cloned and ran there; `lib/runner-connect.sh`). The user
@@ -268,7 +270,13 @@ cluster each, and the workflow clones the project there.
     `gitlab-<run slug>` they are added again.
 - **`/proc/net/tcp` columns:** `sl local_address rem_address st ... uid ... inode`;
   addresses are little-endian hex (`0100007F:1F90` is 127.0.0.1:8080), state `0A` is
-  LISTEN, `01` ESTABLISHED; a socket in the accept queue already shows the listener's uid.
+  LISTEN, `01` ESTABLISHED. **A connection its listener has not accepted yet shows uid
+  0**, whoever the listener is, and what the client writes waits in it for the accept
+  (verified 2026-12-16 on kernels 5.14 el9 and 6.8): the uid of a connection alone
+  proves nothing where root is among the uids allowed, since a process that holds the
+  port and never accepts would pass and read the request later. The listening socket's
+  row carries its owner's uid from the start and is the one to check; a fast client
+  also meets the 0 on an honest listener that has not got to its `accept` yet.
 - **The runner tools in a shared install directory** (the HSP project directory): a
   tool another user installed is used as is when executable, the installer runs
   `chmod a+rX` on it (a hardened node's umask is 0027), and a user who can write

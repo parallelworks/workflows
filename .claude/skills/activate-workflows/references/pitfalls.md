@@ -338,6 +338,16 @@
 
 ## Resources, nodes and filesystems
 
+- **Who holds a loopback port: read the listening socket's uid, not the connection's**
+  (2026-12-16, kernels 5.14 el9 and 6.8). `/proc/net/tcp` names the uid of every
+  socket, which lets a service check another user's loopback port without root, but a
+  connection the listener has not accepted yet is listed with **uid 0** and buffers
+  what is written to it. A check of the connection's uid that also allows root (a
+  port Docker publishes) therefore passes for any process that holds the port and
+  does not accept, which then reads the request, credentials included. Require the
+  row in state `0A` (LISTEN) on that port to belong to an allowed uid, and take 0 on
+  the connection as "not accepted yet" (`workflows/gitlab/lib/runner-service.py`,
+  `port_owners`).
 - **Resource passing:** bare name string in `-i` for `compute-clusters`, not a
   hand-built object; login IPs change, so never hardcode `ip`. A **kubernetes**
   resource is the exception: it must be the object described in reference §2.

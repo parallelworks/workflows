@@ -209,8 +209,9 @@ for a user its session is shared with.
 **On the GitLab's own login node** the port is GitLab's. Every user of the node shares
 it, and the workflow makes sure the process at the other end is GitLab: it starts a
 forwarder of its own, which the runner, Jacamar and `git` connect to. Before relaying
-a connection, the forwarder checks that the socket on GitLab's port still belongs to
-that uid (or to root, for a port Docker publishes).
+a connection, the forwarder checks that the port is still held by that uid (or by
+root, for a port Docker publishes): the process listening on it, and the one that
+took the connection.
 
 ```mermaid
 flowchart LR
@@ -242,9 +243,9 @@ flowchart LR
 ```
 
 The relay's port is a loopback port like GitLab's own, so the same forwarder stands in
-front of it and checks, before relaying a connection, that the socket on the relay's
-port belongs to you. A process of another user that takes the port over gets no runner
-token, job token or job variable. Other users of your login node can connect to the
+front of it and checks, before relaying a connection, that the relay's port is held by
+you. A process of another user that takes the port over gets no runner token, job
+token or job variable. Other users of your login node can connect to the
 relay's port while it is open; they reach GitLab's web port as any user of the
 GitLab's own login node does, with no account or token of yours.
 

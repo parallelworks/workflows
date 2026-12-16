@@ -6,15 +6,16 @@
         0.0.0.0:<port>), nothing when none does
     runner-service.py forward --port P --to-port T --to-uid U [--to-uid V] --log FILE
         a loopback TCP forwarder: every connection to 127.0.0.1:P is opened
-        to 127.0.0.1:T and relayed only once /proc/net/tcp shows that the
-        socket accepted at the other end belongs to one of the uids given;
-        otherwise it is closed before a byte is sent, and the refusal is
-        logged. T is GitLab's own port when it runs on this node (U its
-        owner's uid, and root, which publishes a port Docker maps) and the
-        port of the user's own pw sessions connect when it runs on another
-        cluster (U the user's uid). The runner, Jacamar and git reach GitLab
-        through it, so a process of another user that takes port T over
-        never sees a runner token, a job token or a job's variables
+        to 127.0.0.1:T and relayed only once /proc/net/tcp shows that
+        whoever listens on T is one of the uids given, and that the socket
+        at the other end of the connection is theirs too; otherwise it is
+        closed before a byte is sent, and the refusal is logged. T is
+        GitLab's own port when it runs on this node (U its owner's uid, and
+        root, which publishes a port Docker maps) and the port of the user's
+        own pw sessions connect when it runs on another cluster (U the user's
+        uid). The runner, Jacamar and git reach GitLab through it, so a
+        process of another user that takes port T over never sees a runner
+        token, a job token or a job's variables
     runner-service.py status --port P --state FILE --web DIR
         serves the one-page status of the runners on 127.0.0.1:P under
         pw endpoints run, in the platform's look (DIR holds the vendored
@@ -22,7 +23,10 @@
 
 /proc/net/tcp lists every TCP socket of the host with the uid that owns it,
 readable by everyone, which is what makes a loopback port checkable without
-root.
+root. A connection its listener has not accepted yet is listed with uid 0,
+whoever the listener is, and what is written to it waits there for the
+accept: the uid of the listening socket is the one that says who holds a
+port, never the uid of the connection alone.
 """
 import argparse
 import asyncio
@@ -66,12 +70,18 @@ def listener_uid(port):
     return None
 
 
-def peer_uid(to_port, our_port):
-    """The uid owning the server-side socket of our connection to 127.0.0.1:to_port."""
+def port_owners(to_port, our_port):
+    """From one reading of /proc/net/tcp: the uids listening on 127.0.0.1:to_port, and the
+    uid of the socket at the other end of our connection to it (0 until it is accepted)."""
+    listeners, peer = set(), None
     for lip, lport, rip, rport, state, uid in tcp_sockets():
-        if lport == to_port and rport == our_port and lip in LOOPBACK and rip == "0100007F":
-            return uid
-    return None
+        if lport != to_port or lip not in LOOPBACK:
+            continue
+        if state == "0A":
+            listeners.add(uid)
+        elif rport == our_port and rip == "0100007F":
+            peer = uid
+    return listeners, peer
 
 
 def port_state(to_port, to_uids):
@@ -137,10 +147,10 @@ class Forwarder:
             client_writer.close()
             return
         our_port = gitlab_writer.get_extra_info("sockname")[1]
-        uid = peer_uid(self.to_port, our_port)
-        if uid not in self.allowed:
-            self.log("refused: 127.0.0.1:%d is held by uid %s, not by %s"
-                     % (self.to_port, uid, sorted(self.allowed)))
+        listeners, peer = port_owners(self.to_port, our_port)
+        if not listeners or not listeners <= self.allowed or (peer != 0 and peer not in self.allowed):
+            self.log("refused: 127.0.0.1:%d is listened on by uid %s and our connection is held by uid %s, not by %s"
+                     % (self.to_port, sorted(listeners) or None, peer, sorted(self.allowed)))
             gitlab_writer.close()
             client_writer.close()
             return

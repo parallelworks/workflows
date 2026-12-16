@@ -68,11 +68,20 @@ done
 export run_dir="${PWD}/run"
 mkdir -p "${run_dir}"
 
-# Neither the container nor the runner (started in a session of its own) is in
-# the endpoint's process tree, so teardown needs cancel.sh (run by the cleanup
-# trap) to stop them: the runner here, the container appended by the runtime
+# Neither the container, nor the runner, nor the listener on the endpoint's
+# port (lib/launcher.sh; both in sessions of their own) is in the endpoint's
+# process tree, so teardown needs cancel.sh (run by the cleanup trap) to stop
+# them: the runner here, the container appended by the runtime, and the
+# listener last, by front_write_cancel_sh, which the runtime calls after that
 runners_write_cancel_sh
 echo "rm -f \"${run_dir}/gitlab.env\"" >> cancel.sh
+front_write_cancel_sh() {
+    cat >> cancel.sh <<CANCELEOF
+if [ -s "${run_dir}/forward.pid" ]; then
+    kill "\$(cat "${run_dir}/forward.pid")" 2>/dev/null
+fi
+CANCELEOF
+}
 
 # GitLab builds its clone URLs and the OIDC redirect URI from its address, so
 # the subdomain is pinned instead of taking a random one

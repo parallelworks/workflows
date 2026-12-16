@@ -72,7 +72,7 @@ connect_credential() {
         who=$(PW_API_KEY="${connect_key}" pw auth whoami 2>/dev/null | head -n 1)
         set -x
         if [ -z "${who}" ]; then
-            echo "::error title=Error::The ACTIVATE API key of the form does not authenticate on ${PW_PLATFORM_HOST}: create one under Account > Authentication > API keys"
+            echo "::error title=Error::The ACTIVATE API key of the form does not authenticate on ${PW_PLATFORM_HOST}: create one under Account -> Authentication -> API keys"
             return 1
         fi
         if [ "${who}" != "${PW_USER}" ]; then
@@ -94,7 +94,7 @@ connect_credential() {
     if [ -n "${who}" ]; then
         found="is signed in to pw as ${who}, not as ${PW_USER}"
     fi
-    echo "::error title=Error::${gitlab_url} runs on another cluster, and the connection to it must outlive this run, whose own key does not: $(hostname) ${found}. Give an ACTIVATE API key of yours in the form (Account > Authentication > API keys), or sign pw in on $(hostname) with 'pw auth'"
+    echo "::error title=Error::${gitlab_url} is not served from $(hostname), and the connection to it must outlive this run, whose own key does not: $(hostname) ${found}. Give an ACTIVATE API key of yours in the form (Account -> Authentication -> API keys), or sign pw in on $(hostname) with 'pw auth'"
     return 1
 }
 
@@ -131,7 +131,9 @@ connect_start() {
 # connect_setup: everything above, in order. Sets connect_session and
 # connect_port for the forwarder and the status page
 connect_setup() {
-    if ! pw sessions connect --help 2>&1 | grep -q 'endpoint sessions'; then
+    local help
+    help=$(pw sessions connect --help 2>&1)
+    if ! printf '%s' "${help}" | grep -q 'endpoint sessions'; then
         echo "::error title=Error::This pw client ($(pw version 2>/dev/null | head -n 1)) cannot relay a port to an endpoint session, which runners need to reach a GitLab on another cluster: update it (pw upgrade)"
         return 1
     fi

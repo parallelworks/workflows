@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""The runner mode's two helpers, standard library only (Python 3.6 or newer).
+"""The workflow's loopback helpers, standard library only (Python 3.6 or newer).
 
     runner-service.py listener-uid <port>
         prints the uid of the process listening on 127.0.0.1:<port> (or
         0.0.0.0:<port>), nothing when none does
-    runner-service.py forward --port P --to-port T --to-uid U [--to-uid V] --log FILE
+    runner-service.py forward [--port P] [--port-file FILE] --to-port T --to-uid U [--to-uid V] --log FILE
         a loopback TCP forwarder: every connection to 127.0.0.1:P is opened
         to 127.0.0.1:T and relayed only once /proc/net/tcp shows that
         whoever listens on T is one of the uids given, and that the socket
         at the other end of the connection is theirs too; otherwise it is
-        closed before a byte is sent, and the refusal is logged. T is
-        GitLab's own port when it runs on this node (U its owner's uid, and
-        root, which publishes a port Docker maps) and the port of the user's
-        own pw sessions connect when it runs on another cluster (U the user's
-        uid). The runner, Jacamar and git reach GitLab through it, so a
-        process of another user that takes port T over never sees a runner
-        token, a job token or a job's variables
+        closed before a byte is sent, and the refusal is logged. Whatever
+        carries a credential to a loopback port another user could take goes
+        through one, so that such a process never sees a runner token, a job
+        token or a job's variables:
+        - in front of GitLab (lib/launcher.sh): P is the endpoint's port,
+          which the platform relays to, T the port GitLab listens on (U the
+          owner's uid, and root for a port Docker publishes)
+        - in front of a user's runners (lib/runner-start-template.sh): T is
+          the GitLab's port when it runs on this node (U its owner's uid, or
+          root) and the port of the user's own pw sessions connect when it
+          runs on another cluster (U the user's uid)
+        Without --port it takes a free port; with --port-file it writes the
+        port there once it listens, so that its caller never has to pick a
+        port ahead of it, which another user could take first
     runner-service.py status --port P --state FILE --web DIR
         serves the one-page status of the runners on 127.0.0.1:P under
         pw endpoints run, in the platform's look (DIR holds the vendored
@@ -110,11 +117,12 @@ def gitlab_answers(forward_port, host):
 # ---------------------------------------------------------------- forwarder
 
 class Forwarder:
-    def __init__(self, port, to_port, to_uids, log_path):
+    def __init__(self, port, to_port, to_uids, log_path, port_file=None):
         self.port = port
         self.to_port = to_port
         self.allowed = set(to_uids)
         self.log_path = log_path
+        self.port_file = port_file
 
     def log(self, message):
         line = "%s %s\n" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), message)
@@ -167,7 +175,12 @@ class Forwarder:
     def serve(self):
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
-        loop.run_until_complete(asyncio.start_server(self.handle, "127.0.0.1", self.port))
+        server = loop.run_until_complete(asyncio.start_server(self.handle, "127.0.0.1", self.port))
+        self.port = server.sockets[0].getsockname()[1]
+        if self.port_file:
+            with open(self.port_file + ".tmp", "w") as f:
+                f.write("%d\n" % self.port)
+            os.replace(self.port_file + ".tmp", self.port_file)
         self.log("forwarding 127.0.0.1:%d to 127.0.0.1:%d (uid %s)"
                  % (self.port, self.to_port, sorted(self.allowed)))
         loop.run_forever()
@@ -433,7 +446,8 @@ def main():
     p = sub.add_parser("listener-uid")
     p.add_argument("port", type=int)
     p = sub.add_parser("forward")
-    p.add_argument("--port", type=int, required=True)
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--port-file")
     p.add_argument("--to-port", type=int, required=True)
     p.add_argument("--to-uid", type=int, action="append", required=True)
     p.add_argument("--log", required=True)
@@ -450,7 +464,7 @@ def main():
         print("" if uid is None else uid)
     elif args.command == "forward":
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-        Forwarder(args.port, args.to_port, args.to_uid, args.log).serve()
+        Forwarder(args.port, args.to_port, args.to_uid, args.log, args.port_file).serve()
     elif args.command == "status":
         Handler.status = Status(os.path.abspath(args.state))
         os.chdir(args.web)

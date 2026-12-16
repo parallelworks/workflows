@@ -285,13 +285,13 @@ jobs:
               The GitLab's session must be shared with you or a group of yours (its owner shares it from the platform's sessions page) and its run must have completed. On the GitLab's own login node the runners reach it on its loopback port, which the workflow asks the GitLab for through this address. On any other cluster they reach it through the platform, which relays a port of this login node to the GitLab's session (pw sessions connect): the session must allow connections from scripts, which a GitLab of this workflow does.
           api_key:
             label: ACTIVATE API key
-            description: Only for a GitLab on another cluster; a key of yours (Account > Authentication > API keys) that keeps the runners connected to it after this run completes, until the key expires.
+            description: Only for a GitLab on another cluster, when this cluster's login node is not signed in to pw (a cloud cluster); a key of yours (Account -> Authentication -> API keys) that keeps the runners connected after this run completes, until the key expires.
             type: password
             optional: true
-            hidden: ${{ inputs.mode != 'runner' || inputs.resource.provider == 'existing' || inputs.resource.provider == 'managed-cluster' }}
+            hidden: ${{ inputs.mode != 'runner' }}
             ignore: ${{ .hidden }}
             tooltip: |
-              Runners on another cluster reach the GitLab through the platform as you, for as long as they run. The run's own credential ends with the run and a cloud cluster has none of its own, so the connection needs a key there; leave it empty when the GitLab runs on this cluster. On a cluster connected through the ACTIVATE agent (existing or managed) the field is not shown: the agent keeps the login node signed in as you. The key acts as you on the whole platform and is held by a process of yours on the login node, which a job of your runners, running as you, can read: share the project with care. When the key expires the runners lose the GitLab; delete the session and add the runners again with a new key.
+              Runners on another cluster reach the GitLab through the platform as you, for as long as they run. The run's own credential ends with the run, so the connection needs one that lasts: this key, or without it the pw sign-in of the login node, which a cluster connected through the ACTIVATE agent (existing or managed) has and a cloud cluster has not. Leave it empty when the GitLab runs on this cluster. The key acts as you on the whole platform and is held by processes of yours on the login node, which a job of your runners, running as you, can read: share the project with care. When the key expires the runners lose the GitLab; delete the session and add the runners again with a new key.
           token:
             label: GitLab personal access token
             description: A token of your GitLab account with the api and create_runner scopes, used to register the runners; give it a short expiry, since the platform keeps form values in the run's record. A later start of the same runner directory needs none.

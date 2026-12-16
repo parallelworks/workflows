@@ -44,11 +44,10 @@ set -o pipefail
 # The API key of the form serves the relay to a GitLab on another cluster and
 # nothing else: it leaves the environment before anything is started, so
 # neither the runner nor a job inherits it
-connect_key=""
-case "${GITLAB_RUNNER_API_KEY}" in
-    ''|undefined) ;;
-    *) connect_key="${GITLAB_RUNNER_API_KEY}" ;;
-esac
+connect_key=$(printf '%s' "${GITLAB_RUNNER_API_KEY}" | tr -d '[:space:]')
+if [ "${connect_key}" = "undefined" ]; then
+    connect_key=""
+fi
 unset GITLAB_RUNNER_API_KEY
 set -x
 
@@ -90,7 +89,7 @@ mkdir -p "${run_dir}"
 # Neither the runner (a session of its own) nor the forwarder and the relay
 # to a GitLab on another cluster (children of this script, which the
 # submitter's process-group kill may miss) are in the endpoint's process
-# tree: cancel.sh, run by the cleanup trap, stops them
+# tree: cancel.sh, run by the cleanup trap, stops them, the runner first
 runners_write_cancel_sh
 cat >> cancel.sh <<CANCELEOF
 for pidfile in "${run_dir}/forward.pid" "${run_dir}/connect.pid"; do
@@ -183,7 +182,7 @@ if [ "${gitlab_node}" = "$(hostname)" ]; then
         local_instance=$(curl -s --max-time 10 -H "Host: ${gitlab_host}" "http://127.0.0.1:${gitlab_port}/-/activate/host" 2>/dev/null | instance_of)
         if [ "${local_instance}" != "${gitlab_instance}" ]; then
             route=connect
-            echo "::notice::127.0.0.1:${gitlab_port} of $(hostname) does not answer as ${gitlab_url}: it runs on another node of this name"
+            echo "::notice::127.0.0.1:${gitlab_port} of $(hostname) does not answer as ${gitlab_url}, which runs on a node of the same name: reaching it through the platform"
         fi
     fi
 fi
@@ -204,7 +203,9 @@ if [ "${route}" = "loopback" ]; then
     to_uids="${gitlab_uid} 0"
     connect_session=""
 else
-    echo "::notice::${gitlab_url} runs on ${gitlab_node:-another node}, not on $(hostname): reaching it through the platform"
+    if [ "${gitlab_node}" != "$(hostname)" ]; then
+        echo "::notice::${gitlab_url} runs on ${gitlab_node:-another node}, not on $(hostname): reaching it through the platform"
+    fi
     source "${gitlab_lib}/runner-connect.sh"
     if ! connect_setup; then
         exit 1
@@ -215,23 +216,33 @@ fi
 unset connect_key
 
 # The forwarder: the runner's one way to the GitLab. It belongs to this
-# script's process group and is killed with it, or by cancel.sh
-forward_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+# script's process group and is killed with it, or by cancel.sh. It takes a
+# free port itself and says which once it holds it: a port picked for it
+# here could be taken by another user before it binds, who would then be
+# handed the personal access token below
+rm -f "${run_dir}/forward.port"
 python3 "${gitlab_lib}/runner-service.py" forward \
-    --port "${forward_port}" --to-port "${to_port}" $(printf -- '--to-uid %s ' ${to_uids}) \
+    --port-file "${run_dir}/forward.port" --to-port "${to_port}" $(printf -- '--to-uid %s ' ${to_uids}) \
     --log "${run_dir}/forward.log" &
 echo $! > "${run_dir}/forward.pid"
-for i in $(seq 1 20); do
-    if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${forward_port}/" 2>/dev/null; then
+forward_port=""
+for i in $(seq 1 40); do
+    if [ -s "${run_dir}/forward.port" ]; then
+        forward_port=$(cat "${run_dir}/forward.port")
         break
     fi
     if ! kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null; then
-        cat "${run_dir}/forward.log" 2>/dev/null
-        echo "::error title=Error::The forwarder to 127.0.0.1:${to_port} exited (its log is above)"
-        exit 1
+        break
     fi
     sleep 0.5
 done
+if [ -z "${forward_port}" ] || ! kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null \
+        || [ "$(python3 "${gitlab_lib}/runner-service.py" listener-uid "${forward_port}")" != "$(id -u)" ]; then
+    cat "${run_dir}/forward.log" 2>/dev/null
+    echo "::error title=Error::The forwarder to 127.0.0.1:${to_port} did not start (its log is above)"
+    exit 1
+fi
+runners_guard
 runner_url="http://127.0.0.1:${forward_port}"
 export runner_url
 
@@ -298,18 +309,6 @@ if ! runners_setup; then
     echo "::error title=Error::The runners were not started (above)"
     exit 1
 fi
-
-# The runner only knows the forwarder's port, which is anyone's to take once
-# the forwarder is gone: the runner does not outlive it (the loop is for a
-# tail without --pid)
-(
-    forward_pid=$(cat "${run_dir}/forward.pid")
-    tail --pid="${forward_pid}" -f /dev/null 2>/dev/null
-    while kill -0 "${forward_pid}" 2>/dev/null; do
-        sleep 1
-    done
-    bash cancel.sh
-) &
 
 # What the status page shows
 GITLAB_URL="${gitlab_url}" GITLAB_HOST="${gitlab_host}" ROUTE="${route}" TO_PORT="${to_port}" TO_UIDS="${to_uids}" \

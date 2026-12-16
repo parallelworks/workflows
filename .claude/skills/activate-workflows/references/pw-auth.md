@@ -104,6 +104,7 @@ queue): every one of them could act as the key's owner. The service starts with 
 and a pipeline that calls `pw` sets `PW_API_KEY` as a masked CI/CD variable of its
 project. When such a worker needs the platform for its own plumbing (the runner mode's
 `pw sessions connect` to a GitLab on another cluster), the key goes to that one
-process: the start script takes it out of the environment first (`unset`), so nothing
+process: the start script takes it out of its environment first (`unset`), so nothing
 else it starts inherits it (`workflows/gitlab/lib/runner-start-template.sh`,
-`GITLAB_RUNNER_API_KEY`).
+`GITLAB_RUNNER_API_KEY`). The script's own processes keep their initial environment
+in `/proc/<pid>/environ`, which only the same user reads.

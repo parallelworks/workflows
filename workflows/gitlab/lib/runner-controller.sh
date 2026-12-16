@@ -4,9 +4,9 @@ set -o pipefail
 # GitLab runner controller (runner mode)
 #
 # Purpose: Check the form's values for a run that adds the user's own CI
-#          runners to a GitLab another user started on this cluster, and
-#          install the runner tools (lib/runner-tools.sh). No container, no
-#          image: the GitLab is somebody else's.
+#          runners to a GitLab another user started, on this cluster or on
+#          another, and install the runner tools (lib/runner-tools.sh). No
+#          container, no image: the GitLab is somebody else's.
 # Runs on: Controller node
 # Called by: Workflow preprocessing step
 #

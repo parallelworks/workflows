@@ -201,30 +201,42 @@ Your jobs run as you and are written like the owner's: steps 1 to 5 of the
 ### How the runners reach GitLab
 
 GitLab's public address sits behind the platform's sign-in, which a runner cannot
-pass, so the runners use a port on their own login node's loopback. The workflow asks
-GitLab, through the public address, which node it runs on, which port it listens on
-there and which uid it runs as. Only a GitLab this workflow started answers, and only
-for a user its session is shared with.
+pass, so the runners use a port on their own login node's loopback. A loopback port is
+shared by every user of a node, and one that its owner lets go of is anyone's to take,
+so nothing that carries a token connects to such a port directly. It goes through a
+**forwarder**: a small relay the workflow starts as you, which holds a port of its own
+and, before relaying a connection, checks who holds the port at the other end (the
+process listening on it, and the one that took the connection). Anyone else gets
+nothing, not even the first byte.
 
-**On the GitLab's own login node** the port is GitLab's. Every user of the node shares
-it, and the workflow makes sure the process at the other end is GitLab: it starts a
-forwarder of its own, which the runner, Jacamar and `git` connect to. Before relaying
-a connection, the forwarder checks that the port is still held by that uid (or by
-root, for a port Docker publishes): the process listening on it, and the one that
-took the connection.
+The owner's run puts one in front of GitLab: it holds the port the platform delivers
+the session to from the first moment of the run to the last, and relays to GitLab only
+while GitLab's own port is the owner's (or root's, for a port Docker publishes). So
+the session never leads to a process of another user of the node, not while GitLab
+starts, and not while it is down. The owner's runners go through it too.
+
+The run of *Add my runners* asks GitLab, through the public address, which node it
+runs on, which port it is reached on there and as which uid. Only a GitLab this
+workflow started answers, and only for a user its session is shared with.
+
+**On the GitLab's own login node** your run starts a forwarder of yours to that port,
+which the runner, Jacamar and `git` connect to, and which relays only while the port
+is held by that uid.
 
 ```mermaid
 flowchart LR
-    runner["Your runners and git<br/>(run as you)"] --> fwd["Your forwarder<br/>checks the uid on GitLab's port"]
-    fwd --> gitlab["GitLab<br/>127.0.0.1:port, the owner's uid"]
+    runner["Your runners and git<br/>(run as you)"] --> fwd["Your forwarder<br/>checks who holds the port"]
+    fwd --> front["The owner's forwarder<br/>127.0.0.1:port, the owner's uid"]
+    front --> gitlab["GitLab"]
     runner -. "node, port and uid, once,<br/>through the public address" .-> pub["https://&lt;subdomain&gt;.&lt;sessions domain&gt;<br/>platform sign-in"]
-    pub --> gitlab
+    pub --> front
 ```
 
-If GitLab stops and another process takes the port, the forwarder refuses the
+If GitLab stops and another process takes the port, your forwarder refuses the
 connection, and no runner token, job token or job variable reaches it. The status
-page then shows GitLab as unreachable. A restarted GitLab listens on a new port, so
-launch *Add my runners* again once it is back.
+page then shows GitLab as unreachable. A restarted GitLab is reached on a new port, so
+launch *Add my runners* again once it is back. If your forwarder itself stops, your
+runners are stopped with it.
 
 ### Runners on another cluster
 
@@ -239,7 +251,8 @@ account on the GitLab's cluster.
 flowchart LR
     runner["Your runners and git<br/>(run as you, on your cluster)"] --> fwd["Your forwarder<br/>checks the relay is yours"]
     fwd --> relay["pw sessions connect<br/>127.0.0.1:port, your uid"]
-    relay -- "the platform, as you" --> gitlab["GitLab<br/>on its owner's cluster"]
+    relay -- "the platform, as you" --> front["The owner's forwarder<br/>on GitLab's cluster"]
+    front --> gitlab["GitLab"]
 ```
 
 The relay's port is a loopback port like GitLab's own, so the same forwarder stands in
@@ -255,11 +268,12 @@ credential that outlives the run:
 | Your service host | The relay signs in with |
 |---|---|
 | a cluster connected through the ACTIVATE agent (existing or managed) | the `pw` sign-in the agent keeps on its login node; nothing to give |
-| a cloud cluster | **ACTIVATE API key** of the form: a key of yours from Account → Authentication → API keys. `pw auth` run once on the login node works too |
+| a cloud cluster | **ACTIVATE API key** of the form: a key of yours from Account → Authentication → API keys |
 
-The key acts as you on the whole platform. It is held by the relay's process on your
-login node, and a job of your runners runs as you there, so it can read it: do not let
-anyone you would not give the key to push to the project. When the key expires, or the
+A key given in the form is used on every kind of cluster. It acts as you on the whole
+platform and is held by processes of yours on your login node, where a job of your
+runners runs as you and can read it: do not let anyone you would not give the key to
+push to the project. When the key expires, or the
 owner stops sharing the session, the status page shows GitLab as not answering and the
 runners wait. They resume when GitLab answers again under the same session name (the
 owner sets **Endpoint name** to keep it across restarts); after a new key or a new

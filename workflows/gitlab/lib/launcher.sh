@@ -3,20 +3,23 @@
 #
 # Purpose: Everything the script that pw endpoints run executes does that does
 #          not depend on the container runtime: the public host and the lock,
-#          the nginx snippet (forwarded headers, the OIDC hop page and the
+#          the listener that holds the endpoint's port for the life of the
+#          session, the nginx snippet (forwarded headers, the OIDC hop page and the
 #          readiness gate, the route that tells other users' runners where
 #          this GitLab listens), the Linux package's configuration, the wait
 #          for the sign-in page, and the setup after the boot (license, the
 #          owner's group and account, the CI runners through lib/runners.sh).
 #          The launcher sources it, defines gitlab_exec (run a command in the
 #          container), gitlab_alive (is the container running) and gitlab_logs
-#          (print the tail of its log) for its runtime, starts the container
-#          and calls gitlab_wait_ready, then gitlab_setup.
+#          (print the tail of its log) for its runtime, calls
+#          gitlab_front_start, starts the container on gitlab_port and calls
+#          gitlab_wait_ready, then gitlab_setup.
 # Runs on: Controller node, under pw endpoints run (PORT,
 #          PW_ENDPOINT_HOST, PW_ENDPOINT_PATH, PW_ENDPOINT_URL exported)
 #
 # Required Environment Variables (exported by lib/start.sh):
-#   - run_dir: this job's run/ directory (activate/, gitlab.env, launcher.exit)
+#   - run_dir: this job's run/ directory (activate/, gitlab.env, launcher.exit,
+#     forward.pid and forward.log of the listener on the endpoint's port)
 #   - service_rundir, service_ssh_port, root_password_file, service_license_file
 #   - runners_shell, runners_slurm, runners_group, runner_root,
 #     gitlab_runner_bin, jacamar_bin
@@ -62,6 +65,43 @@ gitlab_launcher_init() {
     fi
 }
 
+# The endpoint's port is where the platform delivers everything it relays to
+# this GitLab: the pages of a signed-in user, and the requests of runners on
+# other clusters (lib/runner-connect.sh), tokens included. GitLab itself
+# binds its port minutes after the endpoint is listed, and not at all while
+# it is down, and a loopback port nobody holds is any user's of this node to
+# take. So the launcher holds the endpoint's port from its first moment to
+# its last, with the forwarder of lib/runner-service.py: it relays to the
+# port GitLab listens on (gitlab_port, a second loopback port) only while
+# that one is held by this user, or by one of the other uids given (root,
+# for a port Docker publishes). The owner's own runners and this launcher's
+# API calls go through it as well. It runs in a session of its own, so that
+# it is still there when the endpoint's process tree is gone and cancel.sh
+# stops the runner; cancel.sh stops it last (lib/start.sh). If it dies,
+# GitLab is stopped: the endpoint must not stay listed over a free port.
+#
+# gitlab_front_start [more uids allowed on gitlab_port...]: sets gitlab_port
+gitlab_front_start() {
+    gitlab_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+    setsid nohup python3 "${gitlab_lib}/runner-service.py" forward \
+        --port "${PORT}" --to-port "${gitlab_port}" $(printf -- '--to-uid %s ' "$(id -u)" "$@") \
+        --log "${run_dir}/forward.log" > /dev/null 2>&1 < /dev/null &
+    echo $! > "${run_dir}/forward.pid"
+    local i holder=""
+    for i in $(seq 1 40); do
+        holder=$(python3 "${gitlab_lib}/runner-service.py" listener-uid "${PORT}")
+        if [ "${holder}" = "$(id -u)" ] || ! kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null; then
+            break
+        fi
+        sleep 0.5
+    done
+    if [ "${holder}" != "$(id -u)" ] || ! kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null; then
+        cat "${run_dir}/forward.log" 2>/dev/null
+        fail "The endpoint's port 127.0.0.1:${PORT} could not be taken (held by uid ${holder:-nobody}): start again"
+    fi
+    runners_guard
+}
+
 # The platform proxy forwards X-Forwarded-Proto: http, under which GitLab (an
 # https external_url) redirects every page to itself and refuses to write its
 # Secure session cookie, so the bundled nginx sets the forwarded headers
@@ -82,11 +122,12 @@ gitlab_launcher_init() {
 #
 # A user who adds their own runners to this GitLab (the workflow's runner
 # mode) reaches it on this host's loopback when their run lands here, so the
-# snippet also answers, behind the platform's sign-in, which port it listens
-# on, as which uid and on which host: the one piece of information the
-# proxy's routing of the public address vouches for. The instance id, new on
-# every start, lets that run tell this host from a host of the same name on
-# another cluster, from where the runners go through the platform instead
+# snippet also answers, behind the platform's sign-in, which port it is
+# reached on (the endpoint's, which this launcher holds), as which uid and
+# on which host: the one piece of information the proxy's routing of the
+# public address vouches for. The instance id, new on every start, lets that
+# run tell this host from a host of the same name on another cluster, from
+# where the runners go through the platform instead
 gitlab_write_nginx_snippet() {
     local host_re
     host_re=$(printf '%s' "${host}" | sed 's/[.]/\\./g')
@@ -199,12 +240,15 @@ gitlab_write_omnibus_config() {
 # like the platform does, answers 200 only when the header fix is in place
 # (302 to itself otherwise)
 gitlab_wait_ready() {
-    echo "Waiting for GitLab to answer on 127.0.0.1:${PORT}"
+    echo "Waiting for GitLab to answer on 127.0.0.1:${PORT} (it listens on 127.0.0.1:${gitlab_port})"
     local code="" i
     for i in $(seq 1 300); do
         if ! gitlab_alive; then
             gitlab_logs
             fail "The GitLab container exited during start-up (log above)"
+        fi
+        if ! kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null; then
+            fail "The listener on the endpoint's port 127.0.0.1:${PORT} stopped (${run_dir}/forward.log)"
         fi
         code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
             -H "Host: ${host}" -H "X-Activate-Probe: 1" "http://127.0.0.1:${PORT}/users/sign_in")
@@ -337,7 +381,7 @@ gitlab_setup() {
     fi
 
     # The owner's runners: group runners of the owner's group, polling this
-    # GitLab on its own port (same user, no forwarder needed), with their
+    # GitLab on the endpoint's port, which this launcher holds, with their
     # tokens kept in the run directory for a later start
     local group_id
     gitlab_owner_group
@@ -356,7 +400,7 @@ gitlab_setup() {
         echo "::notice::Sign in with ${oidc_display_name} at ${public_url}users/sign_in (the session opens in a tab of its own); the application's redirect URI must be ${public_url}users/auth/openid_connect/callback"
     fi
     echo "::notice::Git over HTTP from this host: http://127.0.0.1:${PORT}/<group>/<project>.git; from your machine: pw forward -L ${PORT}:localhost:${PORT} <cluster> (or -L ${service_ssh_port}:localhost:${service_ssh_port} for SSH)"
-    echo "::notice::Another user of this GitLab runs their own pipelines by launching this workflow in its runner mode with ${public_url} as the GitLab address, on this cluster or, once this session is shared with them, on a cluster of their own"
+    echo "::notice::Another user of this GitLab, once this session is shared with them, runs their own pipelines by launching this workflow in its runner mode with ${public_url} as the GitLab address, on this cluster or on one of their own"
 
     # Opens the sign-in page to the platform's probe: the run completes from here
     touch "${run_dir}/activate/ready"

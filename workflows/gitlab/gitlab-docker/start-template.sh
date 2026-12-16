@@ -22,7 +22,7 @@ set -o pipefail
 source "${PW_PARENT_JOB_DIR}/workflows/gitlab/lib/start.sh"
 
 if [ -z "${service_image}" ]; then
-    service_image=gitlab/gitlab-ee:19.5.1-ee.0
+    service_image=gitlab/gitlab-ee:19.5.11-ee.0
 fi
 
 # Ensure the Docker daemon is running (no-op if already running or not systemctl-managed)

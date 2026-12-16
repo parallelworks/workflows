@@ -1,5 +1,5 @@
 Bootstrap: docker
-From: gitlab/gitlab-ee:19.5.1-ee.0
+From: gitlab/gitlab-ee:19.5.11-ee.0
 
 # The official GitLab Linux package image (Enterprise Edition: the Free tier
 # without a license, Premium or Ultimate with one), made to run as one
@@ -21,7 +21,7 @@ From: gitlab/gitlab-ee:19.5.1-ee.0
     activate.workflow gitlab
 
 %help
-    GitLab 19.5.1-ee for workflows/gitlab (gitlab-singularity), run as the
+    GitLab 19.5.11-ee for workflows/gitlab (gitlab-singularity), run as the
     user. Started by the workflow's launcher, not by hand:
       sed "s/@UID@/$(id -u)/g; s/@GID@/$(id -g)/g" /assets/rootless/passwd.in > passwd   (group.in -> group)
       apptainer instance start --contain --cleanenv --uts --hostname <host> --workdir <rundir>/work \

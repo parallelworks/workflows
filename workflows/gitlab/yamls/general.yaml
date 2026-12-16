@@ -215,7 +215,7 @@ jobs:
             label: GitLab image
             description: Docker only; keep the major version of an existing run directory. gitlab/gitlab-ce is the open-source Community Edition, which takes no license.
             type: string
-            default: gitlab/gitlab-ee:19.5.1-ee.0
+            default: gitlab/gitlab-ee:19.5.11-ee.0
             hidden: ${{ inputs.service.container_runtime == 'gitlab-singularity' }}
             ignore: ${{ .hidden }}
             tooltip: |

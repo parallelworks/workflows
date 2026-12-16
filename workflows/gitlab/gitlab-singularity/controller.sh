@@ -20,7 +20,7 @@ set -o pipefail
 # The -rootless tags are the single-user image (rootless/post.sh); the plain
 # 19.5.1-ee tag is the unchanged package image an earlier runtime ran with
 # fakeroot
-GITLAB_SIF_TAG=19.5.1-ee-rootless
+GITLAB_SIF_TAG=19.5.11-ee-rootless
 
 source "${PW_PARENT_JOB_DIR}/workflows/gitlab/lib/controller.sh"
 source tools/oras/libs.sh

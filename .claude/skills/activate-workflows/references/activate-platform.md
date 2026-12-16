@@ -690,6 +690,19 @@ A Singularity/Apptainer container shares the **host network namespace** by defau
 in-container service reaches a host-side `pw forward` listener (and host `localhost:<port>`)
 with no extra flags.
 
+### Reaching another user's endpoint without their cluster (`pw sessions connect`) — verified 2026-12-16
+`pw forward` and `pw ssh` need access to the resource. For an **endpoint session** that
+is only shared with the user, `pw sessions connect --port <p> <owner>/<name>` opens
+`127.0.0.1:<p>` and relays it, through the platform, to the port the endpoint's app
+listens on: raw TCP past the session proxy, so the app sees the client's own headers
+(`Authorization` included) and must authenticate the request itself. The owner allows
+it with `pw endpoints run --allow-connect` or in the session's share settings;
+`pw sessions ls -o json` lists the sessions shared with the user (`user` = owner, `name`,
+`domainName`, `allowConnect`). Every new connection is signed with the relay's
+credential of that moment, so a relay that outlives the run needs a credential that
+does (pw-auth.md), and its port is open to every user of the node. The worked example,
+with the uid-checking forwarder in front, is `workflows/gitlab/lib/runner-connect.sh`.
+
 ---
 
 ## 7. Job directory layout

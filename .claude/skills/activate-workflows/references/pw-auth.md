@@ -102,4 +102,8 @@ A key is never handed to a **service that other users drive** (a CI runner, a jo
 queue): every one of them could act as the key's owner. The service starts with `env
 -u PW_API_KEY`, each user runs workers of their own (`workflows/gitlab`'s runner mode),
 and a pipeline that calls `pw` sets `PW_API_KEY` as a masked CI/CD variable of its
-project.
+project. When such a worker needs the platform for its own plumbing (the runner mode's
+`pw sessions connect` to a GitLab on another cluster), the key goes to that one
+process: the start script takes it out of the environment first (`unset`), so nothing
+else it starts inherits it (`workflows/gitlab/lib/runner-start-template.sh`,
+`GITLAB_RUNNER_API_KEY`).

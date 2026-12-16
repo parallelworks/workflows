@@ -205,8 +205,8 @@ cluster each, and the workflow clones the project there.
   owner's account is created ahead of its first sign-in, `POST /users ...
   provider=openid_connect&extern_uid=<PW_USER>`, and made Owner, `POST
   /groups/:id/members access_level=50`, `PUT` on 409). Every other user adds runners of
-  their own through the workflow's **runner mode** on the same login node
-  (`lib/runner-start-template.sh`): project or group runners of a full path of theirs
+  their own through the workflow's **runner mode**, on the GitLab's login node or on any
+  other cluster (`lib/runner-start-template.sh`): project or group runners of a full path of theirs
   (`GET /projects/:path`, then `GET /groups/:path`), registered with their personal
   access token (`api` + `create_runner`) and started as them from their own directory.
   A stored runner is reused only while `POST /runners/verify` answers 200 *and* `GET
@@ -220,10 +220,13 @@ cluster each, and the workflow clones the project there.
 - **Finding another user's GitLab on the login node, safely** (verified 2026-11-03): the
   runner must use the loopback port (the proxy strips `Authorization`), which every
   user of the node shares, so (1) the GitLab's nginx snippet answers `GET
-  /-/activate/host` with `{"port", "uid", "host"}` behind the platform's sign-in, and
-  the runner-mode run reads it through the public address with its own `PW_API_KEY`
-  (the session must be shared with that user; the proxy's routing of the subdomain
-  vouches for the answer); (2) `/proc/net/tcp` is world-readable and names the uid of
+  /-/activate/host` with `{"port", "uid", "host", "instance"}` behind the platform's
+  sign-in, and the runner-mode run reads it through the public address with its own
+  `PW_API_KEY` (the session must be shared with that user; the proxy's routing of the
+  subdomain vouches for the answer). The run takes the loopback route when `host` is
+  its own node's name *and* the port there answers the same route with the same
+  `instance` (random, new on every start), so a node of the same name on another
+  cluster is not mistaken for the GitLab's; (2) `/proc/net/tcp` is world-readable and names the uid of
   every socket, so `lib/runner-service.py listener-uid <port>` checks who holds the
   port before anything is sent; (3) the runner, Jacamar and git reach GitLab through a
   forwarder of the run (`runner-service.py forward`) that opens each connection to the
@@ -232,6 +235,37 @@ cluster each, and the workflow clones the project there.
   (docker-proxy); a process that takes the port over after GitLab stops is refused
   before a byte is sent. The status page (`runner-service.py status`, the endpoint)
   shows the listener's state the same way. Python 3.6 is enough for it.
+- **Runners on another cluster reach GitLab through `pw sessions connect`** (verified
+  2026-12-16: GitLab on an AWS cluster, the runner on a managed cluster and on a Google
+  one, a pipeline's shell job cloned and ran there; `lib/runner-connect.sh`). The user
+  needs the session shared with them, not the GitLab's cluster:
+  - `pw sessions connect --port <C> <owner>/<name>` relays `127.0.0.1:<C>` to the port
+    the endpoint's app listens on: raw TCP past the session proxy, so `Authorization`
+    arrives intact and no platform sign-in stands in front (`/-/activate/host` answers
+    without a key through it). The session must be the user's or shared with them or a
+    group of theirs (public is not enough) and must allow it: `pw endpoints run
+    --allow-connect`, which `lib/start.sh` passes, or **Allow scripts to connect** in
+    the session's share settings.
+  - The run finds `<owner>/<name>` in `pw sessions ls -o json`, which lists the user's
+    sessions and the ones shared with them: the entry of `type` `endpoint` whose
+    `domainName` is the GitLab's host (`user` is the owner; `status`, `allowConnect`).
+  - The relay signs **each new connection** with its credential of that moment, so it
+    needs one that outlives the run (pw-auth.md): the `pw` sign-in of an existing or
+    managed cluster's login node (`env -u PW_API_KEY pw sessions connect ...`), or on a
+    cloud cluster an API key from the form, carried by the YAML's `env:` block as
+    `GITLAB_RUNNER_API_KEY`, checked with `pw auth whoami` against `PW_USER`, unset
+    before anything starts and given to the relay alone as its `PW_API_KEY`. The runner
+    still starts without any key.
+  - The relay's port is a loopback port every user of the node can connect to (they
+    reach GitLab's web port, as on the GitLab's own node) or take over once the relay
+    is gone, so the same forwarder stands in front of it with the user's own uid as
+    the only one allowed. A watchdog stops the runner (`cancel.sh`) when the forwarder
+    dies: the runner knows nothing but the forwarder's port. The status page asks
+    `/-/activate/host` through the forwarder on this route, since a listening relay
+    says nothing about the far end (session stopped, sharing ended, key expired).
+  - The relay addresses the session by name: a GitLab restarted under the same
+    **Endpoint name** is reached again without touching the runners; under the default
+    `gitlab-<run slug>` they are added again.
 - **`/proc/net/tcp` columns:** `sl local_address rem_address st ... uid ... inode`;
   addresses are little-endian hex (`0100007F:1F90` is 127.0.0.1:8080), state `0A` is
   LISTEN, `01` ESTABLISHED; a socket in the accept queue already shows the listener's uid.

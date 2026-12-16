@@ -94,7 +94,7 @@ connect_credential() {
     if [ -n "${who}" ]; then
         found="is signed in to pw as ${who}, not as ${PW_USER}"
     fi
-    echo "::error title=Error::${gitlab_url} runs on another cluster, and the connection to it must outlive this run, whose own key does not: $(hostname) ${found}. Give an ACTIVATE API key of yours in the form (Account > Authentication > API keys)"
+    echo "::error title=Error::${gitlab_url} runs on another cluster, and the connection to it must outlive this run, whose own key does not: $(hostname) ${found}. Give an ACTIVATE API key of yours in the form (Account > Authentication > API keys), or sign pw in on $(hostname) with 'pw auth'"
     return 1
 }
 

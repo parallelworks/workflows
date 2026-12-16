@@ -35,7 +35,8 @@ start and stop the container and define `gitlab_exec`, `gitlab_alive` and `gitla
     backticks and backslashes escaped (pitfalls, "Passing secrets and values with spaces
     into Apptainer"); `GITLAB_SKIP_TAIL_LOGS=true` so the package's logs stay in `logs/`;
     `gitlab-ctl stop` as the stop command in `cancel.sh`; and, because the container
-    shares the host's network, `nginx['listen_port'] = $PORT` with
+    shares the host's network, `nginx['listen_port'] = <a free loopback port>` (the
+    launcher's forwarder holds `$PORT` in front of it, see "The endpoint's port") with
     `nginx['listen_addresses'] = ['127.0.0.1']` and every other fixed loopback listener of
     the package moved or turned off so two GitLabs can share a node: `puma['port']`
     (workhorse uses puma's unix socket), `gitlab_workhorse['prometheus_listen_addr']`,
@@ -105,11 +106,27 @@ start and stop the container and define `gitlab_exec`, `gitlab_alive` and `gitla
   `https://<subdomain>.<sessions domain>/users/auth/openid_connect/callback`. OIDC
   sign-in is in the Free tier; no license needed.
 - **git cannot clone through the endpoint**: the proxy demands the platform's login or
-  bearer key and strips `Authorization` before GitLab sees it. Clones go to the
-  container's published loopback ports instead (`-p 127.0.0.1:${PORT}:80`,
-  `-p 127.0.0.1:<ssh port>:22`): from the cluster `http://localhost:<port>`, from a
-  laptop through `pw forward -L`. `gitlab_rails['gitlab_shell_ssh_port']` puts the
-  SSH port into the clone URLs GitLab shows.
+  bearer key and strips `Authorization` before GitLab sees it. Clones go to loopback
+  ports of the node instead, the endpoint's own port for HTTP (the launcher's
+  forwarder, in front of nginx or of Docker's `-p 127.0.0.1:<port>:80`) and
+  `-p 127.0.0.1:<ssh port>:22` for SSH: from the cluster `http://localhost:<port>`,
+  from a laptop through `pw forward -L`. `gitlab_rails['gitlab_shell_ssh_port']` puts
+  the SSH port into the clone URLs GitLab shows.
+- **The endpoint's port is held by the launcher, never left to the service** (verified
+  2026-12-16, both runtimes). The platform delivers the session to `$PORT` on the
+  node's loopback: a signed-in user's pages and, with `--allow-connect`, the raw
+  connections of `pw sessions connect`, which carry the tokens of runners on other
+  clusters. `pw endpoints run` only names the port; GitLab's nginx binds minutes later
+  and not at all while it is down, and a loopback port nobody holds can be taken by
+  any user of the node, who is then served the session. So `gitlab_front_start`
+  (`lib/launcher.sh`) starts `runner-service.py forward --port $PORT --to-port
+  <gitlab_port>` first thing, in a session of its own, and GitLab listens on
+  `gitlab_port`; the forwarder relays only while that port's listener is the owner's
+  (plus root under Docker, whose docker-proxy publishes it). `cancel.sh` stops it
+  last; if it dies, a guard runs `cancel.sh` and the session ends, so the endpoint is
+  never listed over a free port. A launcher that finds the port taken fails. The same
+  holds for any endpoint that carries credentials and binds late: hold the port from
+  the command's first moment.
 
 ## A pipeline that runs a workflow on other clusters (verified 2026-11-12)
 
@@ -229,14 +246,21 @@ cluster each, and the workflow clones the project there.
   cluster is not mistaken for the GitLab's; (2) `/proc/net/tcp` is world-readable and names the uid of
   every socket, so `lib/runner-service.py listener-uid <port>` checks who holds the
   port before anything is sent; (3) the runner, Jacamar and git reach GitLab through a
-  forwarder of the run (`runner-service.py forward`) that opens each connection to the
+  forwarder of the run (`runner-service.py forward --port-file <file>`: it binds a
+  free port itself and writes it once it listens, because a port picked for it and
+  shown on its command line can be taken first by another user, who then receives the
+  personal access token) that opens each connection to the
   port and relays it only once one reading of `/proc/net/tcp` shows that every socket
   **listening** on the port belongs to that uid or to root (docker-proxy), and that the
   socket at the other end of the connection (`local = port, remote = our ephemeral
   port`) is theirs or not accepted yet; a process that takes the port over after GitLab
   stops is refused before a byte is sent, whether it accepts the connection or lets it
-  wait. The status page (`runner-service.py status`, the endpoint) shows the
-  listener's state the same way. Python 3.6 is enough for it.
+  wait. The runner knows nothing but its forwarder's port, so it never outlives the
+  forwarder: a guard runs `cancel.sh` when the forwarder dies, and `cancel.sh` gives
+  the runner its 20 s to end its jobs only while the forwarder lives, killing it at
+  once otherwise (`runners_guard`, `runners_write_cancel_sh`). The status page
+  (`runner-service.py status`, the endpoint) shows the listener's state the same way.
+  Python 3.6 is enough for it.
 - **Runners on another cluster reach GitLab through `pw sessions connect`** (verified
   2026-12-16: GitLab on an AWS cluster, the runner on a managed cluster and on a Google
   one, a pipeline's shell job cloned and ran there; `lib/runner-connect.sh`). The user

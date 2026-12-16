@@ -175,9 +175,9 @@ fi
 # public address gave (a GitLab started before the route had one is taken by
 # its node name alone)
 route=connect
+gitlab_instance=$(printf '%s' "${host_body}" | instance_of)
 if [ "${gitlab_node}" = "$(hostname)" ]; then
     route=loopback
-    gitlab_instance=$(printf '%s' "${host_body}" | instance_of)
     if [ "${gitlab_instance}" != "-" ]; then
         local_instance=$(curl -s --max-time 10 -H "Host: ${gitlab_host}" "http://127.0.0.1:${gitlab_port}/-/activate/host" 2>/dev/null | instance_of)
         if [ "${local_instance}" != "${gitlab_instance}" ]; then
@@ -205,6 +205,15 @@ if [ "${route}" = "loopback" ]; then
 else
     if [ "${gitlab_node}" != "$(hostname)" ]; then
         echo "::notice::${gitlab_url} runs on ${gitlab_node:-another node}, not on $(hostname): reaching it through the platform"
+    fi
+    # What the platform relays lands on the endpoint's port of the GitLab's
+    # node, which the GitLab's launcher holds for the life of the session
+    # since the version that answers with an instance id (lib/launcher.sh);
+    # before it, the port was free for any user of that node while GitLab
+    # started or was down
+    if [ "${gitlab_instance}" = "-" ]; then
+        echo "::error title=Error::${gitlab_url} was started with a version of this workflow that does not serve runners on other clusters: its owner starts it again with the current version, or you add your runners on ${gitlab_node:-its own cluster}"
+        exit 1
     fi
     source "${gitlab_lib}/runner-connect.sh"
     if ! connect_setup; then

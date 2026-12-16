@@ -8,6 +8,9 @@
       "pw sessions connect",
       "pw endpoints run"
     ],
+    "verify": {
+      "message": "grep -rqs 'has no pw sign-in of its own' ~/pw/jobs/$RUN_SLUG"
+    },
     "secrets": {
       "runners.token": "GITLAB_TEST_RUNNER_TOKEN"
     }

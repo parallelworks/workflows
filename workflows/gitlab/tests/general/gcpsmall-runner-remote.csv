@@ -1,2 +1,3 @@
 date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
 2026-12-16T15:50:46Z,cold,pass,kept,974ddf2,8702bf5,49c8bc3,005a700,005a700,gitlab-remote-runners,alvaro,eternal-foal,39,
+2026-12-16T16:46:37Z,warm,pass,ok,4fb304b,8702bf5,49c8bc3,a3fd951,a3fd951,gitlab-remote-runners,alvaro,sensible-grackle,39,

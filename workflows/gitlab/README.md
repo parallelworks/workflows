@@ -245,7 +245,9 @@ runners are stopped with it.
 the port GitLab listens on. It works for a session that is shared with you and allows
 connections from scripts, which a GitLab of this workflow does (the owner can also
 turn it on in the session's share settings: **Allow scripts to connect**). You need no
-account on the GitLab's cluster.
+account on the GitLab's cluster. The GitLab must have been started with a version of
+this workflow that holds its port for the whole session (December 2026); the run says
+so when it has not.
 
 ```mermaid
 flowchart LR

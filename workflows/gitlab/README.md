@@ -13,14 +13,15 @@ The workflow has two modes:
   who launched it, **Group of the runners** in the form, `<username>-ci` by default.
   Every project in that group runs its pipelines on them.
 - **Add my runners to a running GitLab** registers runners of the user who launched it
-  with a GitLab already running on the same cluster, for one project or group of
-  theirs.
+  with a GitLab already running, for one project or group of theirs. The runners run
+  on the cluster the user picks: the GitLab's own, or any other.
 
 A CI job runs as the Linux user whose runner took it, so a runner is never shared
 between users. One user, the **owner**, runs *Start GitLab* and shares its session
 with the others from the platform's sessions page. They can sign in, create projects
 and push to them, but they have no runners: those who need pipelines run the workflow
-again, on the same cluster, in *Add my runners* mode.
+again in *Add my runners* mode, on the same cluster or on one of their own. They need
+no access to the GitLab's cluster, only the shared session.
 
 New to GitLab? The [tutorial](tutorial/basic/README.md) takes you from a new project to
 pipelines on the login node and on the compute nodes, and shows how a job uses the
@@ -38,7 +39,7 @@ form ──► preprocessing ──► start script ──► GitLab answers, �
 Add my runners to a running GitLab (every other user)
 form ──► preprocessing ──► start script ──► runners registered ──► a status page of the runners; the run
          (checks, runner    (finds the      and started            completes; the runners run until the
-          tools)             GitLab's port)                        session is deleted
+          tools)             way to GitLab)                        session is deleted
 ```
 
 The first start of a run directory takes three to six minutes while GitLab configures
@@ -133,9 +134,10 @@ take jobs from that user's own projects.
 | **The owner**, who starts GitLab | *Start GitLab* | the group named in **Group of the runners** (`<username>-ci` by default) | `<run directory>/runner/` |
 | **Every other user** of that GitLab, and the owner for a project outside the group | *Add my runners to a running GitLab* | a project or group of theirs | **Runner directory** (`${HOME}/gitlab-runner`) |
 
-Both modes register the same two runners. They run on the service host out of the
-user's runner files (configuration, builds, cache, `runner.log`), which only that user
-can read. The runner tokens are stored there too, so a later start on the same
+Both modes register the same two runners. They run on the service host, which for
+added runners is the cluster picked in the form and need not be the GitLab's, out of
+the user's runner files (configuration, builds, cache, `runner.log`), which only that
+user can read. The runner tokens are stored there too, so a later start on the same
 directory reuses the registration:
 
 | Runner | Executor | Jobs | What runs where |
@@ -166,20 +168,22 @@ projects as carefully as your cluster account.
 
 ### Adding your runners to someone else's GitLab
 
-You need an account on the cluster GitLab runs on and, unless the GitLab is yours, its
-session shared with you (the owner does that from the platform's sessions page). Then:
+You need a cluster to run them on, the GitLab's or any other of yours, and, unless the
+GitLab is yours, its session shared with you or with a group of yours (the owner does
+that from the platform's sessions page). Then:
 
 1. Sign in with ACTIVATE and create a project.
 2. Create a personal access token: avatar → Edit profile → Access tokens → Add new
    token, pick **Legacy token** (not a fine-grained one), tick the `api` and
    `create_runner` scopes and set the expiry to a day. GitLab shows the token once;
    copy it. Keep the expiry short: the platform keeps form values in the run's record.
-3. Launch this workflow with **Add my runners to a running GitLab** on the same cluster:
+3. Launch this workflow with **Add my runners to a running GitLab**:
 
    | Field | Value |
    |---|---|
-   | Service host | the cluster GitLab runs on |
+   | Service host | the cluster your jobs run on: the GitLab's, or another |
    | GitLab address | the address in your browser, `https://<subdomain>.<sessions domain>` |
+   | ACTIVATE API key | only when the service host is a cloud cluster other than the GitLab's: a key of yours from Account → Authentication → API keys (*Runners on another cluster*, below) |
    | GitLab personal access token | the token from step 2 |
    | Project or group | the full path of your project, namespace included (`jane/hpc-pipeline`, not `hpc-pipeline`), or of your group (`team-a`): everything after the GitLab address in the browser. You must be a Maintainer of the project or an Owner of the group |
    | Register a shell runner / a SLURM runner | as you need |
@@ -197,22 +201,22 @@ Your jobs run as you and are written like the owner's: steps 1 to 5 of the
 ### How the runners reach GitLab
 
 GitLab's public address sits behind the platform's sign-in, which a runner cannot
-pass, so the runners use the port GitLab listens on, on the login node's loopback.
-Every user of the node shares that port, and the workflow makes sure the process at
-the other end is GitLab:
+pass, so the runners use a port on their own login node's loopback. The workflow asks
+GitLab, through the public address, which node it runs on, which port it listens on
+there and which uid it runs as. Only a GitLab this workflow started answers, and only
+for a user its session is shared with.
 
-1. It asks GitLab for its port and the uid it runs as, through the public address.
-   Only a GitLab this workflow started answers, and only for a user its session is
-   shared with.
-2. It starts a forwarder of its own, which the runner, Jacamar and `git` connect to.
-   Before relaying a connection, the forwarder checks that the socket on GitLab's port
-   still belongs to that uid (or to root, for a port Docker publishes).
+**On the GitLab's own login node** the port is GitLab's. Every user of the node shares
+it, and the workflow makes sure the process at the other end is GitLab: it starts a
+forwarder of its own, which the runner, Jacamar and `git` connect to. Before relaying
+a connection, the forwarder checks that the socket on GitLab's port still belongs to
+that uid (or to root, for a port Docker publishes).
 
 ```mermaid
 flowchart LR
     runner["Your runners and git<br/>(run as you)"] --> fwd["Your forwarder<br/>checks the uid on GitLab's port"]
     fwd --> gitlab["GitLab<br/>127.0.0.1:port, the owner's uid"]
-    runner -. "port and uid, once,<br/>through the public address" .-> pub["https://&lt;subdomain&gt;.&lt;sessions domain&gt;<br/>platform sign-in"]
+    runner -. "node, port and uid, once,<br/>through the public address" .-> pub["https://&lt;subdomain&gt;.&lt;sessions domain&gt;<br/>platform sign-in"]
     pub --> gitlab
 ```
 
@@ -220,6 +224,45 @@ If GitLab stops and another process takes the port, the forwarder refuses the
 connection, and no runner token, job token or job variable reaches it. The status
 page then shows GitLab as unreachable. A restarted GitLab listens on a new port, so
 launch *Add my runners* again once it is back.
+
+### Runners on another cluster
+
+**On any other node** the workflow opens the port itself: `pw sessions connect
+<owner>/<session>` relays a loopback port of your login node, through the platform, to
+the port GitLab listens on. It works for a session that is shared with you and allows
+connections from scripts, which a GitLab of this workflow does (the owner can also
+turn it on in the session's share settings: **Allow scripts to connect**). You need no
+account on the GitLab's cluster.
+
+```mermaid
+flowchart LR
+    runner["Your runners and git<br/>(run as you, on your cluster)"] --> fwd["Your forwarder<br/>checks the relay is yours"]
+    fwd --> relay["pw sessions connect<br/>127.0.0.1:port, your uid"]
+    relay -- "the platform, as you" --> gitlab["GitLab<br/>on its owner's cluster"]
+```
+
+The relay's port is a loopback port like GitLab's own, so the same forwarder stands in
+front of it and checks, before relaying a connection, that the socket on the relay's
+port belongs to you. A process of another user that takes the port over gets no runner
+token, job token or job variable. Other users of your login node can connect to the
+relay's port while it is open; they reach GitLab's web port as any user of the
+GitLab's own login node does, with no account or token of yours.
+
+The relay signs every connection as you for as long as the runners live, so it needs a
+credential that outlives the run:
+
+| Your service host | The relay signs in with |
+|---|---|
+| a cluster connected through the ACTIVATE agent (existing or managed) | the `pw` sign-in the agent keeps on its login node; nothing to give |
+| a cloud cluster | **ACTIVATE API key** of the form: a key of yours from Account → Authentication → API keys. `pw auth` run once on the login node works too |
+
+The key acts as you on the whole platform. It is held by the relay's process on your
+login node, and a job of your runners runs as you there, so it can read it: do not let
+anyone you would not give the key to push to the project. When the key expires, or the
+owner stops sharing the session, the status page shows GitLab as not answering and the
+runners wait. They resume when GitLab answers again under the same session name (the
+owner sets **Endpoint name** to keep it across restarts); after a new key or a new
+session name, delete the runners' session and launch *Add my runners* again.
 
 ### Working on a project together
 

@@ -1,0 +1,28 @@
+{
+  "_test": {
+    "timeout_s": 900,
+    "warm_marker": "${HOME}/gitlab-runner-remote-shared-test/tokens/shell.token",
+    "leftover_patterns": [
+      "gitlab-runner run",
+      "runner-service.py",
+      "pw sessions connect",
+      "pw endpoints run"
+    ],
+    "verify": {
+      "route": "grep -qs '\"route\": \"connect\"' $(find ~/pw/jobs/$RUN_SLUG -name status.json)"
+    },
+    "secrets": {
+      "runners.token": "GITLAB_TEST_RUNNER_TOKEN",
+      "runners.api_key": "GITLAB_TEST_RUNNER_API_KEY"
+    }
+  },
+  "resource": "pw://alvaro/awsstig",
+  "mode": "runner",
+  "runners": {
+    "gitlab_url": "https://gitlab-alvaro-test.activate.pw",
+    "path": "alvaro2/runner-test",
+    "rundir": "${HOME}/gitlab-runner-remote-shared-test",
+    "shell": true,
+    "slurm": false
+  }
+}

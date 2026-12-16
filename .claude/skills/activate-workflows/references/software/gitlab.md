@@ -263,7 +263,9 @@ cluster each, and the workflow clones the project there.
   Python 3.6 is enough for it.
 - **Runners on another cluster reach GitLab through `pw sessions connect`** (verified
   2026-12-16: GitLab on an AWS cluster, the runner on a managed cluster and on a Google
-  one, a pipeline's shell job cloned and ran there; `lib/runner-connect.sh`). The user
+  one, a pipeline's shell job cloned and ran there; and by a second account with no
+  access to the GitLab's cluster, the session shared with a group of its own, its
+  runner on another cluster under its own API key; `lib/runner-connect.sh`). The user
   needs the session shared with them, not the GitLab's cluster:
   - `pw sessions connect --port <C> <owner>/<name>` relays `127.0.0.1:<C>` to the port
     the endpoint's app listens on: raw TCP past the session proxy, so `Authorization`

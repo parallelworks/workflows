@@ -1,18 +1,22 @@
 ################################################################################
 # GitLab runner starter (runner mode)
 #
-# Purpose: Add the user's own CI runners to a GitLab another user started on
-#          this login node with this workflow, so that the user's pipelines
-#          run as the user, with the user's cluster account and credentials,
-#          and never as the GitLab's owner. The GitLab is reached on the
-#          host's loopback (the platform's proxy blocks git and the runner):
-#          this script asks the GitLab, through its public address with the
-#          run's key, which loopback port it listens on and which uid owns it,
-#          and every connection the runner makes goes through a forwarder of
-#          this run that first checks, in /proc/net/tcp, that the socket at
-#          the other end belongs to that uid, so a process of another user
-#          that takes the port over later never sees a runner token or a
-#          job's variables. The runners are registered with the user's
+# Purpose: Add the user's own CI runners to a GitLab another user started
+#          with this workflow, on this login node or on another cluster, so
+#          that the user's pipelines run as the user, with the user's cluster
+#          account and credentials, and never as the GitLab's owner. The
+#          platform's proxy blocks git and the runner, so the GitLab is
+#          reached on a loopback port: this script asks the GitLab, through
+#          its public address with the run's key, which node it runs on,
+#          which loopback port it listens on there and which uid owns it.
+#          On that node the port is the GitLab's own; on any other it is the
+#          port of a pw sessions connect of the user, the platform's relay to
+#          the GitLab's session (lib/runner-connect.sh). Either way every
+#          connection the runner makes goes through a forwarder of this run
+#          that first checks, in /proc/net/tcp, that the socket at the other
+#          end belongs to the uid expected there, so a process of another
+#          user that takes the port over later never sees a runner token or
+#          a job's variables. The runners are registered with the user's
 #          personal access token as runners of the project or group the user
 #          named, so only that project's or group's pipelines run here; their
 #          tokens are kept in the runner directory and found again by a later
@@ -31,10 +35,22 @@
 #     jacamar-ci/current, installed by lib/runner-controller.sh when needed
 #   - PW_API_KEY (runtime env): the run's key, to read the GitLab's loopback
 #     port through its public address
+#   - GITLAB_RUNNER_API_KEY (runtime env, the workflow's env block): optional;
+#     the user's API key for the relay to a GitLab on another cluster
 ################################################################################
 
-set -x
 set -o pipefail
+
+# The API key of the form serves the relay to a GitLab on another cluster and
+# nothing else: it leaves the environment before anything is started, so
+# neither the runner nor a job inherits it
+connect_key=""
+case "${GITLAB_RUNNER_API_KEY}" in
+    ''|undefined) ;;
+    *) connect_key="${GITLAB_RUNNER_API_KEY}" ;;
+esac
+unset GITLAB_RUNNER_API_KEY
+set -x
 
 gitlab_lib="${PW_PARENT_JOB_DIR}/workflows/gitlab/lib"
 source "${gitlab_lib}/runners.sh"
@@ -71,14 +87,17 @@ chmod 700 "${runner_root}"
 export run_dir="${PWD}/run"
 mkdir -p "${run_dir}"
 
-# Neither the runner (a session of its own) nor the forwarder (a child of
-# this script, which the submitter's process-group kill may miss) is in the
-# endpoint's process tree: cancel.sh, run by the cleanup trap, stops both
+# Neither the runner (a session of its own) nor the forwarder and the relay
+# to a GitLab on another cluster (children of this script, which the
+# submitter's process-group kill may miss) are in the endpoint's process
+# tree: cancel.sh, run by the cleanup trap, stops them
 runners_write_cancel_sh
 cat >> cancel.sh <<CANCELEOF
-if [ -s "${run_dir}/forward.pid" ]; then
-    kill "\$(cat "${run_dir}/forward.pid")" 2>/dev/null
-fi
+for pidfile in "${run_dir}/forward.pid" "${run_dir}/connect.pid"; do
+    if [ -s "\${pidfile}" ]; then
+        kill "\$(cat "\${pidfile}")" 2>/dev/null
+    fi
+done
 CANCELEOF
 
 # One runner process per runner directory: two would take the same jobs
@@ -128,6 +147,16 @@ if [ "${host_status}" != "200" ]; then
     echo "::error title=Error::${gitlab_url}/-/activate/host answered HTTP ${host_status:-nothing}: the address must be a GitLab this workflow serves, its session shared with you (ask whoever started it), and its run must have completed"
     exit 1
 fi
+instance_of() {
+    # instance_of reads the route's answer from stdin: its instance id, - without one
+    python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin).get("instance") or "-")
+except Exception:
+    print("-")
+'
+}
 read -r gitlab_port gitlab_uid gitlab_node <<< "$(printf '%s' "${host_body}" | python3 -c '
 import json, sys
 try:
@@ -140,28 +169,56 @@ if [ -z "${gitlab_port}" ] || [ -z "${gitlab_uid}" ]; then
     echo "::error title=Error::${gitlab_url}/-/activate/host did not answer with a port and a uid (is it a GitLab of this workflow?): ${host_body}"
     exit 1
 fi
-if [ "${gitlab_node}" != "$(hostname)" ]; then
-    echo "::error title=Error::${gitlab_url} runs on the login node ${gitlab_node:-(unknown)}, not on $(hostname): the runners reach it on that node's loopback, so add them from a run that lands there"
-    exit 1
-fi
-echo "::notice::${gitlab_url} listens on 127.0.0.1:${gitlab_port} of $(hostname) as uid ${gitlab_uid}"
 
-# Nothing but that uid (or root, for a port Docker publishes) may hold the port
-listener_uid=$(python3 "${gitlab_lib}/runner-service.py" listener-uid "${gitlab_port}")
-if [ -z "${listener_uid}" ]; then
-    echo "::error title=Error::Nothing listens on 127.0.0.1:${gitlab_port}; the GitLab at ${gitlab_url} may be restarting. Try again once it answers"
-    exit 1
+# On the GitLab's own node the runners use its loopback port; anywhere else,
+# the platform's relay to its session. A node of another cluster can carry
+# the same name, so the port here must also answer with the instance id the
+# public address gave (a GitLab started before the route had one is taken by
+# its node name alone)
+route=connect
+if [ "${gitlab_node}" = "$(hostname)" ]; then
+    route=loopback
+    gitlab_instance=$(printf '%s' "${host_body}" | instance_of)
+    if [ "${gitlab_instance}" != "-" ]; then
+        local_instance=$(curl -s --max-time 10 -H "Host: ${gitlab_host}" "http://127.0.0.1:${gitlab_port}/-/activate/host" 2>/dev/null | instance_of)
+        if [ "${local_instance}" != "${gitlab_instance}" ]; then
+            route=connect
+            echo "::notice::127.0.0.1:${gitlab_port} of $(hostname) does not answer as ${gitlab_url}: it runs on another node of this name"
+        fi
+    fi
 fi
-if [ "${listener_uid}" != "${gitlab_uid}" ] && [ "${listener_uid}" != "0" ]; then
-    echo "::error title=Error::127.0.0.1:${gitlab_port} is held by uid ${listener_uid}, not by the GitLab's uid ${gitlab_uid}: the GitLab moved or stopped. Try again once ${gitlab_url} answers"
-    exit 1
+
+if [ "${route}" = "loopback" ]; then
+    echo "::notice::${gitlab_url} listens on 127.0.0.1:${gitlab_port} of $(hostname) as uid ${gitlab_uid}"
+    # Nothing but that uid (or root, for a port Docker publishes) may hold the port
+    listener_uid=$(python3 "${gitlab_lib}/runner-service.py" listener-uid "${gitlab_port}")
+    if [ -z "${listener_uid}" ]; then
+        echo "::error title=Error::Nothing listens on 127.0.0.1:${gitlab_port}; the GitLab at ${gitlab_url} may be restarting. Try again once it answers"
+        exit 1
+    fi
+    if [ "${listener_uid}" != "${gitlab_uid}" ] && [ "${listener_uid}" != "0" ]; then
+        echo "::error title=Error::127.0.0.1:${gitlab_port} is held by uid ${listener_uid}, not by the GitLab's uid ${gitlab_uid}: the GitLab moved or stopped. Try again once ${gitlab_url} answers"
+        exit 1
+    fi
+    to_port=${gitlab_port}
+    to_uids="${gitlab_uid} 0"
+    connect_session=""
+else
+    echo "::notice::${gitlab_url} runs on ${gitlab_node:-another node}, not on $(hostname): reaching it through the platform"
+    source "${gitlab_lib}/runner-connect.sh"
+    if ! connect_setup; then
+        exit 1
+    fi
+    to_port=${connect_port}
+    to_uids="$(id -u)"
 fi
+unset connect_key
 
 # The forwarder: the runner's one way to the GitLab. It belongs to this
 # script's process group and is killed with it, or by cancel.sh
 forward_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 python3 "${gitlab_lib}/runner-service.py" forward \
-    --port "${forward_port}" --gitlab-port "${gitlab_port}" --gitlab-uid "${gitlab_uid}" \
+    --port "${forward_port}" --to-port "${to_port}" $(printf -- '--to-uid %s ' ${to_uids}) \
     --log "${run_dir}/forward.log" &
 echo $! > "${run_dir}/forward.pid"
 for i in $(seq 1 20); do
@@ -170,7 +227,7 @@ for i in $(seq 1 20); do
     fi
     if ! kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null; then
         cat "${run_dir}/forward.log" 2>/dev/null
-        echo "::error title=Error::The forwarder to 127.0.0.1:${gitlab_port} exited (its log is above)"
+        echo "::error title=Error::The forwarder to 127.0.0.1:${to_port} exited (its log is above)"
         exit 1
     fi
     sleep 0.5
@@ -180,11 +237,16 @@ export runner_url
 
 # The GitLab itself, through the forwarder (the probe header passes the
 # gate its launcher keeps on the sign-in page while it sets up)
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
     -H "Host: ${gitlab_host}" -H "X-Activate-Probe: 1" "${runner_url}/users/sign_in")
 if [ "${code}" != "200" ]; then
     tail -n 5 "${run_dir}/forward.log" 2>/dev/null
-    echo "::error title=Error::The GitLab on 127.0.0.1:${gitlab_port} answers HTTP ${code:-nothing} to its sign-in page (its forwarder's log is above)"
+    if [ "${route}" = "connect" ]; then
+        tail -n 5 "${run_dir}/connect.log" 2>/dev/null
+        echo "::error title=Error::The GitLab behind pw sessions connect ${connect_session} answers HTTP ${code:-nothing} to its sign-in page (the forwarder's and the relay's logs are above)"
+    else
+        echo "::error title=Error::The GitLab on 127.0.0.1:${gitlab_port} answers HTTP ${code:-nothing} to its sign-in page (its forwarder's log is above)"
+    fi
     exit 1
 fi
 
@@ -237,8 +299,18 @@ if ! runners_setup; then
     exit 1
 fi
 
+# The runner only knows the forwarder's port, which is anyone's to take once
+# the forwarder is gone: the runner does not outlive it
+(
+    while kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null; do
+        sleep 1
+    done
+    bash cancel.sh
+) &
+
 # What the status page shows
-GITLAB_URL="${gitlab_url}" GITLAB_HOST="${gitlab_host}" GITLAB_PORT="${gitlab_port}" GITLAB_UID="${gitlab_uid}" \
+GITLAB_URL="${gitlab_url}" GITLAB_HOST="${gitlab_host}" ROUTE="${route}" TO_PORT="${to_port}" TO_UIDS="${to_uids}" \
+    CONNECT_SESSION="${connect_session}" \
     FORWARD_PORT="${forward_port}" RUNNER_USER="$(id -un)" RUNNER_HOST="$(hostname)" RUNNER_SCOPE="${runner_scope}" \
     RUNNER_PATH="${runners_path}" RUNNER_ROOT="${runner_root}" RUN_DIR="${run_dir}" RUN_SLUG="${PW_RUN_SLUG}" \
     RUNNERS_SHELL="${runners_shell}" RUNNERS_SLURM="${runners_slurm}" \
@@ -252,8 +324,9 @@ if e["RUNNERS_SLURM"] == "true":
     runners.append({"kind": "slurm", "executor": "custom (Jacamar CI, sbatch)", "tags": ["slurm"], "untagged": False})
 with open(sys.argv[1], "w") as f:
     json.dump({
-        "gitlab_url": e["GITLAB_URL"], "gitlab_host": e["GITLAB_HOST"], "gitlab_port": int(e["GITLAB_PORT"]),
-        "gitlab_uid": int(e["GITLAB_UID"]), "forward_port": int(e["FORWARD_PORT"]),
+        "gitlab_url": e["GITLAB_URL"], "gitlab_host": e["GITLAB_HOST"], "route": e["ROUTE"],
+        "to_port": int(e["TO_PORT"]), "to_uids": [int(u) for u in e["TO_UIDS"].split()],
+        "session": e["CONNECT_SESSION"], "forward_port": int(e["FORWARD_PORT"]),
         "user": e["RUNNER_USER"], "host": e["RUNNER_HOST"], "scope": e["RUNNER_SCOPE"], "path": e["RUNNER_PATH"],
         "runner_root": e["RUNNER_ROOT"], "run_dir": e["RUN_DIR"], "runners": runners,
         "run_slug": e["RUN_SLUG"], "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

@@ -81,10 +81,12 @@ gitlab_launcher_init() {
 # leaving a completed run whose service the cleanup then removed.
 #
 # A user who adds their own runners to this GitLab (the workflow's runner
-# mode) must reach it on this host's loopback, so the snippet also answers,
-# behind the platform's sign-in, which port it listens on, as which uid and
-# on which host: the one piece of information the proxy's routing of the
-# public address vouches for
+# mode) reaches it on this host's loopback when their run lands here, so the
+# snippet also answers, behind the platform's sign-in, which port it listens
+# on, as which uid and on which host: the one piece of information the
+# proxy's routing of the public address vouches for. The instance id, new on
+# every start, lets that run tell this host from a host of the same name on
+# another cluster, from where the runners go through the platform instead
 gitlab_write_nginx_snippet() {
     local host_re
     host_re=$(printf '%s' "${host}" | sed 's/[.]/\\./g')
@@ -110,7 +112,7 @@ location = /users/sign_in {
 location = /-/activate/host {
     default_type application/json;
     add_header Cache-Control no-store;
-    return 200 '{"port": ${PORT}, "uid": $(id -u), "host": "$(hostname)"}';
+    return 200 '{"port": ${PORT}, "uid": $(id -u), "host": "$(hostname)", "instance": "$(openssl rand -hex 16)"}';
 }
 location = /users/auth/openid_connect {
     proxy_pass http://gitlab-workhorse;
@@ -354,7 +356,7 @@ gitlab_setup() {
         echo "::notice::Sign in with ${oidc_display_name} at ${public_url}users/sign_in (the session opens in a tab of its own); the application's redirect URI must be ${public_url}users/auth/openid_connect/callback"
     fi
     echo "::notice::Git over HTTP from this host: http://127.0.0.1:${PORT}/<group>/<project>.git; from your machine: pw forward -L ${PORT}:localhost:${PORT} <cluster> (or -L ${service_ssh_port}:localhost:${service_ssh_port} for SSH)"
-    echo "::notice::Another user of this GitLab runs their own pipelines by launching this workflow in its runner mode on this cluster with ${public_url} as the GitLab address"
+    echo "::notice::Another user of this GitLab runs their own pipelines by launching this workflow in its runner mode with ${public_url} as the GitLab address, on this cluster or, once this session is shared with them, on a cluster of their own"
 
     # Opens the sign-in page to the platform's probe: the run completes from here
     touch "${run_dir}/activate/ready"

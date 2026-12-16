@@ -251,9 +251,10 @@ TOMLEOF
     # The runner's environment is the shell runner's jobs' environment: the
     # binary's directory joins the PATH for the artifact and cache stages, and
     # the run's API key, which dies with the run and belongs to whoever
-    # launched it, never reaches a job: a pipeline that calls pw sets
-    # PW_API_KEY as a masked CI/CD variable of its own
-    PATH="${gitlab_runner_bin%/*}:${PATH}" setsid nohup env -u PW_API_KEY "${gitlab_runner_bin}" run \
+    # launched it, never reaches a job (nor does the key of the form, which
+    # serves the relay to a GitLab on another cluster): a pipeline that calls
+    # pw sets PW_API_KEY as a masked CI/CD variable of its own
+    PATH="${gitlab_runner_bin%/*}:${PATH}" setsid nohup env -u PW_API_KEY -u GITLAB_RUNNER_API_KEY "${gitlab_runner_bin}" run \
         --config "${runner_root}/config.toml" \
         --working-directory "${runner_root}" \
         > "${runner_root}/runner.log" 2>&1 < /dev/null &

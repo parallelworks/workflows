@@ -300,9 +300,12 @@ if ! runners_setup; then
 fi
 
 # The runner only knows the forwarder's port, which is anyone's to take once
-# the forwarder is gone: the runner does not outlive it
+# the forwarder is gone: the runner does not outlive it (the loop is for a
+# tail without --pid)
 (
-    while kill -0 "$(cat "${run_dir}/forward.pid")" 2>/dev/null; do
+    forward_pid=$(cat "${run_dir}/forward.pid")
+    tail --pid="${forward_pid}" -f /dev/null 2>/dev/null
+    while kill -0 "${forward_pid}" 2>/dev/null; do
         sleep 1
     done
     bash cancel.sh

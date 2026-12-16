@@ -155,7 +155,8 @@ class Forwarder:
                     pass
 
     def serve(self):
-        loop = asyncio.get_event_loop()
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
         loop.run_until_complete(asyncio.start_server(self.handle, "127.0.0.1", self.port))
         self.log("forwarding 127.0.0.1:%d to 127.0.0.1:%d (uid %s)"
                  % (self.port, self.to_port, sorted(self.allowed)))

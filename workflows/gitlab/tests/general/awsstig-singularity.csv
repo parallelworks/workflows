@@ -11,3 +11,4 @@ date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched
 2026-11-03T17:43:53Z,warm,pass,kept,de3742d,162207a,727fc42,1e39dd1,1e39dd1,gitlab,alvaro,usable-leech,257,
 2026-12-16T15:32:59Z,cold,pass,kept,b4002b9,8702bf5,49c8bc3,1bee85f,1bee85f,gitlab-remote-runners,alvaro,learning-dinosaur,439,
 2026-12-16T16:40:47Z,warm,pass,kept,4fb304b,8702bf5,49c8bc3,a3fd951,a3fd951,gitlab-remote-runners,alvaro,loyal-drake,237,
+2026-12-17T09:37:46Z,cold,pass,kept,05375d4,8702bf5,49c8bc3,107413a,107413a,gitlab-remote-runners,alvaro,correct-longhorn,346,

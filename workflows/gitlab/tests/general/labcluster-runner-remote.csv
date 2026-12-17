@@ -6,3 +6,6 @@ date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched
 2026-12-16T16:46:09Z,warm,pass,kept,4fb304b,8702bf5,49c8bc3,a3fd951,a3fd951,gitlab-remote-runners,alvaro,gentle-buck,39,
 2026-12-16T16:48:03Z,warm,pass,ok,4fb304b,8702bf5,49c8bc3,a3fd951,a3fd951,gitlab-remote-runners,alvaro,subtle-hornet,39,
 2026-12-16T16:50:21Z,warm,pass,ok,c21f74b,8702bf5,49c8bc3,f4df512,f4df512,gitlab-remote-runners,alvaro,clever-titmouse,39,
+2026-12-17T09:45:21Z,warm,fail,kept,05375d4,8702bf5,49c8bc3,107413a,107413a,gitlab-remote-runners,alvaro,hardy-anemone,37,"run error, expected completed: session_runner > Exit Workflow with Error (error, 0s)"
+2026-12-17T09:46:34Z,warm,pass,kept,05375d4,8702bf5,49c8bc3,107413a,107413a,gitlab-remote-runners,alvaro,charming-stingray,39,
+2026-12-17T09:48:10Z,warm,pass,ok,05375d4,8702bf5,49c8bc3,107413a,107413a,gitlab-remote-runners,alvaro,equipped-insect,39,

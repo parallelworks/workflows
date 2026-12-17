@@ -7,3 +7,4 @@ date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched
 2026-12-16T16:13:46Z,warm,pass,ok,9787945,8702bf5,49c8bc3,195f5ca,195f5ca,gitlab-remote-runners,alvaro,immortal-elf,52,
 2026-12-16T16:46:02Z,warm,pass,ok,4fb304b,8702bf5,49c8bc3,a3fd951,a3fd951,gitlab-remote-runners,alvaro,proper-sawfish,51,
 2026-12-16T16:50:21Z,warm,pass,ok,c21f74b,8702bf5,49c8bc3,f4df512,f4df512,gitlab-remote-runners,alvaro,grand-hare,51,
+2026-12-17T09:45:19Z,cold,pass,ok,05375d4,8702bf5,49c8bc3,107413a,,gitlab-remote-runners,alvaro,sweeping-jaybird,52,

@@ -57,7 +57,7 @@ name on every run: runners that users added on other clusters then find a restar
 GitLab again by themselves. The workflow refuses to start while a session of that name
 is listed, so delete the old one first.
 
-## Add your runners to a GitLab
+## Adding your runners to someone else's GitLab
 
 For every user who is not the owner, and for the owner's projects outside their group.
 

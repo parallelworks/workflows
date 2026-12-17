@@ -48,7 +48,8 @@ for your jobs: the GitLab's, or any other you can use.
 
 1. Sign in to GitLab and create a project.
 2. Create a personal access token: avatar → Edit profile → Access tokens → Add new
-   token, **Legacy token**, scopes `api` and `create_runner`, expiry one day. Copy it.
+   token, **Legacy token**, scopes `api` and `create_runner`. Copy it. The token only
+   registers the runners: they keep running after it expires.
 3. Launch with **Add my runners to a running GitLab**:
 
    | Field | Value |
@@ -81,8 +82,6 @@ needs a sign-in that lasts longer than the run:
   key, delete their session and launch again.
 - **When the owner restarts GitLab**, your runners find it again if its session kept
   its name. Otherwise launch again.
-- **The GitLab must have been started with this workflow as of December 2026.** The
-  run tells you when it was not.
 
 ## Who runs a job
 
@@ -121,7 +120,7 @@ project and Bob can push, Bob's commit runs as Alice. To work together without t
 
 ## Sign in with ACTIVATE
 
-It needs no license. Set it up once per GitLab address:
+Set it up once per GitLab address:
 
 1. **An organization admin registers the address as an application**, under
    Organization → Settings → Applications (the *OIDC Applications* preview): a **web**
@@ -164,6 +163,16 @@ git clone http://localhost:8080/<group>/<project>.git
 From the cluster itself there is no tunnel: clone from `http://localhost:<HTTP port>`
 or `ssh://git@localhost:<SSH port>`.
 
+## Keeping the data across cluster restarts
+
+A cloud cluster can come back with a fresh home. Attach a persistent disk to it, in
+its definition, and put **Run directory** on it, for example `/gitlab/gitlab`. Added
+runners keep their registration the same way: **Runner directory** on the disk, for
+example `/gitlab/runner-<username>`.
+
+After the cluster is back launch again with the same run directory. Projects,
+pipelines, accounts and runners are back in two to four minutes.
+
 ## Singularity or Docker
 
 | | Singularity (default) | Docker |
@@ -182,32 +191,3 @@ GitLab runs its Free tier without a license, which covers *Sign in with ACTIVATE
 the runners. For Premium or Ultimate, paste the key into **GitLab license**: it is
 applied once and remembered in the run directory. Under Docker, the `gitlab-ce` image
 is the Community Edition and takes no license.
-
-## Keeping the data across cluster restarts
-
-A cloud cluster can come back with a fresh home. Attach a persistent disk to it, in
-its definition or with `pw cluster attach-storage --cluster-uri pw://<user>/<cluster>
---storage-uri pw://<user>/<storage> --mount-point /gitlab`, and put **Run directory**
-on it, for example `/gitlab/gitlab`. Added runners keep their registration the same
-way: **Runner directory** on the disk, for example `/gitlab/runner-<username>`.
-
-After the cluster is back, delete the stopped session (`pw endpoints delete <session
-name>`) and launch again with the same run directory. Projects, pipelines, accounts
-and runners are back in two to four minutes.
-
-## How your tokens are kept from other users
-
-Runners and `git` reach GitLab on ports of a login node that every user of the node
-can connect to, and can take over once their owner lets go. So nothing that carries a
-token connects to such a port directly:
-
-- **In front of GitLab**, the owner's run holds the session's port for as long as the
-  session lives and passes connections on only to a GitLab that runs as the owner.
-- **In front of your runners**, your run starts a relay of its own that first checks
-  who holds the port at the other end: the GitLab's owner on the GitLab's cluster,
-  yourself on another cluster. Anyone else gets nothing.
-- **If one of these stops**, what depended on it stops too: your runners, or the
-  GitLab session.
-
-What stays open: a user of a login node can connect to GitLab's web port there. They
-arrive as an anonymous visitor, at the sign-in page.

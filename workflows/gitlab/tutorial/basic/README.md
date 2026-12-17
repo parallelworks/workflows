@@ -51,10 +51,12 @@ You need two things; the workflow's [README](../../README.md) covers both:
   **Register a SLURM runner** on registered both, serving your group `<username>-ci`.
   On a GitLab someone else launched you have none: create the project first (step 1),
   then register yours for it (the README's *Adding your runners to someone else's
-  GitLab*).
+  GitLab*), on the GitLab's cluster or on any other cluster you can use.
 
-Throughout, `<resource>` stands for the cluster GitLab runs on, as `pw cluster ls`
-names it. Where an example shows `sbatch` options (steps 3 and 4), replace them with
+Throughout, `<resource>` stands for the cluster your runners run on, as `pw cluster ls`
+names it: the GitLab's own, unless you added your runners on another. The picture
+above shows them together; nothing in the steps changes when they are apart. Where an
+example shows `sbatch` options (steps 3 and 4), replace them with
 what your cluster requires: many HPC systems want an account, a partition or a QoS on
 every job.
 
@@ -128,8 +130,8 @@ artifacts land in GitLab as before.
 
 ## Step 3: a job on a compute node, through the SLURM runner
 
-The SLURM runner submits to one system only: the SLURM cluster GitLab itself runs on,
-where it was registered. Replace `.gitlab-ci.yml` with
+The SLURM runner submits to one system only: the SLURM cluster it was registered on,
+the one your runners run on. Replace `.gitlab-ci.yml` with
 [`03-hello-slurm.gitlab-ci.yml`](03-hello-slurm.gitlab-ci.yml) in the pipeline editor,
 put the `sbatch` options your cluster requires into `SCHEDULER_PARAMETERS`, and commit.
 Three things in the file are new:
@@ -241,7 +243,7 @@ A job's wall time counts against GitLab's job timeout too (one hour by default, 
 
 | | |
 |---|---|
-| GitLab, the runners | the cluster's login node, started by the workflow; they stay up after the run completes, until the session is deleted |
+| GitLab, the runners | a cluster's login node, started by the workflow: GitLab on its owner's cluster, your runners on the cluster you launched them on. They stay up after the run completes, until the session is deleted |
 | A job's checkout on the cluster | in your runner directory — `~/gitlab/runner/` when you launched the workflow, `~/gitlab-runner/` for added runners: `builds/shell/<...>/<group>/<project>/` (shell runner), `jacamar/<you>/builds/<...>/<group>/<project>/` (SLURM runner), on the shared home so the compute node sees it |
 | The batch job's output | streamed into the job's log in GitLab; the runners' own log is `runner.log` in the runner directory |
 | The job in SLURM | `squeue -u $USER` while it runs, `sacct` afterwards; its name starts with `ci-` |

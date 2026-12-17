@@ -37,9 +37,10 @@ pipeline that runs an ACTIVATE workflow on several clusters, see
 GitLab runs until you delete the session (`pw endpoints delete <session name>`). The
 data stay in the **Run directory**: launch again with the same one to continue.
 
-Set **Endpoint name** to keep the session's name across restarts: runners on other
-clusters then find the restarted GitLab by themselves. Delete the old session before
-you start again.
+If the session stopped because its cluster did, launching again within a day starts
+the same session: same address, same name, same sharing, and runners on other clusters
+find it by themselves. After you delete a session, the next one is new: share it
+again, and set **Endpoint name** if runners on other clusters should find it.
 
 ## Adding your runners to someone else's GitLab
 

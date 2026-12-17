@@ -742,6 +742,17 @@
   deregistering. When the submitter's own cleanup does the killing (a failed health check),
   the log shows `Endpoint "<name>" deleted.` instead. A `stopped` record is inert, but a
   cancel-cleanup check should look at `pw endpoints list` too and delete what it finds.
+- **A stopped endpoint session keeps its subdomain, and its name is the way back in**
+  (verified 2026-12-17 with a throwaway endpoint, and read in the platform's code). A
+  session whose serving command was killed, or whose host went away, stays listed as
+  `stopped` for 24 hours (longer with `--keep`) and holds its subdomain meanwhile.
+  `pw endpoints run --subdomain <same>` under **another** name is refused (`Something
+  with that name already exists`); under the **same** name it takes the session over:
+  same id, same address, and the sharing with groups is kept. So a service on a pinned
+  subdomain that is started again after its cluster stopped should take the name of
+  the stopped session at its address instead of failing or deleting it
+  (`workflows/gitlab/lib/preprocess.sh`, which settles the name in preprocessing
+  because the wait job needs it), and refuse only a session that is still serving.
 - **MLflow 3 answers 403 behind the endpoint while `/health` says 200** (verified
   2026-10-07, `workflows/mlflow`): since 3.5 the server validates the `Host` header
   against an allow-list (localhost variants and private IP ranges by default; `/health`

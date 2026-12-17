@@ -291,9 +291,12 @@ cluster each, and the workflow clones the project there.
     dies: the runner knows nothing but the forwarder's port. The status page asks
     `/-/activate/host` through the forwarder on this route, since a listening relay
     says nothing about the far end (session stopped, sharing ended, key expired).
-  - The relay addresses the session by name: a GitLab restarted under the same
-    **Endpoint name** is reached again without touching the runners; under the default
-    `gitlab-<run slug>` they are added again.
+  - The relay addresses the session by name: a GitLab started again under the same
+    name is reached again without touching the runners. That is the case after its
+    cluster stopped (the run takes over the stopped session at its address, pitfalls.md,
+    "A stopped endpoint session keeps its subdomain") and with a fixed **Endpoint
+    name**; after the owner deleted the session, the default `gitlab-<run slug>` is a
+    new name and the runners are added again.
 - **`/proc/net/tcp` columns:** `sl local_address rem_address st ... uid ... inode`;
   addresses are little-endian hex (`0100007F:1F90` is 127.0.0.1:8080), state `0A` is
   LISTEN, `01` ESTABLISHED. **A connection its listener has not accepted yet shows uid

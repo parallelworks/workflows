@@ -338,16 +338,21 @@
 
 ## Resources, nodes and filesystems
 
-- **Who holds a loopback port: read the listening socket's uid, not the connection's**
-  (2026-12-16, kernels 5.14 el9 and 6.8). `/proc/net/tcp` names the uid of every
-  socket, which lets a service check another user's loopback port without root, but a
-  connection the listener has not accepted yet is listed with **uid 0** and buffers
-  what is written to it. A check of the connection's uid that also allows root (a
-  port Docker publishes) therefore passes for any process that holds the port and
-  does not accept, which then reads the request, credentials included. Require the
-  row in state `0A` (LISTEN) on that port to belong to an allowed uid, and take 0 on
-  the connection as "not accepted yet" (`workflows/gitlab/lib/runner-service.py`,
-  `port_owners`).
+- **A loopback port on a shared login node belongs to whoever binds it** (2026-12-16,
+  `workflows/gitlab`). Every user of the node can connect to it, and take it the
+  moment it is free. For a service that sends a credential to one:
+  - **Check who listens, not who answered.** `/proc/net/tcp` gives every socket's uid
+    without root, but a connection the listener has not accepted yet shows **uid 0**
+    and buffers what is written to it (kernels 5.14 el9 and 6.8): a check of the
+    connection's uid that allows root passes for a process that holds the port and
+    never accepts. Require the `0A` (LISTEN) row of the port to belong to an allowed
+    uid (`lib/runner-service.py`, `port_owners`).
+  - **Let a helper bind its own port and report it.** A port picked for it beforehand
+    is free until it binds, and its command line shows the port to everyone.
+  - **Hold the endpoint's port from the command's first moment.** `pw endpoints run`
+    only names the port; a service that binds it minutes later, or is down, leaves it
+    to any user of the node, who is then served the session (`lib/launcher.sh`,
+    `gitlab_front_start`).
 - **Resource passing:** bare name string in `-i` for `compute-clusters`, not a
   hand-built object; login IPs change, so never hardcode `ip`. A **kubernetes**
   resource is the exception: it must be the object described in reference §2.
@@ -742,17 +747,15 @@
   deregistering. When the submitter's own cleanup does the killing (a failed health check),
   the log shows `Endpoint "<name>" deleted.` instead. A `stopped` record is inert, but a
   cancel-cleanup check should look at `pw endpoints list` too and delete what it finds.
-- **A stopped endpoint session keeps its subdomain, and its name is the way back in**
-  (verified 2026-12-17 with a throwaway endpoint, and read in the platform's code). A
-  session whose serving command was killed, or whose host went away, stays listed as
-  `stopped` for 24 hours (longer with `--keep`) and holds its subdomain meanwhile.
-  `pw endpoints run --subdomain <same>` under **another** name is refused (`Something
-  with that name already exists`); under the **same** name it takes the session over:
-  same id, same address, and the sharing with groups is kept. So a service on a pinned
-  subdomain that is started again after its cluster stopped should take the name of
-  the stopped session at its address instead of failing or deleting it
-  (`workflows/gitlab/lib/preprocess.sh`, which settles the name in preprocessing
-  because the wait job needs it), and refuse only a session that is still serving.
+- **A stopped endpoint session keeps its subdomain; its name is the way back in**
+  (verified 2026-12-17). A session whose serving command was killed, or whose host went
+  away, stays listed as `stopped` for 24 hours (longer with `--keep`) and holds its
+  subdomain. `pw endpoints run --subdomain <same>` is refused under another name
+  (`Something with that name already exists`) and takes the session over under the same
+  name: same id, same address, sharing kept. A service on a pinned subdomain should
+  therefore take the name of the stopped session at its address when it starts again,
+  and settle that name in preprocessing, where the wait job reads it
+  (`workflows/gitlab/lib/preprocess.sh`).
 - **MLflow 3 answers 403 behind the endpoint while `/health` says 200** (verified
   2026-10-07, `workflows/mlflow`): since 3.5 the server validates the `Host` header
   against an allow-list (localhost variants and private IP ranges by default; `/health`

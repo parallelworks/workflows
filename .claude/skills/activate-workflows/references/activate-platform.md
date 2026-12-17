@@ -246,7 +246,7 @@ expressions (`ignore: ${{ .hidden }}` mirrors the hidden flag).
 | `group` | container with `items:` (values at `inputs.<group>.<item>`) |
 | `list` | repeater the user adds rows to; each row has the fields under `template:`. At runtime `${{ inputs.<name> }}` is a **JSON array** — parse with `python3`, don't slice in shell. Items can themselves be `compute-clusters` (pass `[{"resource":"<name>"}]` in `-i`). See `tutorials/endpoint-workflows/07-failover.yaml`. |
 | `compute-clusters` | resource picker → resource object (§2); `include-workspace: true/false` |
-| `endpoint` | dropdown of the endpoint sessions the user owns or that are shared with them → an object: `${{ inputs.x.url }}` (`https://<host>`, no trailing slash), `.user` (the owner), `.name`, `.uri`, `.id`, `.status`, `.nodeHostname`. `name-prefix: <text>` lists only the sessions named so, `autoselect: true` preselects the first, `include-stopped: true` also offers sessions that are not running. `-i` takes `pw://<owner>/<name>`; the platform refuses the launch when the session is not there for the user, or not running. Platform of 2026-11-24 or later (`workflows/gitlab`: the GitLab to add runners to; used 2026-12-17 through `-i`, the form's list itself was not seen) |
+| `endpoint` | dropdown of the endpoint sessions the user owns or that are shared with them (`name-prefix: <text>` narrows it, `autoselect: true` preselects the first, `include-stopped: true` offers stopped ones) → an object: `.user` (the owner), `.name`, `.url`, `.uri`, `.id`, `.status`, `.nodeHostname`. `-i` takes `pw://<owner>/<name>`; a session that is not there for the user, or not running, is refused at launch (`workflows/gitlab`; platform of 2026-11-24 or later) |
 | `slurm-partitions` | partition dropdown; needs `resource: ${{ inputs.resource }}` |
 | `password`, `multi-dropdown`, `header` | masked string; multi-select (`options`); a label-only row (`text`) |
 | `slurm-accounts`, `slurm-qos` | dropdowns fed from the resource (`resource`, `account`, `partition`) |
@@ -691,18 +691,16 @@ A Singularity/Apptainer container shares the **host network namespace** by defau
 in-container service reaches a host-side `pw forward` listener (and host `localhost:<port>`)
 with no extra flags.
 
-### Reaching another user's endpoint without their cluster (`pw sessions connect`) — verified 2026-12-16
-`pw forward` and `pw ssh` need access to the resource. For an **endpoint session** that
-is only shared with the user, `pw sessions connect --port <p> <owner>/<name>` opens
-`127.0.0.1:<p>` and relays it, through the platform, to the port the endpoint's app
-listens on: raw TCP past the session proxy, so the app sees the client's own headers
+### Reaching a shared endpoint without access to its cluster (`pw sessions connect`) — verified 2026-12-16
+`pw forward` and `pw ssh` need access to the resource. For an **endpoint session** the
+user owns or that is shared with them, `pw sessions connect --port <p> <owner>/<name>`
+relays `127.0.0.1:<p>`, through the platform, to the port the endpoint's app listens
+on: raw TCP past the session proxy, so the app gets the client's own headers
 (`Authorization` included) and must authenticate the request itself. The owner allows
-it with `pw endpoints run --allow-connect` or in the session's share settings;
-`pw sessions ls -o json` lists the sessions shared with the user (`user` = owner, `name`,
-`domainName`, `allowConnect`). Every new connection is signed with the relay's
-credential of that moment, so a relay that outlives the run needs a credential that
-does (pw-auth.md), and its port is open to every user of the node. The worked example,
-with the uid-checking forwarder in front, is `workflows/gitlab/lib/runner-connect.sh`.
+it with `pw endpoints run --allow-connect` or in the session's share settings. Each new
+connection is signed with the relay's credential of that moment, so a relay that
+outlives the run needs a credential that does (pw-auth.md). Worked example:
+`workflows/gitlab/lib/runner-connect.sh`.
 
 ---
 

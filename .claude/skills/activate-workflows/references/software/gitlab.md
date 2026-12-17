@@ -35,8 +35,8 @@ start and stop the container and define `gitlab_exec`, `gitlab_alive` and `gitla
     backticks and backslashes escaped (pitfalls, "Passing secrets and values with spaces
     into Apptainer"); `GITLAB_SKIP_TAIL_LOGS=true` so the package's logs stay in `logs/`;
     `gitlab-ctl stop` as the stop command in `cancel.sh`; and, because the container
-    shares the host's network, `nginx['listen_port'] = <a free loopback port>` (the
-    launcher's forwarder holds `$PORT` in front of it, see "The endpoint's port") with
+    shares the host's network, `nginx['listen_port']` a free loopback port (the
+    launcher's own listener holds `$PORT` in front of it) with
     `nginx['listen_addresses'] = ['127.0.0.1']` and every other fixed loopback listener of
     the package moved or turned off so two GitLabs can share a node: `puma['port']`
     (workhorse uses puma's unix socket), `gitlab_workhorse['prometheus_listen_addr']`,
@@ -107,26 +107,10 @@ start and stop the container and define `gitlab_exec`, `gitlab_alive` and `gitla
   sign-in is in the Free tier; no license needed.
 - **git cannot clone through the endpoint**: the proxy demands the platform's login or
   bearer key and strips `Authorization` before GitLab sees it. Clones go to loopback
-  ports of the node instead, the endpoint's own port for HTTP (the launcher's
-  forwarder, in front of nginx or of Docker's `-p 127.0.0.1:<port>:80`) and
-  `-p 127.0.0.1:<ssh port>:22` for SSH: from the cluster `http://localhost:<port>`,
-  from a laptop through `pw forward -L`. `gitlab_rails['gitlab_shell_ssh_port']` puts
-  the SSH port into the clone URLs GitLab shows.
-- **The endpoint's port is held by the launcher, never left to the service** (verified
-  2026-12-16, both runtimes). The platform delivers the session to `$PORT` on the
-  node's loopback: a signed-in user's pages and, with `--allow-connect`, the raw
-  connections of `pw sessions connect`, which carry the tokens of runners on other
-  clusters. `pw endpoints run` only names the port; GitLab's nginx binds minutes later
-  and not at all while it is down, and a loopback port nobody holds can be taken by
-  any user of the node, who is then served the session. So `gitlab_front_start`
-  (`lib/launcher.sh`) starts `runner-service.py forward --port $PORT --to-port
-  <gitlab_port>` first thing, in a session of its own, and GitLab listens on
-  `gitlab_port`; the forwarder relays only while that port's listener is the owner's
-  (plus root under Docker, whose docker-proxy publishes it). `cancel.sh` stops it
-  last; if it dies, a guard runs `cancel.sh` and the session ends, so the endpoint is
-  never listed over a free port. A launcher that finds the port taken fails. The same
-  holds for any endpoint that carries credentials and binds late: hold the port from
-  the command's first moment.
+  ports of the node instead (the endpoint's port for HTTP, `-p 127.0.0.1:<ssh port>:22`
+  for SSH): from the cluster `http://localhost:<port>`, from a
+  laptop through `pw forward -L`. `gitlab_rails['gitlab_shell_ssh_port']` puts the
+  SSH port into the clone URLs GitLab shows.
 
 ## A pipeline that runs a workflow on other clusters (verified 2026-11-12)
 
@@ -222,8 +206,8 @@ cluster each, and the workflow clones the project there.
   owner's account is created ahead of its first sign-in, `POST /users ...
   provider=openid_connect&extern_uid=<PW_USER>`, and made Owner, `POST
   /groups/:id/members access_level=50`, `PUT` on 409). Every other user adds runners of
-  their own through the workflow's **runner mode**, on the GitLab's login node or on any
-  other cluster (`lib/runner-start-template.sh`): project or group runners of a full path of theirs
+  their own through the workflow's **runner mode**, on the GitLab's login node or on
+  another cluster (`lib/runner-start-template.sh`): project or group runners of a full path of theirs
   (`GET /projects/:path`, then `GET /groups/:path`), registered with their personal
   access token (`api` + `create_runner`) and started as them from their own directory.
   A stored runner is reused only while `POST /runners/verify` answers 200 *and* `GET
@@ -240,75 +224,28 @@ cluster each, and the workflow clones the project there.
   /-/activate/host` with `{"port", "uid", "host", "instance"}` behind the platform's
   sign-in, and the runner-mode run reads it through the public address with its own
   `PW_API_KEY` (the session must be shared with that user; the proxy's routing of the
-  subdomain vouches for the answer). The run takes the loopback route when `host` is
-  its own node's name *and* the port there answers the same route with the same
-  `instance` (random, new on every start), so a node of the same name on another
-  cluster is not mistaken for the GitLab's; (2) `/proc/net/tcp` is world-readable and names the uid of
+  subdomain vouches for the answer; `instance`, new on every start, tells this node from
+  one of the same name on another cluster); (2) `/proc/net/tcp` is world-readable and names the uid of
   every socket, so `lib/runner-service.py listener-uid <port>` checks who holds the
   port before anything is sent; (3) the runner, Jacamar and git reach GitLab through a
-  forwarder of the run (`runner-service.py forward --port-file <file>`: it binds a
-  free port itself and writes it once it listens, because a port picked for it and
-  shown on its command line can be taken first by another user, who then receives the
-  personal access token) that opens each connection to the
-  port and relays it only once one reading of `/proc/net/tcp` shows that every socket
-  **listening** on the port belongs to that uid or to root (docker-proxy), and that the
-  socket at the other end of the connection (`local = port, remote = our ephemeral
-  port`) is theirs or not accepted yet; a process that takes the port over after GitLab
-  stops is refused before a byte is sent, whether it accepts the connection or lets it
-  wait. The runner knows nothing but its forwarder's port, so it never outlives the
-  forwarder: a guard runs `cancel.sh` when the forwarder dies, and `cancel.sh` gives
-  the runner its 20 s to end its jobs only while the forwarder lives, killing it at
-  once otherwise (`runners_guard`, `runners_write_cancel_sh`). The status page
-  (`runner-service.py status`, the endpoint) shows the listener's state the same way.
-  Python 3.6 is enough for it.
-- **Runners on another cluster reach GitLab through `pw sessions connect`** (verified
-  2026-12-16: GitLab on an AWS cluster, the runner on a managed cluster and on a Google
-  one, a pipeline's shell job cloned and ran there; and by a second account with no
-  access to the GitLab's cluster, the session shared with a group of its own, its
-  runner on another cluster under its own API key; `lib/runner-connect.sh`). The user
-  needs the session shared with them, not the GitLab's cluster:
-  - `pw sessions connect --port <C> <owner>/<name>` relays `127.0.0.1:<C>` to the port
-    the endpoint's app listens on: raw TCP past the session proxy, so `Authorization`
-    arrives intact and no platform sign-in stands in front (`/-/activate/host` answers
-    without a key through it). The session must be the user's or shared with them or a
-    group of theirs (public is not enough) and must allow it: `pw endpoints run
-    --allow-connect`, which `lib/start.sh` passes, or **Allow scripts to connect** in
-    the session's share settings.
-  - The form hands the run `<owner>/<name>` and the address: the GitLab is picked in
-    an `endpoint` input (`runners.gitlab`, `name-prefix: gitlab`, which is why the
-    runners' own status session is named `ci-runners-<slug>` and a GitLab's session
-    name should start with `gitlab`). `pw sessions ls -o json`, which lists the user's
-    sessions and the ones shared with them, still says whether it allows connections
-    (`allowConnect`).
-  - The relay signs **each new connection** with its credential of that moment, so it
-    needs one that outlives the run (pw-auth.md): the `pw` sign-in of an existing or
-    managed cluster's login node (`env -u PW_API_KEY pw sessions connect ...`), or on a
-    cloud cluster an API key from the form, carried by the YAML's `env:` block as
-    `GITLAB_RUNNER_API_KEY`, checked with `pw auth whoami` against `PW_USER`, unset
-    before anything starts and given to the relay alone as its `PW_API_KEY`. The runner
-    still starts without any key.
-  - The relay's port is a loopback port every user of the node can connect to (they
-    reach GitLab's web port, as on the GitLab's own node) or take over once the relay
-    is gone, so the same forwarder stands in front of it with the user's own uid as
-    the only one allowed. A watchdog stops the runner (`cancel.sh`) when the forwarder
-    dies: the runner knows nothing but the forwarder's port. The status page asks
-    `/-/activate/host` through the forwarder on this route, since a listening relay
-    says nothing about the far end (session stopped, sharing ended, key expired).
-  - The relay addresses the session by name: a GitLab started again under the same
-    name is reached again without touching the runners. That is the case after its
-    cluster stopped (the run takes over the stopped session at its address, pitfalls.md,
-    "A stopped endpoint session keeps its subdomain") and with a fixed **Endpoint
-    name**; after the owner deleted the session, the default `gitlab-<run slug>` is a
-    new name and the runners are added again.
+  forwarder of the run (`runner-service.py forward`) that opens each connection to the
+  port and relays it only while the socket **listening** on it belongs to that uid or
+  to root (docker-proxy); a process that takes the port over after GitLab stops is
+  refused before a byte is sent (pitfalls, "A loopback port on a shared login node").
+  The status page (`runner-service.py status`, the endpoint) shows the listener's
+  state the same way. Python 3.6 is enough for it.
+- **Runners on another cluster** (verified 2026-12-16, also by a second account with no
+  access to the GitLab's cluster): the GitLab is picked in the form's `endpoint` input
+  (`name-prefix: gitlab`, so the runners' own session is named `ci-runners-<slug>`).
+  When `/-/activate/host` names another node, the run starts `pw sessions connect
+  <owner>/<name>` (activate-platform.md §6) and puts the same forwarder in front of
+  its port, with the user's own uid as the only one allowed. The relay's credential is
+  the form's API key, carried by the YAML's `env:` block, or the login node's own `pw`
+  sign-in (pw-auth.md); the runner still starts without any key.
 - **`/proc/net/tcp` columns:** `sl local_address rem_address st ... uid ... inode`;
   addresses are little-endian hex (`0100007F:1F90` is 127.0.0.1:8080), state `0A` is
-  LISTEN, `01` ESTABLISHED. **A connection its listener has not accepted yet shows uid
-  0**, whoever the listener is, and what the client writes waits in it for the accept
-  (verified 2026-12-16 on kernels 5.14 el9 and 6.8): the uid of a connection alone
-  proves nothing where root is among the uids allowed, since a process that holds the
-  port and never accepts would pass and read the request later. The listening socket's
-  row carries its owner's uid from the start and is the one to check; a fast client
-  also meets the 0 on an honest listener that has not got to its `accept` yet.
+  LISTEN, `01` ESTABLISHED; a connection its listener has not accepted yet shows uid 0,
+  not the listener's.
 - **The runner tools in a shared install directory** (the HSP project directory): a
   tool another user installed is used as is when executable, the installer runs
   `chmod a+rX` on it (a hardened node's umask is 0027), and a user who can write

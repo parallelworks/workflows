@@ -16,7 +16,8 @@
 # Required Environment Variables (exported by the caller):
 #   - runner_root: holds tokens/, config.toml, builds/, cache/, runner.log,
 #     jacamar/ and jacamar.toml; the whole tree is private to the user
-#   - run_dir: this job's run/ directory (runner.pid)
+#   - run_dir: this job's run/ directory (runner.pid, and forward.pid of the
+#     forwarder the runner reaches GitLab through)
 #   - gitlab_runner_bin, jacamar_bin, runners_shell, runners_slurm
 #   - api_base: GitLab's API, http://127.0.0.1:<port>/api/v4
 #   - api_host: the Host header for loopback calls (may be empty)
@@ -25,7 +26,7 @@
 #   - runner_type (instance_type | group_type | project_type) and
 #     runner_scope_id (the group or project id; empty for instance_type)
 #   - runner_url: the GitLab URL the runner polls and clones from,
-#     http://127.0.0.1:<port>
+#     http://127.0.0.1:<the forwarder's port>
 ################################################################################
 
 runners_find_tool() {
@@ -67,21 +68,44 @@ json_get() {
 
 # The runner outlives the run like the service does and must not die with
 # the endpoint's process tree by accident, so it gets a session of its own,
-# which cancel.sh kills by session id
+# which cancel.sh kills by session id. The runner reaches GitLab through a
+# forwarder of this job (run/forward.pid) and knows nothing but its port,
+# which is anyone's to take once the forwarder is gone: the runner gets its
+# time to end its jobs only while the forwarder lives
 runners_write_cancel_sh() {
     cat > cancel.sh <<CANCELEOF
 #!/bin/bash
 if [ -s "${run_dir}/runner.pid" ]; then
     pid=\$(cat "${run_dir}/runner.pid")
-    pkill -TERM -s "\${pid}" 2>/dev/null
-    for i in \$(seq 1 20); do
-        pgrep -s "\${pid}" >/dev/null 2>&1 || break
-        sleep 1
-    done
+    if kill -0 "\$(cat "${run_dir}/forward.pid" 2>/dev/null)" 2>/dev/null; then
+        pkill -TERM -s "\${pid}" 2>/dev/null
+        for i in \$(seq 1 20); do
+            pgrep -s "\${pid}" >/dev/null 2>&1 || break
+            sleep 1
+        done
+    fi
     pkill -KILL -s "\${pid}" 2>/dev/null
 fi
 CANCELEOF
     chmod +x cancel.sh
+}
+
+# runners_guard: runs cancel.sh the moment the forwarder dies, unless the
+# cleanup trap is already at it (it renames cancel.sh first). The loop is for
+# a tail without --pid
+runners_guard() {
+    (
+        set +x
+        forward_pid=$(cat "${run_dir}/forward.pid")
+        tail --pid="${forward_pid}" -f /dev/null 2>/dev/null
+        while kill -0 "${forward_pid}" 2>/dev/null; do
+            sleep 1
+        done
+        if ! [ -f cancel.sh.submitted ]; then
+            echo "::error title=Error::The forwarder in front of GitLab stopped: stopping what reached GitLab through it"
+            bash cancel.sh
+        fi
+    ) &
 }
 
 # A stored runner is kept only while it still authenticates and still belongs
@@ -251,9 +275,10 @@ TOMLEOF
     # The runner's environment is the shell runner's jobs' environment: the
     # binary's directory joins the PATH for the artifact and cache stages, and
     # the run's API key, which dies with the run and belongs to whoever
-    # launched it, never reaches a job: a pipeline that calls pw sets
-    # PW_API_KEY as a masked CI/CD variable of its own
-    PATH="${gitlab_runner_bin%/*}:${PATH}" setsid nohup env -u PW_API_KEY "${gitlab_runner_bin}" run \
+    # launched it, never reaches a job (nor does the key of the form, which
+    # serves the relay to a GitLab on another cluster): a pipeline that calls
+    # pw sets PW_API_KEY as a masked CI/CD variable of its own
+    PATH="${gitlab_runner_bin%/*}:${PATH}" setsid nohup env -u PW_API_KEY -u GITLAB_RUNNER_API_KEY "${gitlab_runner_bin}" run \
         --config "${runner_root}/config.toml" \
         --working-directory "${runner_root}" \
         > "${runner_root}/runner.log" 2>&1 < /dev/null &

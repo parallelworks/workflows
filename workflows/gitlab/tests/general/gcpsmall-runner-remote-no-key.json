@@ -5,18 +5,22 @@
     "leftover_patterns": [
       "gitlab-runner run",
       "runner-service.py",
+      "pw sessions connect",
       "pw endpoints run"
     ],
+    "verify": {
+      "message": "grep -rqs 'has no pw sign-in of its own' ~/pw/jobs/$RUN_SLUG"
+    },
     "secrets": {
       "runners.token": "GITLAB_TEST_RUNNER_TOKEN"
     }
   },
-  "resource": "pw://alvaro/awsstig",
+  "resource": "pw://alvaro/gcpsmall",
   "mode": "runner",
   "runners": {
-    "gitlab_url": "https://gitlab-nobody-started-this.activate.pw",
-    "path": "alvaro-ci",
-    "rundir": "${HOME}/gitlab-runner-none",
+    "gitlab": "pw://alvaro/gitlab-alvaro-test2",
+    "path": "root/remote-runner-test",
+    "rundir": "${HOME}/gitlab-runner-remote-none",
     "shell": true,
     "slurm": false
   }

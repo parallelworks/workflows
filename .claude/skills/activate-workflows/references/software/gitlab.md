@@ -35,7 +35,8 @@ start and stop the container and define `gitlab_exec`, `gitlab_alive` and `gitla
     backticks and backslashes escaped (pitfalls, "Passing secrets and values with spaces
     into Apptainer"); `GITLAB_SKIP_TAIL_LOGS=true` so the package's logs stay in `logs/`;
     `gitlab-ctl stop` as the stop command in `cancel.sh`; and, because the container
-    shares the host's network, `nginx['listen_port'] = $PORT` with
+    shares the host's network, `nginx['listen_port']` a free loopback port (the
+    launcher's own listener holds `$PORT` in front of it) with
     `nginx['listen_addresses'] = ['127.0.0.1']` and every other fixed loopback listener of
     the package moved or turned off so two GitLabs can share a node: `puma['port']`
     (workhorse uses puma's unix socket), `gitlab_workhorse['prometheus_listen_addr']`,
@@ -105,9 +106,9 @@ start and stop the container and define `gitlab_exec`, `gitlab_alive` and `gitla
   `https://<subdomain>.<sessions domain>/users/auth/openid_connect/callback`. OIDC
   sign-in is in the Free tier; no license needed.
 - **git cannot clone through the endpoint**: the proxy demands the platform's login or
-  bearer key and strips `Authorization` before GitLab sees it. Clones go to the
-  container's published loopback ports instead (`-p 127.0.0.1:${PORT}:80`,
-  `-p 127.0.0.1:<ssh port>:22`): from the cluster `http://localhost:<port>`, from a
+  bearer key and strips `Authorization` before GitLab sees it. Clones go to loopback
+  ports of the node instead (the endpoint's port for HTTP, `-p 127.0.0.1:<ssh port>:22`
+  for SSH): from the cluster `http://localhost:<port>`, from a
   laptop through `pw forward -L`. `gitlab_rails['gitlab_shell_ssh_port']` puts the
   SSH port into the clone URLs GitLab shows.
 
@@ -205,8 +206,8 @@ cluster each, and the workflow clones the project there.
   owner's account is created ahead of its first sign-in, `POST /users ...
   provider=openid_connect&extern_uid=<PW_USER>`, and made Owner, `POST
   /groups/:id/members access_level=50`, `PUT` on 409). Every other user adds runners of
-  their own through the workflow's **runner mode** on the same login node
-  (`lib/runner-start-template.sh`): project or group runners of a full path of theirs
+  their own through the workflow's **runner mode**, on the GitLab's login node or on
+  another cluster (`lib/runner-start-template.sh`): project or group runners of a full path of theirs
   (`GET /projects/:path`, then `GET /groups/:path`), registered with their personal
   access token (`api` + `create_runner`) and started as them from their own directory.
   A stored runner is reused only while `POST /runners/verify` answers 200 *and* `GET
@@ -220,21 +221,31 @@ cluster each, and the workflow clones the project there.
 - **Finding another user's GitLab on the login node, safely** (verified 2026-11-03): the
   runner must use the loopback port (the proxy strips `Authorization`), which every
   user of the node shares, so (1) the GitLab's nginx snippet answers `GET
-  /-/activate/host` with `{"port", "uid", "host"}` behind the platform's sign-in, and
-  the runner-mode run reads it through the public address with its own `PW_API_KEY`
-  (the session must be shared with that user; the proxy's routing of the subdomain
-  vouches for the answer); (2) `/proc/net/tcp` is world-readable and names the uid of
+  /-/activate/host` with `{"port", "uid", "host", "instance"}` behind the platform's
+  sign-in, and the runner-mode run reads it through the public address with its own
+  `PW_API_KEY` (the session must be shared with that user; the proxy's routing of the
+  subdomain vouches for the answer; `instance`, new on every start, tells this node from
+  one of the same name on another cluster); (2) `/proc/net/tcp` is world-readable and names the uid of
   every socket, so `lib/runner-service.py listener-uid <port>` checks who holds the
   port before anything is sent; (3) the runner, Jacamar and git reach GitLab through a
   forwarder of the run (`runner-service.py forward`) that opens each connection to the
-  port and relays it only once the accepted socket at the other end (`local = port,
-  remote = our ephemeral port` in `/proc/net/tcp`) belongs to that uid or to root
-  (docker-proxy); a process that takes the port over after GitLab stops is refused
-  before a byte is sent. The status page (`runner-service.py status`, the endpoint)
-  shows the listener's state the same way. Python 3.6 is enough for it.
+  port and relays it only while the socket **listening** on it belongs to that uid or
+  to root (docker-proxy); a process that takes the port over after GitLab stops is
+  refused before a byte is sent (pitfalls, "A loopback port on a shared login node").
+  The status page (`runner-service.py status`, the endpoint) shows the listener's
+  state the same way. Python 3.6 is enough for it.
+- **Runners on another cluster** (verified 2026-12-16, also by a second account with no
+  access to the GitLab's cluster): the GitLab is picked in the form's `endpoint` input
+  (`name-prefix: gitlab`, so the runners' own session is named `ci-runners-<slug>`).
+  When `/-/activate/host` names another node, the run starts `pw sessions connect
+  <owner>/<name>` (activate-platform.md §6) and puts the same forwarder in front of
+  its port, with the user's own uid as the only one allowed. The relay's credential is
+  the form's API key, carried by the YAML's `env:` block, or the login node's own `pw`
+  sign-in (pw-auth.md); the runner still starts without any key.
 - **`/proc/net/tcp` columns:** `sl local_address rem_address st ... uid ... inode`;
   addresses are little-endian hex (`0100007F:1F90` is 127.0.0.1:8080), state `0A` is
-  LISTEN, `01` ESTABLISHED; a socket in the accept queue already shows the listener's uid.
+  LISTEN, `01` ESTABLISHED; a connection its listener has not accepted yet shows uid 0,
+  not the listener's.
 - **The runner tools in a shared install directory** (the HSP project directory): a
   tool another user installed is used as is when executable, the installer runs
   `chmod a+rX` on it (a hardened node's umask is 0027), and a user who can write

@@ -1,0 +1,27 @@
+{
+  "_test": {
+    "timeout_s": 900,
+    "warm_marker": "${HOME}/gitlab-runner-remote-test-hsp/tokens/shell.token",
+    "leftover_patterns": [
+      "gitlab-runner run",
+      "runner-service.py",
+      "pw sessions connect",
+      "pw endpoints run"
+    ],
+    "verify": {
+      "route": "grep -qs '\"route\": \"connect\"' $(find ~/pw/jobs/$RUN_SLUG -name status.json)"
+    },
+    "secrets": {
+      "runners.token": "GITLAB_TEST_RUNNER_TOKEN"
+    }
+  },
+  "resource": "pw://labcluster",
+  "mode": "runner",
+  "runners": {
+    "gitlab": "pw://alvaro/gitlab-alvaro-test2",
+    "path": "root/remote-runner-test",
+    "rundir": "${HOME}/gitlab-runner-remote-test-hsp",
+    "shell": true,
+    "slurm": false
+  }
+}

@@ -12,7 +12,8 @@
 # Required Environment Variables:
 #   - pw_endpoints_args: Arguments for pw endpoints run (--name, ...)
 #   - service_rundir: holds config/, data/, logs/, runner/ and the generated secrets
-#   - service_subdomain: subdomain label of the URL (default gitlab-<PW_USER>)
+#   - service_subdomain: subdomain label of the URL, as lib/preprocess.sh
+#     settled it
 #   - service_ssh_port: loopback port of GitLab's SSH
 #   - service_root_password_file: optional; the root password for a first start
 #   - runners_shell, runners_slurm: which CI runners to start
@@ -68,25 +69,37 @@ done
 export run_dir="${PWD}/run"
 mkdir -p "${run_dir}"
 
-# Neither the container nor the runner (started in a session of its own) is in
-# the endpoint's process tree, so teardown needs cancel.sh (run by the cleanup
-# trap) to stop them: the runner here, the container appended by the runtime
+# Neither the container, nor the runner, nor the listener on the endpoint's
+# port (lib/launcher.sh; both in sessions of their own) is in the endpoint's
+# process tree, so teardown needs cancel.sh (run by the cleanup trap) to stop
+# them: the runner here, the container appended by the runtime, and the
+# listener last, by front_write_cancel_sh, which the runtime calls after that
 runners_write_cancel_sh
 echo "rm -f \"${run_dir}/gitlab.env\"" >> cancel.sh
+front_write_cancel_sh() {
+    cat >> cancel.sh <<CANCELEOF
+if [ -s "${run_dir}/forward.pid" ]; then
+    kill "\$(cat "${run_dir}/forward.pid")" 2>/dev/null
+fi
+CANCELEOF
+}
 
 # GitLab builds its clone URLs and the OIDC redirect URI from its address, so
-# the subdomain is pinned instead of taking a random one
+# the subdomain is pinned instead of taking a random one. Preprocessing
+# settled the session's name and its address (lib/preprocess.sh) and this run
+# takes over a stopped session of its own name; any other session at the
+# address by now is somebody's GitLab
 if printf '%s' "${pw_endpoints_args}" | grep -q -- '--no-subdomain'; then
     echo "::error title=Error::GitLab serves at the root of its address and needs a subdomain endpoint; this platform has no session subdomains"
     exit 1
 fi
-if [ -z "${service_subdomain}" ] || [ "${service_subdomain}" = "undefined" ]; then
-    service_subdomain="gitlab-${PW_USER}"
+if [ -z "${service_subdomain}" ]; then
+    echo "::error title=Error::The subdomain of the GitLab's address was not settled in preprocessing"
+    exit 1
 fi
-service_subdomain=$(printf '%s' "${service_subdomain}" | tr '[:upper:]' '[:lower:]' \
-    | sed 's/[^a-z0-9-]/-/g; s/-\{2,\}/-/g' | cut -c1-63 | sed 's/^-//; s/-$//')
-in_use=$(pw endpoints list 2>/dev/null | awk -v host="https://${service_subdomain}." \
-    '{ for (i = 2; i <= NF; i++) if (index($i, host) == 1) { print $1, $2; break } }' | head -n 1)
+own_name=$(printf '%s' "${pw_endpoints_args}" | sed -n 's/.*--name[ =]\{1,\}\([^ ]*\).*/\1/p')
+in_use=$(pw endpoints list 2>/dev/null | awk -v host="https://${service_subdomain}." -v own="${own_name}" \
+    '$1 != own { for (i = 2; i <= NF; i++) if (index($i, host) == 1) { print $1, $2; break } }' | head -n 1)
 if [ -n "${in_use}" ]; then
     echo "::error title=Error::https://${service_subdomain}.* is already served by endpoint ${in_use%% *} (status: ${in_use#* }). Open that session, delete it with 'pw endpoints delete ${in_use%% *}', or run again with another subdomain"
     exit 1

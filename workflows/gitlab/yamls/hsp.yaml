@@ -12,6 +12,11 @@ needs:
     GITLAB_CLIENT_SECRET:
       hint: Client secret of that application
 
+# A password input a script reads from its environment never sits in a file of
+# the job directory; the runner start script takes it out before anything starts
+env:
+  GITLAB_RUNNER_API_KEY: ${{ inputs.runners.api_key }}
+
 jobs:
   preprocessing:
     ssh:
@@ -66,7 +71,9 @@ jobs:
           runners_shell="${{ inputs.runners.shell }}"
           runners_slurm="${{ inputs.runners.slurm }}"
           runners_group="${{ inputs.runners.group }}"
-          runners_gitlab_url="${{ inputs.runners.gitlab_url }}"
+          runners_gitlab_url="${{ inputs.runners.gitlab.url }}"
+          runners_gitlab_owner="${{ inputs.runners.gitlab.user }}"
+          runners_gitlab_session="${{ inputs.runners.gitlab.name }}"
           runners_path="${{ inputs.runners.path }}"
           runners_rundir="${{ inputs.runners.rundir }}"
           runners_token_file="${PW_PARENT_JOB_DIR}/runner-token.txt"
@@ -177,7 +184,7 @@ jobs:
       mode:
         type: dropdown
         label: What to start
-        description: Start GitLab serves a GitLab of your own with runners for your projects; Add my runners registers runners of yours with a GitLab another user started on this cluster, so that your pipelines run as you.
+        description: Start GitLab serves a GitLab of your own with runners for your projects; Add my runners registers runners of yours on this cluster with a GitLab another user started, here or on another cluster, so that your pipelines run as you.
         default: gitlab
         options:
           - label: Start GitLab
@@ -185,7 +192,7 @@ jobs:
           - label: Add my runners to a running GitLab
             value: runner
         tooltip: |
-          A GitLab started here runs CI jobs as the user who launched it, so its runners only serve the group that user owns. Every other user who signs in to that GitLab (with ACTIVATE) and wants pipelines launches this workflow on the same cluster with "Add my runners": the runners then run their projects' jobs as them, with their own cluster account and credentials, from their own runner directory.
+          A GitLab started here runs CI jobs as the user who launched it, so its runners only serve the group that user owns. Every other user who signs in to that GitLab (with ACTIVATE) and wants pipelines launches this workflow with "Add my runners", on the GitLab's cluster or on any cluster of their own: the runners then run their projects' jobs as them on that cluster, with their own cluster account and credentials, from their own runner directory. A user needs no access to the GitLab's cluster, only its session shared with them.
       service:
         type: group
         label: GitLab settings
@@ -220,18 +227,18 @@ jobs:
               GitLab builds its clone URLs and the Sign in with ACTIVATE redirect URI from this address, so it is pinned instead of taking a random subdomain. Lowercase letters, digits and dashes; reserve it with 'pw subdomains reserve <label>' so nobody else takes it. Two GitLabs of yours (two clusters) need two labels.
           endpoint_name:
             label: Endpoint name
-            description: Name of the GitLab session in the sessions list and in 'pw endpoints delete <name>'; empty uses gitlab-<run slug>.
+            description: Name of the GitLab session in the sessions list and in 'pw endpoints delete <name>', starting with gitlab so that users who add their runners find it in their form; empty uses gitlab-<run slug>, or the name of the stopped session this run starts again.
             type: string
             optional: true
             tooltip: |
-              Lowercase letters, digits and dashes. A name set here is the same on every run, so the workflow refuses to start while a session of that name is listed, running or stopped: delete that one first with 'pw endpoints delete <name>'.
+              Lowercase letters, digits and dashes. A session left stopped at this address (its cluster was stopped) is started again by the next run, under its name and with its sharing; with another name given here it is deleted and replaced. The workflow refuses to start while a session of this name, or at this address, is running: delete that one first with 'pw endpoints delete <name>'.
           rundir:
             label: Run directory
             description: Keeps the repositories, database and settings; reuse it to keep them, delete it to start over, put it on a persistent disk to keep them across cluster restarts. A run directory belongs to one runtime.
             type: string
             default: ${HOME}/gitlab
             tooltip: |
-              Holds config/ (gitlab.rb, secrets), data/ (repositories, PostgreSQL, uploads, and under .rootless/ what the package writes into its install directory), logs/ and runner/ (the CI runners' configuration and builds); under Singularity also work/ (the container's /tmp). Singularity writes everything as your user (rm -rf removes it); Docker writes config/, data/ and logs/ as root (sudo rm -rf). One GitLab per run directory at a time; the first start of a run directory takes several minutes (database setup). On a cloud cluster, put it on a persistent disk attached to the cluster (/gitlab/gitlab for a disk mounted at /gitlab): the data then outlives a stop or re-creation of the cluster, and after a restart you delete the stopped session and launch again on the same directory.
+              Holds config/ (gitlab.rb, secrets), data/ (repositories, PostgreSQL, uploads, and under .rootless/ what the package writes into its install directory), logs/ and runner/ (the CI runners' configuration and builds); under Singularity also work/ (the container's /tmp). Singularity writes everything as your user (rm -rf removes it); Docker writes config/, data/ and logs/ as root (sudo rm -rf). One GitLab per run directory at a time; the first start of a run directory takes several minutes (database setup). On a cloud cluster, put it on a persistent disk attached to the cluster (/gitlab/gitlab for a disk mounted at /gitlab): the data then outlives a stop or re-creation of the cluster, and after a restart you launch again on the same directory.
           image:
             label: GitLab image
             description: Docker only; keep the major version of an existing run directory. gitlab/gitlab-ce is the open-source Community Edition, which takes no license.
@@ -269,15 +276,25 @@ jobs:
         description: Runners of yours on the service host; every job they take runs as you, with your cluster account, so only your projects can use them.
         collapsed: true
         items:
-          gitlab_url:
-            label: GitLab address
-            description: The https://... address of the GitLab in your browser, started on this cluster with this workflow and shared with you; the default is where this workflow serves it unless its owner chose another subdomain.
-            type: string
-            default: https://gitlab.pw.hsp.mil
+          gitlab:
+            label: GitLab
+            description: The GitLab to add your runners to, among the running GitLab sessions you own or that are shared with you; ask its owner to share the session when it is not listed.
+            type: endpoint
+            name-prefix: gitlab
+            autoselect: true
             hidden: ${{ inputs.mode != 'runner' }}
             ignore: ${{ .hidden }}
             tooltip: |
-              The GitLab's session must be shared with you (its owner shares it from the platform's sessions page) and its run must have completed. The runners reach the GitLab on the login node's loopback port, which the workflow asks the GitLab for through this address; they cannot work from another cluster.
+              The list holds the running sessions whose name starts with gitlab, as this workflow names the GitLabs it starts. On the GitLab's own login node the runners reach it on its loopback port, which the workflow asks the GitLab for. On any other cluster they reach it through the platform, which relays a port of this login node to the GitLab's session (pw sessions connect): the session must allow connections from scripts, which a GitLab of this workflow does.
+          api_key:
+            label: ACTIVATE API key
+            description: Only for a GitLab on another cluster, when this cluster's login node is not signed in to pw (a cloud cluster); a key of yours (Account -> Authentication -> API keys) that keeps the runners connected after this run completes, until the key expires.
+            type: password
+            optional: true
+            hidden: ${{ inputs.mode != 'runner' }}
+            ignore: ${{ .hidden }}
+            tooltip: |
+              Runners on another cluster reach the GitLab through the platform as you, for as long as they run. The run's own credential ends with the run, so the connection needs one that lasts: this key, or without it the pw sign-in of the login node, which a cluster connected through the ACTIVATE agent (existing or managed) has and a cloud cluster has not. Leave it empty when the GitLab runs on this cluster. The key acts as you on the whole platform and is held by processes of yours on the login node, which a job of your runners, running as you, can read: share the project with care. When the key expires the runners lose the GitLab; delete the session and add the runners again with a new key.
           token:
             label: GitLab personal access token
             description: A token of your GitLab account with the api and create_runner scopes, used to register the runners; give it a short expiry, since the platform keeps form values in the run's record. A later start of the same runner directory needs none.

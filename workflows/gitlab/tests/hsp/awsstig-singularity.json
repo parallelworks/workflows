@@ -1,6 +1,7 @@
 {
   "_test": {
     "timeout_s": 3000,
+    "endpoint_name": "gitlab-alvaro-test2",
     "warm_marker": "${HOME}/gitlab-test/data/postgresql/data",
     "leftover_patterns": [
       "assets/init-rootless",
@@ -15,6 +16,7 @@
   "resource": "pw://alvaro/awsstig",
   "service": {
     "subdomain": "gitlab-alvaro-test2",
+    "endpoint_name": "gitlab-alvaro-test2",
     "rundir": "${HOME}/gitlab-test",
     "ssh_port": 2223
   },

@@ -137,6 +137,7 @@ if ${container_cmd} instance list 2>/dev/null | awk '{ print \$1 }' | grep -qxF 
     ${container_cmd} instance stop -F ${instance_name} 2>/dev/null || true
 fi
 CANCELEOF
+front_write_cancel_sh
 
 echo "::group::Starting GitLab"
 
@@ -153,9 +154,11 @@ set -o pipefail
 
 source "${gitlab_lib}/launcher.sh"
 gitlab_launcher_init
+gitlab_front_start
 gitlab_write_nginx_snippet
-# The container shares the host's network, so the bundled nginx listens on the
-# endpoint's own port and GitLab's SSH server (gitlab-sshd, which runs as the
+# The container shares the host's network, so the bundled nginx listens on a
+# loopback port of the host (gitlab_port, behind the launcher's listener on the
+# endpoint's) and GitLab's SSH server (gitlab-sshd, which runs as the
 # user) on the form's, and every other TCP listener of the package (fixed
 # loopback ports in the image, which Docker isolates per container) is moved
 # to a free port or turned off, so that two GitLabs on one host do not
@@ -166,7 +169,7 @@ gitlab_write_nginx_snippet
 free_port() {
     python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
 }
-gitlab_write_omnibus_config "${PORT}" \
+gitlab_write_omnibus_config "${gitlab_port}" \
     "nginx['listen_addresses'] = ['127.0.0.1']" \
     "nginx['status']['enable'] = false" \
     "puma['port'] = $(free_port)" \

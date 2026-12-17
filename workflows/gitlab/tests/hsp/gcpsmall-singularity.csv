@@ -5,3 +5,4 @@ date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched
 2026-11-02T10:44:39Z,warm,fail,ok,dc71be4,162207a,727fc42,e62feb0,e62feb0,gitlab,alvaro,hot-pika,131,"run error, expected completed: session_runner > Exit Workflow with Error (error, 0s)"
 2026-11-02T10:53:34Z,warm,pass,ok,c62b13d,162207a,727fc42,01ce1ed,01ce1ed,gitlab,alvaro,funny-lion,318,
 2026-11-09T16:28:25Z,cold,pass,ok,07d5dfb,162207a,727fc42,6436123,6436123,gitlab,alvaro,comic-ghost,509,
+2026-12-16T18:07:36Z,warm,pass,ok,2b47447,8702bf5,49c8bc3,9154478,9154478,gitlab-remote-runners,alvaro,eternal-bullfrog,331,

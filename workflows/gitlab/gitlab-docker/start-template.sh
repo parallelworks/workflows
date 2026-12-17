@@ -45,6 +45,7 @@ export container_name="gitlab_${PW_RUN_SLUG}"
 cat >> cancel.sh <<CANCELEOF
 ${docker_cmd} rm -f ${container_name} 2>/dev/null || true
 CANCELEOF
+front_write_cancel_sh
 
 echo "::group::Image Pull"
 # Pull on the node where the job runs, before the endpoint registers, so the
@@ -70,6 +71,8 @@ set -o pipefail
 
 source "${gitlab_lib}/launcher.sh"
 gitlab_launcher_init
+# Docker publishes the container's port as root
+gitlab_front_start 0
 gitlab_write_nginx_snippet
 gitlab_write_omnibus_config 80
 
@@ -94,7 +97,7 @@ ${docker_cmd} run -d ${fips_mount} \
     --name "${container_name}" \
     --label "activate.rundir=${service_rundir}" \
     --hostname "${host}" \
-    -p "127.0.0.1:${PORT}:80" \
+    -p "127.0.0.1:${gitlab_port}:80" \
     -p "127.0.0.1:${service_ssh_port}:22" \
     --shm-size 256m \
     --env-file "${run_dir}/gitlab.env" \

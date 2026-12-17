@@ -11,7 +11,8 @@ set -o pipefail
 # Called by: Workflow preprocessing step
 #
 # Required Environment Variables:
-#   - runners_gitlab_url: the GitLab's address, https://<subdomain>.<sessions domain>
+#   - runners_gitlab_url, runners_gitlab_owner, runners_gitlab_session: the
+#     address, the owner and the name of the GitLab session picked in the form
 #   - runners_path: the project or group the runners belong to
 #   - runners_token_file: the personal access token the form carried (may be empty)
 #   - runners_rundir: holds the runners' tokens, configuration, builds and cache
@@ -24,10 +25,14 @@ if [ "${runners_shell}" != "true" ] && [ "${runners_slurm}" != "true" ]; then
     exit 1
 fi
 
+if [ -z "${runners_gitlab_owner}" ] || [ -z "${runners_gitlab_session}" ]; then
+    echo "::error title=Error::No GitLab was picked: choose the GitLab's session in the form (from the CLI, runners.gitlab takes its pw://<owner>/<session name>)"
+    exit 1
+fi
 case "${runners_gitlab_url}" in
     https://*.*) ;;
     *)
-        echo "::error title=Error::The GitLab address must be the https://<subdomain>.<sessions domain> address of a GitLab served on this platform: '${runners_gitlab_url}'"
+        echo "::error title=Error::The session ${runners_gitlab_owner}/${runners_gitlab_session} has no address of its own (${runners_gitlab_url:-none}): it is not a GitLab of this workflow"
         exit 1
         ;;
 esac

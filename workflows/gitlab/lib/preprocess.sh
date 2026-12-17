@@ -37,7 +37,9 @@ case "${mode}" in
     runner)
         controller="${lib}/runner-controller.sh"
         template="${lib}/runner-start-template.sh"
-        endpoint_name="gitlab-runners-${PW_RUN_SLUG}"
+        # Not gitlab-...: the form of this mode lists the sessions named so as
+        # the GitLabs to add runners to
+        endpoint_name="ci-runners-${PW_RUN_SLUG}"
         health_path=/
         ;;
     *)
@@ -99,6 +101,9 @@ case "$1" in
         if [ -n "${named}" ] && [ "${named}" != "stopped" ]; then
             echo "::error title=Error::A session named ${endpoint_name} is listed already (${named}). Delete it with 'pw endpoints delete ${endpoint_name}', or run again with another endpoint name"
             exit 1
+        fi
+        if [ "${mode}" != "runner" ] && [ "${endpoint_name#gitlab}" = "${endpoint_name}" ]; then
+            echo "::warning::The session's name, ${endpoint_name}, does not start with gitlab: users who add their runners will not find this GitLab in their form's list"
         fi
         if [ -n "${stale}" ]; then
             if ! PATH="${HOME}/pw:${PATH}" pw endpoints delete "${stale}"; then

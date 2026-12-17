@@ -274,9 +274,12 @@ cluster each, and the workflow clones the project there.
     group of theirs (public is not enough) and must allow it: `pw endpoints run
     --allow-connect`, which `lib/start.sh` passes, or **Allow scripts to connect** in
     the session's share settings.
-  - The run finds `<owner>/<name>` in `pw sessions ls -o json`, which lists the user's
-    sessions and the ones shared with them: the entry of `type` `endpoint` whose
-    `domainName` is the GitLab's host (`user` is the owner; `status`, `allowConnect`).
+  - The form hands the run `<owner>/<name>` and the address: the GitLab is picked in
+    an `endpoint` input (`runners.gitlab`, `name-prefix: gitlab`, which is why the
+    runners' own status session is named `ci-runners-<slug>` and a GitLab's session
+    name should start with `gitlab`). `pw sessions ls -o json`, which lists the user's
+    sessions and the ones shared with them, still says whether it allows connections
+    (`allowConnect`).
   - The relay signs **each new connection** with its credential of that moment, so it
     needs one that outlives the run (pw-auth.md): the `pw` sign-in of an existing or
     managed cluster's login node (`env -u PW_API_KEY pw sessions connect ...`), or on a

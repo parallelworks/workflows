@@ -26,7 +26,8 @@
 #
 # Required Environment Variables:
 #   - pw_endpoints_args: Arguments for pw endpoints run (--name)
-#   - runners_gitlab_url: the GitLab's address, https://<subdomain>.<sessions domain>
+#   - runners_gitlab_url, runners_gitlab_owner, runners_gitlab_session: the
+#     address, the owner and the name of the GitLab session picked in the form
 #   - runners_path: the project or group the runners belong to
 #   - runners_token_file: the personal access token the form carried (may be empty)
 #   - runners_rundir: holds tokens/, config.toml, builds/, cache/ and runner.log
@@ -143,7 +144,7 @@ set -x
 host_status=${resp##*$'\n'}
 host_body=${resp%$'\n'*}
 if [ "${host_status}" != "200" ]; then
-    echo "::error title=Error::${gitlab_url}/-/activate/host answered HTTP ${host_status:-nothing}: the address must be a GitLab this workflow serves, its session shared with you (ask whoever started it), and its run must have completed"
+    echo "::error title=Error::${gitlab_url}/-/activate/host answered HTTP ${host_status:-nothing}: the session picked, ${runners_gitlab_owner}/${runners_gitlab_session}, must be a GitLab this workflow serves, and its run must have completed"
     exit 1
 fi
 instance_of() {

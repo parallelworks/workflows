@@ -400,7 +400,7 @@ gitlab_setup() {
         echo "::notice::Sign in with ${oidc_display_name} at ${public_url}users/sign_in (the session opens in a tab of its own); the application's redirect URI must be ${public_url}users/auth/openid_connect/callback"
     fi
     echo "::notice::Git over HTTP from this host: http://127.0.0.1:${PORT}/<group>/<project>.git; from your machine: pw forward -L ${PORT}:localhost:${PORT} <cluster> (or -L ${service_ssh_port}:localhost:${service_ssh_port} for SSH)"
-    echo "::notice::Another user of this GitLab, once this session is shared with them, runs their own pipelines by launching this workflow in its runner mode with ${public_url} as the GitLab address, on this cluster or on one of their own"
+    echo "::notice::Another user of this GitLab, once this session is shared with them, runs their own pipelines by launching this workflow in its runner mode and picking this session there, on this cluster or on one of their own"
 
     # Opens the sign-in page to the platform's probe: the run completes from here
     touch "${run_dir}/activate/ready"

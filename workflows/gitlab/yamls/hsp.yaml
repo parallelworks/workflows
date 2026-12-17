@@ -26,7 +26,7 @@ jobs:
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: canary
+          branch: gitlab-remote-runners
           sparse_checkout:
             - workflows/gitlab/lib
             - workflows/gitlab/gitlab-singularity
@@ -71,7 +71,9 @@ jobs:
           runners_shell="${{ inputs.runners.shell }}"
           runners_slurm="${{ inputs.runners.slurm }}"
           runners_group="${{ inputs.runners.group }}"
-          runners_gitlab_url="${{ inputs.runners.gitlab_url }}"
+          runners_gitlab_url="${{ inputs.runners.gitlab.url }}"
+          runners_gitlab_owner="${{ inputs.runners.gitlab.user }}"
+          runners_gitlab_session="${{ inputs.runners.gitlab.name }}"
           runners_path="${{ inputs.runners.path }}"
           runners_rundir="${{ inputs.runners.rundir }}"
           runners_token_file="${PW_PARENT_JOB_DIR}/runner-token.txt"
@@ -225,7 +227,7 @@ jobs:
               GitLab builds its clone URLs and the Sign in with ACTIVATE redirect URI from this address, so it is pinned instead of taking a random subdomain. Lowercase letters, digits and dashes; reserve it with 'pw subdomains reserve <label>' so nobody else takes it. Two GitLabs of yours (two clusters) need two labels.
           endpoint_name:
             label: Endpoint name
-            description: Name of the GitLab session in the sessions list and in 'pw endpoints delete <name>'; empty uses gitlab-<run slug>, or the name of the stopped session this run starts again.
+            description: Name of the GitLab session in the sessions list and in 'pw endpoints delete <name>', starting with gitlab so that users who add their runners find it in their form; empty uses gitlab-<run slug>, or the name of the stopped session this run starts again.
             type: string
             optional: true
             tooltip: |
@@ -274,15 +276,16 @@ jobs:
         description: Runners of yours on the service host; every job they take runs as you, with your cluster account, so only your projects can use them.
         collapsed: true
         items:
-          gitlab_url:
-            label: GitLab address
-            description: The https://... address of the GitLab in your browser, started with this workflow and shared with you; the default is where this workflow serves it unless its owner chose another subdomain.
-            type: string
-            default: https://gitlab.pw.hsp.mil
+          gitlab:
+            label: GitLab
+            description: The GitLab to add your runners to, among the running GitLab sessions you own or that are shared with you; ask its owner to share the session when it is not listed.
+            type: endpoint
+            name-prefix: gitlab
+            autoselect: true
             hidden: ${{ inputs.mode != 'runner' }}
             ignore: ${{ .hidden }}
             tooltip: |
-              The GitLab's session must be shared with you or a group of yours (its owner shares it from the platform's sessions page) and its run must have completed. On the GitLab's own login node the runners reach it on its loopback port, which the workflow asks the GitLab for through this address. On any other cluster they reach it through the platform, which relays a port of this login node to the GitLab's session (pw sessions connect): the session must allow connections from scripts, which a GitLab of this workflow does.
+              The list holds the running sessions whose name starts with gitlab, as this workflow names the GitLabs it starts. On the GitLab's own login node the runners reach it on its loopback port, which the workflow asks the GitLab for. On any other cluster they reach it through the platform, which relays a port of this login node to the GitLab's session (pw sessions connect): the session must allow connections from scripts, which a GitLab of this workflow does.
           api_key:
             label: ACTIVATE API key
             description: Only for a GitLab on another cluster, when this cluster's login node is not signed in to pw (a cloud cluster); a key of yours (Account -> Authentication -> API keys) that keeps the runners connected after this run completes, until the key expires.

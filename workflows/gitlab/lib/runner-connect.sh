@@ -19,46 +19,42 @@
 # Called by: lib/runner-start-template.sh (sourced)
 #
 # Required Environment Variables:
-#   - gitlab_url, gitlab_host: the GitLab's address and its host
+#   - gitlab_url: the GitLab's address
+#   - runners_gitlab_owner, runners_gitlab_session: the owner and the name of
+#     the GitLab session picked in the form
 #   - connect_key: the API key of the form (may be empty); never traced
 #   - run_dir: this job's run/ directory (connect.pid, connect.log)
 #   - gitlab_lib: the checked-out lib directory
 #   - PW_USER, PW_API_KEY (runtime env): the run's user and key
 ################################################################################
 
-# connect_find_session: sets connect_session to <owner>/<name> of the endpoint
-# session that serves ${gitlab_host}, as the platform lists it for this user
-connect_find_session() {
-    local owner name status allow
-    read -r owner name status allow <<< "$(pw sessions ls -o json 2>/dev/null | python3 -c '
+# connect_check_session: sets connect_session to <owner>/<name> of the session
+# picked in the form, once the platform still lists it for this user as
+# running and open to connections from scripts
+connect_check_session() {
+    local status allow
+    connect_session="${runners_gitlab_owner}/${runners_gitlab_session}"
+    read -r status allow <<< "$(pw sessions ls -o json 2>/dev/null | python3 -c '
 import json, sys
-host = sys.argv[1].lower()
 try:
     sessions = json.load(sys.stdin) or []
 except Exception:
     sessions = []
-found = []
 for s in sessions:
-    if s.get("type") != "endpoint":
-        continue
-    served = {(u or "").split("://", 1)[-1].split("/", 1)[0].lower() for u in (s.get("domainName"), s.get("externalHref"))}
-    if host in served:
-        found.append(s)
-found.sort(key=lambda s: s.get("status") != "running")
-for s in found[:1]:
-    print(s.get("user") or "-", s.get("name") or "-", s.get("status") or "-", "true" if s.get("allowConnect") else "false")
-' "${gitlab_host}")"
-    if [ -z "${owner}" ] || [ "${owner}" = "-" ] || [ "${name}" = "-" ]; then
-        echo "::error title=Error::The platform lists no session at ${gitlab_url} for ${PW_USER}: its owner must share it with you or with a group of yours (a session that is only public is not enough)"
+    if s.get("type") == "endpoint" and s.get("user") == sys.argv[1] and s.get("name") == sys.argv[2]:
+        print(s.get("status") or "-", "true" if s.get("allowConnect") else "false")
+        break
+' "${runners_gitlab_owner}" "${runners_gitlab_session}")"
+    if [ -z "${status}" ]; then
+        echo "::error title=Error::The platform no longer lists the session ${connect_session} for ${PW_USER}: its owner must share it with you or with a group of yours"
         return 1
     fi
-    connect_session="${owner}/${name}"
     if [ "${status}" != "running" ]; then
         echo "::error title=Error::The GitLab session ${connect_session} is ${status}, not running: try again once ${gitlab_url} answers"
         return 1
     fi
     if [ "${allow}" != "true" ]; then
-        echo "::error title=Error::The GitLab session ${connect_session} does not allow connections from scripts, which runners on another cluster need: ${owner} turns on 'Allow scripts to connect' in the session's share settings, or starts the GitLab again with the current version of this workflow"
+        echo "::error title=Error::The GitLab session ${connect_session} does not allow connections from scripts, which runners on another cluster need: ${runners_gitlab_owner} turns on 'Allow scripts to connect' in the session's share settings, or starts the GitLab again with the current version of this workflow"
         return 1
     fi
 }
@@ -137,7 +133,7 @@ connect_setup() {
         echo "::error title=Error::This pw client ($(pw version 2>/dev/null | head -n 1)) cannot relay a port to an endpoint session, which runners need to reach a GitLab on another cluster: update it (pw upgrade)"
         return 1
     fi
-    connect_find_session || return 1
+    connect_check_session || return 1
     connect_credential || return 1
     connect_start || return 1
     echo "::notice::${gitlab_url} is reached through pw sessions connect ${connect_session} on 127.0.0.1:${connect_port} of $(hostname)"

@@ -19,7 +19,7 @@
   "resource": "pw://alvaro/gcpsmall",
   "mode": "runner",
   "runners": {
-    "gitlab_url": "https://gitlab-alvaro-test2.activate.pw",
+    "gitlab": "pw://alvaro/gitlab-alvaro-test2",
     "path": "root/remote-runner-test",
     "rundir": "${HOME}/gitlab-runner-remote-test",
     "shell": true,

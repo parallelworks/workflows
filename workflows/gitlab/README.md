@@ -40,7 +40,9 @@ data stay in the **Run directory**: launch again with the same one to continue.
 If the session stopped because its cluster did, launching again within a day starts
 the same session: same address, same name, same sharing, and runners on other clusters
 find it by themselves. After you delete a session, the next one is new: share it
-again, and set **Endpoint name** if runners on other clusters should find it.
+again, and set **Endpoint name** if runners on other clusters should find it. Start
+that name with `gitlab`: users who add their runners pick the GitLab from the sessions
+named so.
 
 ## Adding your runners to someone else's GitLab
 
@@ -56,7 +58,7 @@ for your jobs: the GitLab's, or any other you can use.
    | Field | Value |
    |---|---|
    | Service host | the cluster your jobs run on |
-   | GitLab address | the address in your browser |
+   | GitLab | the GitLab's session, from the list |
    | ACTIVATE API key | only on a cloud cluster that is not the GitLab's (below) |
    | GitLab personal access token | the token from step 2 |
    | Project or group | the full path, namespace included: `jane/hpc-pipeline`, not `hpc-pipeline`. You must be a Maintainer of the project or an Owner of the group |

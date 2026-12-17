@@ -19,7 +19,7 @@
   "resource": "pw://alvaro/awsstig",
   "mode": "runner",
   "runners": {
-    "gitlab_url": "https://gitlab-alvaro-test.activate.pw",
+    "gitlab": "pw://alvaro/gitlab-alvaro-test",
     "path": "alvaro2/runner-test",
     "rundir": "${HOME}/gitlab-runner-remote-shared-test",
     "shell": true,

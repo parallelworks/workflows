@@ -246,6 +246,7 @@ expressions (`ignore: ${{ .hidden }}` mirrors the hidden flag).
 | `group` | container with `items:` (values at `inputs.<group>.<item>`) |
 | `list` | repeater the user adds rows to; each row has the fields under `template:`. At runtime `${{ inputs.<name> }}` is a **JSON array** — parse with `python3`, don't slice in shell. Items can themselves be `compute-clusters` (pass `[{"resource":"<name>"}]` in `-i`). See `tutorials/endpoint-workflows/07-failover.yaml`. |
 | `compute-clusters` | resource picker → resource object (§2); `include-workspace: true/false` |
+| `endpoint` | dropdown of the endpoint sessions the user owns or that are shared with them → an object: `${{ inputs.x.url }}` (`https://<host>`, no trailing slash), `.user` (the owner), `.name`, `.uri`, `.id`, `.status`, `.nodeHostname`. `name-prefix: <text>` lists only the sessions named so, `autoselect: true` preselects the first, `include-stopped: true` also offers sessions that are not running. `-i` takes `pw://<owner>/<name>`; the platform refuses the launch when the session is not there for the user, or not running. Platform of 2026-11-24 or later (`workflows/gitlab`: the GitLab to add runners to; used 2026-12-17 through `-i`, the form's list itself was not seen) |
 | `slurm-partitions` | partition dropdown; needs `resource: ${{ inputs.resource }}` |
 | `password`, `multi-dropdown`, `header` | masked string; multi-select (`options`); a label-only row (`text`) |
 | `slurm-accounts`, `slurm-qos` | dropdowns fed from the resource (`resource`, `account`, `partition`) |

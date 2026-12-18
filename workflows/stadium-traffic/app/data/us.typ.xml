@@ -1,0 +1,18 @@
+<!-- Defaults where OpenStreetMap has no lanes or maxspeed tag: suburban Illinois values. -->
+<types>
+  <type id="highway.motorway" numLanes="3" speed="26.8" priority="14" oneway="true" allow="passenger truck bus delivery hov"/>
+  <type id="highway.motorway_link" numLanes="1" speed="17.9" priority="9" oneway="true" allow="passenger truck bus delivery hov"/>
+  <type id="highway.trunk" numLanes="2" speed="22.4" priority="13" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.trunk_link" numLanes="1" speed="15.6" priority="8" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.primary" numLanes="2" speed="18.8" priority="12" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.primary_link" numLanes="1" speed="13.4" priority="7" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.secondary" numLanes="1" speed="16.5" priority="11" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.secondary_link" numLanes="1" speed="13.4" priority="6" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.tertiary" numLanes="1" speed="14.3" priority="10" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.tertiary_link" numLanes="1" speed="11.2" priority="5" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.unclassified" numLanes="1" speed="11.2" priority="4" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.residential" numLanes="1" speed="11.2" priority="3" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="highway.living_street" numLanes="1" speed="6.7" priority="2" oneway="false" allow="passenger truck bus delivery hov"/>
+  <type id="site.drive" numLanes="2" speed="8.9" priority="5" oneway="true" allow="hov"/>
+  <type id="site.gate" numLanes="2" speed="2.5" priority="5" oneway="true" allow="hov"/>
+</types>

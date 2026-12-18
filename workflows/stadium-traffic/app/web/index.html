@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stadium traffic study</title>
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Arlington Park stadium: game-day traffic</h1>
+  <span class="muted small" id="stamp"></span>
+  <button class="btn" id="theme" type="button">Theme: device</button>
+</header>
+<main>
+  <section class="filters" aria-label="Choose a scenario">
+    <label>Game <select id="scenario"></select></label>
+    <div class="seg" id="roads" role="group" aria-label="Roads"></div>
+    <div class="seg" id="phase" role="group" aria-label="Window">
+      <button type="button" data-v="arrival">Before the game</button><button type="button" data-v="departure">After the game</button>
+    </div>
+  </section>
+  <p class="lead" id="lead"></p>
+  <section class="tiles" id="tiles" aria-label="Main results"></section>
+
+  <section class="card">
+    <div class="card-head"><h2>How many cars are too many</h2></div>
+    <p class="small muted">One mark per run: how many cars want to arrive in the busiest hour, and how fast all traffic in the area still moves in its worst half hour, compared with the same day without a game.</p>
+    <div id="threshold" class="chart"></div>
+  </section>
+
+  <section class="split">
+    <div class="card map-card">
+      <div class="card-head">
+        <h2>Roads</h2>
+        <label class="small">Show <select id="layer">
+          <option value="new">Roads the game makes fail</option>
+          <option value="sgame">Speeds on game day</option>
+          <option value="sbase">Speeds on an ordinary day</option>
+          <option value="base">Roads that fail on an ordinary day</option>
+        </select></label>
+      </div>
+      <div class="map" id="mapbox"><canvas id="map" aria-label="Road map; the tables below hold the same results"></canvas>
+        <div class="zoom"><button class="btn" id="zin" type="button" aria-label="Zoom in">+</button><button class="btn" id="zout" type="button" aria-label="Zoom out">−</button><button class="btn" id="zhome" type="button">Site</button></div>
+        <div class="tip" id="tip" hidden></div>
+      </div>
+      <div class="legend" id="legend"></div>
+      <div class="time" id="timebox"><label for="slot">Time of day</label><input type="range" id="slot" min="0" step="1"><output id="slotv"></output></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Your trip</h2></div>
+      <p class="small muted">Pick a trip, or click the map twice: where you start, then where you go.</p>
+      <label class="field">Trip <select id="trip"></select></label>
+      <div id="tripout" aria-live="polite"></div>
+      <div id="tripchart" class="chart"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Everyday trips, with and without a game</h2></div>
+    <p class="small muted" id="probenote"></p>
+    <div class="scroll"><table id="probes"></table></div>
+  </section>
+
+  <section class="split even">
+    <div class="card"><div class="card-head"><h2>Cars reaching the parking lots</h2></div><p class="small muted" id="innote"></p><div id="inflow" class="chart"></div></div>
+    <div class="card"><div class="card-head"><h2>What moves the results</h2></div><p class="small muted" id="drivenote"></p><div class="scroll"><table id="drivers"></table></div></div>
+  </section>
+
+  <section class="card"><div class="card-head"><h2>Assumptions</h2></div>
+    <p class="small muted">Sampled ones change from run to run inside the range. Fixed ones are the same in every run.</p>
+    <div class="split even"><div class="scroll"><table id="sampled"></table></div><div class="scroll"><table id="fixed"></table></div></div></section>
+
+  <section class="card"><div class="card-head"><h2>How far to trust it</h2></div>
+    <div class="split even"><div><h3>Checks</h3><div class="scroll"><table id="checks"></table></div></div>
+    <div><h3>What this cannot tell you</h3><ul id="limits"></ul></div></div></section>
+
+  <section class="card"><div class="card-head"><h2>Before any simulation: cars against capacity</h2></div>
+    <p class="small muted" id="capnote"></p><div class="scroll"><table id="report"></table></div></section>
+
+  <section class="card"><details><summary>Every run</summary><div class="scroll"><table id="runs"></table></div></details>
+    <p class="small"><a href="results.csv" download>results.csv</a> · <a href="capacity.csv" download>capacity.csv</a> · <a href="study.json" download>study.json</a></p></section>
+  <footer class="small muted">A computing demonstration on public data, not an engineering study and not certified by a traffic engineer. Map data © OpenStreetMap contributors. Counts: Illinois DOT; hourly shares: FHWA; population: US Census.</footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

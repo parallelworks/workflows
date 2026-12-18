@@ -1,0 +1,34 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "endpoint": false,
+    "scheduler": true,
+    "leftover_patterns": [
+      "pw endpoints",
+      "bin/sumo",
+      "run_batch.py"
+    ],
+    "verify": {
+      "every_case_finished": "[ $(wc -l < ~/pw/jobs/$RUN_SLUG/study/site/results.csv) -eq 21 ]",
+      "two_cores_per_case": "grep -q 'simulations, 2 at a time' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-0/step_0/run.*.out",
+      "code_recorded": "grep -q '\"code\":\"https://github.com/parallelworks/workflows/tree/[0-9a-f]\\{40\\}/workflows/stadium-traffic\"' ~/pw/jobs/$RUN_SLUG/study/site/study.json",
+      "all_started_together": "t=$(grep -h '^started ' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-*/step_0/run.*.out | cut -d' ' -f2 | xargs -n1 date +%s -d | sort -n); [ $(echo \"$t\" | wc -l) -eq 20 ] && [ $(( $(echo \"$t\" | tail -n1) - $(echo \"$t\" | head -n1) )) -lt 300 ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scenarios": "monday",
+    "n_cases": 20,
+    "roads": "existing"
+  },
+  "page": {
+    "serve": false
+  },
+  "cluster": {
+    "scheduler": true,
+    "slurm": {
+      "is_enabled": true,
+      "time": "01:00:00"
+    }
+  }
+}

@@ -15,10 +15,12 @@ permissions:
   - '*'
 
 # Saved inputs, offered under "Load saved inputs" on the Execute page. None pins a resource.
-# The times were measured on a cloud cluster of 8-core nodes (c2-standard-16), up to 10 of them,
-# with SUMO and the road model already installed; a cluster's first run adds about 10 minutes.
+# The times were measured on a cloud cluster with a 16-vCPU login node and up to 10 compute
+# nodes of 8 cores, SUMO and the road model already installed (a cluster's first run adds about
+# 10 minutes), nodes started cold (about 4.5 minutes of it). A study lasts about as long as its
+# slowest case: a game day that locks up takes up to 15 minutes to simulate.
 configurations:
-  # about 12 minutes on the login node: does it work, and a first look at a Monday night
+  # 21 minutes on the login node: does it work, and a first look at a Monday night
   quick_look:
     inputs:
       study:
@@ -28,7 +30,7 @@ configurations:
       cluster:
         scheduler: false
         max_parallel: 2
-  # about 15 minutes on 10 nodes: how many cars the roads take on a Monday night
+  # 21 minutes on 10 nodes: how often a Monday night locks up, and where
   monday_night:
     inputs:
       study:
@@ -41,7 +43,8 @@ configurations:
         slurm:
           is_enabled: true
           time: '01:00:00'
-  # about 55 minutes on 10 nodes: Monday night and Sunday noon, today's roads and with the ramps
+  # about 75 minutes on 10 nodes (about 45 on 20): Monday night and Sunday noon, today's roads and
+  # with the ramps; 20 cases queued keep every node busy
   full_study:
     inputs:
       study:
@@ -50,7 +53,7 @@ configurations:
         roads: both
       cluster:
         scheduler: true
-        max_parallel: 10
+        max_parallel: 20
         slurm:
           is_enabled: true
           time: '01:00:00'
@@ -357,7 +360,7 @@ jobs:
           n_cases:
             type: number
             label: Number of cases
-            description: Each case draws one value of every assumption below. Start with 2; the busiest-hour limit needs about 20.
+            description: Each case draws one value of every assumption below. Start with 2; ranges need about 20, the busiest-hour limit about 50.
             default: 2
             min: 1
             max: 256
@@ -366,7 +369,7 @@ jobs:
               Cases are drawn by Latin hypercube, each with its own random everyday traffic. A case
               simulates, for every game, the ordinary day and the game day, before and after the
               game. Its simulations run side by side, a core each, so a case takes about as long
-              as its slowest one: 5 to 10 minutes.
+              as its slowest one: 8 to 15 minutes on a Monday night.
           roads:
             type: dropdown
             label: Roads
@@ -436,15 +439,16 @@ jobs:
           max_parallel:
             type: number
             label: Cases at a time
-            description: With the scheduler, as many as the cluster's nodes hold. On the login node, keep this times the simulations per case within its cores.
+            description: With the scheduler, the case jobs queued at once, at least as many as the nodes hold. On the login node, the cases side by side, within its cores.
             default: 2
             min: 1
             max: 256
             step: 1
             tooltip: |
-              With the scheduler, this many case jobs are queued at once and the scheduler starts
-              nodes for them; 20 one-game cases on today's roads fill 10 nodes of 8 cores. On the
-              login node, this many cases run side by side: 2 one-game cases fill 8 cores.
+              A case is 4 simulations per game on today's roads, 6 with the ramps, a core each.
+              With the scheduler, an 8-core node holds 2 one-game cases, so 20 fill 10 nodes;
+              jobs beyond what the nodes hold wait in the queue and start as cores free up. On
+              the login node, 2 one-game cases fill 8 cores; more run, but slower.
           slurm:
             type: group
             label: SLURM directives
@@ -466,7 +470,7 @@ jobs:
                 label: Walltime per case
                 description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
                 default: '01:00:00'
-                tooltip: A case takes 5 to 10 minutes with a core per simulation, longer when it has more simulations than a node has cores.
+                tooltip: A case takes 8 to 15 minutes on a Monday night with a core per simulation, longer when it has more simulations than a node has cores.
               scheduler_directives:
                 type: editor
                 label: Scheduler directives

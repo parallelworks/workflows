@@ -26,20 +26,29 @@ Pick the cluster, then **Load saved inputs**:
 
 | Saved inputs | What it runs | Where | Time |
 |---|---|---|---|
-| `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads | login node | about 12 min |
-| `monday_night` | 20 cases of a Monday night game on today's roads: the busiest hour the roads take | SLURM, 20 cases at a time | about 15 min |
-| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps | SLURM, 10 cases at a time | about 55 min |
+| `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads: does it work, a first look | login node | 21 min |
+| `monday_night` | 20 cases of a Monday night game on today's roads: how often it locks up, and where | SLURM, 20 cases at a time | 21 min |
+| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps: the busiest-hour limit | SLURM, 20 cases queued | about 75 min |
 
-The times were measured on a cloud cluster of 8-core nodes, up to 10 of them, with SUMO and
-the road model already installed; a cluster's first run adds about 10 minutes for both.
+The times were measured on a cloud cluster with a 16-vCPU login node and up to 10 compute
+nodes of 8 cores, with SUMO and the road model already installed (a cluster's first run adds
+about 10 minutes) and the nodes started cold (about 4.5 minutes of each SLURM time). A study
+lasts about as long as its slowest case, and a game day that locks up takes up to 15 minutes
+to simulate on its core.
+
+The full study is bound by its total work, about 70 core-minutes per case, so it is the one
+that more nodes speed up: replaying its measured simulation times gives 76 minutes on 10
+nodes and 47 on 20. Its measured run took 90 minutes, 20 of them lost when five nodes
+restarted mid-run and SLURM ran their cases again; its results matched an earlier run cell
+for cell.
 
 ### How the cases run in parallel
 
-A **case** is one draw of the uncertain assumptions. For each game it simulates four
-evenings: the ordinary day and the game day, before and after the game (six with the
-ramps, which add a game day of their own). These simulations do not depend on each other, so
-they run side by side, one core each, and a case takes about as long as its slowest one, 5
-to 10 minutes.
+A **case** is one draw of the uncertain assumptions. For each game it makes four
+simulations: the ordinary day and the game day, each before and after the game (six with
+the ramps, which add a game day of their own). They do not depend on each other, so they run
+side by side, one core each, and a case takes about as long as its slowest one: 8 to 15
+minutes on a Monday night, where the game-day arrival is the longest.
 
 - **On the login node** (Submit cases to the scheduler off), *Cases at a time* cases run side
   by side. Keep *Cases at a time* × simulations per case within the node's cores: 2 one-game
@@ -48,8 +57,9 @@ to 10 minutes.
   `--nodes=1 --ntasks=1 --cpus-per-task=<its simulations>`, at most a node's cores. The
   scheduler packs the jobs onto nodes: an 8-core node runs 2 one-game cases at once, or 1
   case of two games with both road networks (12 simulations, the last 4 as cores free up).
-  *Cases at a time* is how many jobs are queued at once; set it to what the cluster's nodes
-  hold (20 one-game cases on 10 nodes) and the rest wait their turn.
+  *Cases at a time* is how many jobs are queued at once: at least what the cluster's nodes
+  hold (20 one-game cases on 10 nodes); the jobs beyond that wait in the queue and start as
+  cores free up.
 
 The preprocessing log says how many cores each case asks for, and warns when the cases set
 to run at a time would overload the login node.
@@ -57,13 +67,13 @@ to run at a time would overload the login node.
 | Field | What it does |
 |---|---|
 | Games to simulate | Monday night, Sunday noon, both, or all four kickoffs; every case runs in each |
-| Number of cases | Cases of the sampled assumptions; about 20 for the busiest-hour limit, 12 at least for the table of what moves the results |
+| Number of cases | Cases of the sampled assumptions; about 20 for ranges and the table of what moves the results, about 50 for the busiest-hour limit (with 20, most runs lock up and too few hold to place it) |
 | Roads | Today's roads, or also with two-lane direct ramps between IL-53 and the lots (an illustration, not a proposal) |
 | Uncertain assumptions | `name lowest highest`, one per line; names from `app/config.json` → `parameters`; a misspelled one stops the run in its first step |
 | Results page | Serves the page as the endpoint `stadium-traffic-<run slug>` |
 | Submit cases to the scheduler | One SLURM (or PBS) job per case; off runs the cases on the login node |
 | Cases at a time | Jobs queued at once with the scheduler; cases side by side on the login node |
-| Walltime per case | A case takes 5 to 10 minutes with a core per simulation, longer when it has more simulations than a node has cores |
+| Walltime per case | A case takes 8 to 15 minutes on a Monday night with a core per simulation, longer when it has more simulations than a node has cores |
 | Software → Install directory | Where SUMO (`venv-<hash>`) and the built road model (`model-<hash>`) are kept and reused; a new version of either adds a directory next to the old one, which can be deleted by hand |
 
 Start small and look at the page before scaling up. `How far to trust it` on the page must

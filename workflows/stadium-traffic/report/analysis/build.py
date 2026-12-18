@@ -6,7 +6,7 @@
     python build.py --numbers  only prints every value the template can use
 
 Every number in the report is a {{placeholder}} in report.template.md, filled here from the
-files in ../data/<run>/: study.json and results.csv as each run's results job wrote them,
+files in ../data/run-<n>/: study.json and results.csv as each run's results job wrote them,
 assumptions.txt as the run was given it, and roads.npz with roads.json, which roads.py made on
 the cluster from the run's road files. fetch.sh copied them. Links to the code point at the
 commit the runs recorded in study.json under "code"; their line numbers are looked up in the
@@ -24,9 +24,9 @@ DATA = os.path.join(REPORT, "data")
 sys.path.insert(0, HERE)
 import figures as F
 
-RUNS = {"mc": "stadium-traffic-00005", "sweep": "stadium-traffic-00006",
-        "public": "stadium-traffic-00007", "full": "stadium-traffic-00008"}
-EARLIER = "stadium-traffic-00002"   # the same seed as the Monte Carlo, run before: only its results.csv, for the repeatability check
+# the report's workflow runs, by number: their files are in ../data/run-<n>/
+RUNS = {"mc": 1, "sweep": 2, "full": 3, "public": 4}
+EARLIER = "run-1-earlier"   # an earlier run with run 1's seed: only its results.csv, for the repeatability check
 GAMES = {"monday_night": "Monday night, 7:15 PM", "thursday_night": "Thursday night, 7:15 PM",
          "sunday_noon": "Sunday, noon", "sunday_late": "Sunday, 3:25 PM"}
 SHORT = {"monday_night": "Monday night", "thursday_night": "Thursday night", "sunday_noon": "Sunday noon", "sunday_late": "Sunday 3:25 PM"}
@@ -51,7 +51,7 @@ STATED = [("app/simulate.py", "lo, hi = -0.25, 4.5"),                         # 
 
 
 def load(run):
-    d = f"{DATA}/{RUNS[run]}"
+    d = f"{DATA}/run-{RUNS[run]}"
     s = json.load(open(f"{d}/study.json"))
     s["table"] = list(csv.DictReader(open(f"{d}/results.csv")))
     s["road_counts"] = np.load(f"{d}/roads.npz")
@@ -168,6 +168,8 @@ def links(code):
         "network": u("app/network.py"), "background": u("app/background.py"), "signals": u("app/signals.py"),
         "metrics": u("app/metrics.py"), "capacity": u("app/capacity.py"), "benchmark": u("app/benchmark.py"),
         "collect": u("app/collect.py"), "yaml": u("yamls/general.yaml"), "readme": u("README.md"),
+        # the workflow as it is now, not at the commit: where a reader finds it
+        "workflow": f"https://github.com/{code.repo}/tree/canary/{code.path}",
         "report_streets": u("app/data/report_streets.csv"),
         "base_net": u("app/network.py", "def base_net"), "continuity": u("app/network.py", "def continuity"),
         "stage_site": u("app/network.py", "def stage_site"), "match_counts": u("app/network.py", "def match_counts"),
@@ -324,10 +326,10 @@ def numbers():
     # ---- the runs
     for k, s in S.items():
         if s["code"] != mc["code"]:
-            raise SystemExit(f"{RUNS[k]} used another commit: {s['code']}")
+            raise SystemExit(f"workflow run {RUNS[k]} used another commit: {s['code']}")
         if len(s["table"]) != s["expected"] or s["units"] != len(s["rows"]):
-            raise SystemExit(f"{RUNS[k]}: {len(s['table'])} of {s['expected']} game days finished")
-        N[f"run.{k}"], N[f"made.{k}"] = s["run"], s["made"].replace(" UTC", "")
+            raise SystemExit(f"workflow run {RUNS[k]}: {len(s['table'])} of {s['expected']} game days finished")
+        N[f"run.{k}"], N[f"n.{k}"], N[f"made.{k}"] = f"workflow run {RUNS[k]}", RUNS[k], s["made"].replace(" UTC", "")
         N[f"kept.{k}"], N[f"expected.{k}"] = s["units"], s["expected"]
         N[f"cases.{k}"] = len({r["case"] for r in s["table"]})
     N["sha"], N["commit"] = code.sha[:7], f"https://github.com/{code.repo}/commit/{code.sha}"
@@ -373,8 +375,8 @@ def numbers():
     # the same seed in an earlier run of the workflow
     old = {(r["case"], r["scenario"], r["roads"]): r for r in csv.DictReader(open(f"{DATA}/{EARLIER}/results.csv"))}
     new = {(r["case"], r["scenario"], r["roads"]): r for r in mc["table"]}
-    N["check.repeat"] = (f"{sum(new.get(k) == r for k, r in old.items())} of the {len(old)} Monday-night and Sunday-noon game days of `{mc['run']}` equal, in every "
-                         f"column of `results.csv`, those of the earlier run `{EARLIER}`: the same seed and model code, another layout of the jobs")
+    N["check.repeat"] = (f"{sum(new.get(k) == r for k, r in old.items())} of the {len(old)} Monday-night and Sunday-noon game days of workflow run 1 equal, in every "
+                         f"column of `results.csv`, those of an earlier run with the same seed and model code and another layout of the jobs")
 
     # ---- the capacity screen, the same in every run: it uses the central assumptions
     cap = mc["capacity"]

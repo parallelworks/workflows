@@ -1,12 +1,12 @@
 #!/bin/bash
-# Copies what the report uses from a run's job directory on the cluster into ../data/<run>/:
+# Copies what the report uses from a run's job directory on the cluster into ../data/<folder>/:
 # study.json and results.csv as the run wrote them, the assumptions it was given, and the road
 # summary roads.py makes there. Run once per run, with pw signed in as the runs' owner:
-#   fetch.sh <cluster, as pw ssh takes it> <run slug, e.g. stadium-traffic-00005>
+#   fetch.sh <cluster, as pw ssh takes it> <run slug, e.g. stadium-traffic-00005> <folder, e.g. run-1>
 set -e -o pipefail
-cluster="$1"; run="$2"
+cluster="$1"; run="$2"; folder="$3"
 here="$(cd "$(dirname "$0")" && pwd)"
-out="${here}/../data/${run}"
+out="${here}/../data/${folder}"
 job="pw/jobs/${run%-*}/${run##*-}"
 mkdir -p "${out}"
 pw ssh "${cluster}" "mkdir -p report-analysis && cat > report-analysis/roads.py" < "${here}/roads.py"

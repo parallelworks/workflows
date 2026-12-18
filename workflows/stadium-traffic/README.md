@@ -154,8 +154,8 @@ rest.
 
 ## Report
 
-`report/` is the technical report of December 2026 on runs `stadium-traffic-00005` to `-00008`,
-in Markdown and PDF, with the files of those runs it was built from (`report/data/`) and the
+`report/` is the technical report of December 2026 on four runs of this workflow, in Markdown
+and PDF, with the files of those runs it was built from (`report/data/`) and the
 scripts that build it (`report/analysis/`): `build.py` fills every number of
 `report.template.md` from the data and draws the figures. Its links to the code point at the
 commit the runs used, `acae9e2`.

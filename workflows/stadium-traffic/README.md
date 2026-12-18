@@ -28,7 +28,7 @@ Pick the cluster, then **Load saved inputs**:
 |---|---|---|---|
 | `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads, on the login node: does it work, a first look | 4 | 21 min |
 | `monday_night` | 20 cases of a Monday night game on today's roads: how often it locks up, and where | 40: 5 nodes of 8 | 24 min |
-| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps: the busiest-hour limit | 384: 48 nodes of 8 | about 30 min; about 80 on 10 nodes (estimated) |
+| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps: the busiest-hour limit | 384: 48 nodes of 8 | about 30 min; 35 on 40 nodes, 80 on 10 (estimated) |
 
 **How long a study takes.** A case takes about as long as its slowest simulation. With
 enough cores to run every case at once, the study takes about as long as its slowest case,

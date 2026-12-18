@@ -26,9 +26,9 @@ Pick the cluster, then **Load saved inputs**:
 
 | Saved inputs | What it runs | Cores to run every case at once | Time |
 |---|---|---|---|
-| `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads, on the login node: does it work, a first look | 4 | 10 to 25 min |
-| `monday_night` | 20 cases of a Monday night game on today's roads: how often it locks up, and where | 40: 5 nodes of 8 | 25 to 30 min |
-| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps: the busiest-hour limit | 384: 48 nodes of 8 | about 30 min; about 80 on 10 nodes |
+| `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads, on the login node: does it work, a first look | 4 | 21 min |
+| `monday_night` | 20 cases of a Monday night game on today's roads: how often it locks up, and where | 40: 5 nodes of 8 | 24 min |
+| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps: the busiest-hour limit | 384: 48 nodes of 8 | about 30 min; about 80 on 10 nodes (estimated) |
 
 **How long a study takes.** A case takes about as long as its slowest simulation. With
 enough cores to run every case at once, the study takes about as long as its slowest case,
@@ -48,7 +48,9 @@ cluster runs at once, plus the same 6 minutes.
 These come from the measured time of every simulation of a 48-case full study, on nodes of
 8 cores, replayed for each layout. A Monday night case is slow when the game-day traffic
 locks up: the 40 that locked up took 7 to 24 minutes, the 8 that held 7 to 9.5. Which cases a
-study draws therefore sets its time; 20 cases drawn with the default seed take at most 15.
+study draws therefore sets its time; 20 cases drawn with the default seed take 9 to 16. The
+first two times above were measured on that cluster; the full study's is replayed from its
+simulations' measured times.
 
 ### How the cases run in parallel
 

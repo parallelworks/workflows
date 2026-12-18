@@ -20,7 +20,7 @@ permissions:
 # slowest case plus about 6 minutes: setup, starting the nodes (4.5) and the results. A cluster's
 # first run adds about 10 minutes of installs.
 configurations:
-  # 10 to 25 minutes: both cases side by side on the login node, 2 cores each
+  # 21 minutes measured (10 to 25 by the draw): both cases side by side on the login node
   quick_look:
     inputs:
       study:
@@ -29,7 +29,7 @@ configurations:
         roads: existing
       cluster:
         scheduler: false
-  # 25 to 30 minutes with 40 cores (5 nodes of 8) for the 20 cases: how often a Monday night
+  # 24 minutes measured on 40 cores (5 nodes of 8) for the 20 cases: how often a Monday night
   # locks up, and where
   monday_night:
     inputs:
@@ -42,7 +42,7 @@ configurations:
         slurm:
           is_enabled: true
           time: '01:00:00'
-  # about 30 minutes with 384 cores (48 nodes of 8) for the 48 cases, about 80 on 10 nodes: Monday
+  # estimated: about 30 minutes on 384 cores (48 nodes of 8), about 80 on 10 nodes: Monday
   # night and Sunday noon, today's roads and with the ramps; the busiest-hour limit. A case needs
   # 6 cores at full speed; 8 gives it a whole node and makes the middle case faster
   full_study:

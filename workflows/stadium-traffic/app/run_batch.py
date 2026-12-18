@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Run this worker's share of the study, a few cases at a time on the node's cores.
+"""Run cases of the study, every simulation on a core of its own.
 
-A unit is one case (sampled assumptions) in one scenario: an ordinary day, and the same day with
-a game on each road network, before and after the game. What is already done is skipped, so a
-worker started again on the same study (run_batch.py by hand) continues where it stopped."""
-import argparse, glob, json, os, re, shutil, sys, time, traceback
+A case is one draw of the assumptions. For each game it simulates the ordinary day, and the same
+day with the game on each road network, before and after the game: 2 + 2 x networks simulations
+per game. They do not depend on each other, so they run side by side, longest first, and a case
+takes about as long as its slowest simulation. A run (one game on one road network) is written as
+soon as its four simulations are done; runs already written are skipped, so a case started again
+continues where it stopped."""
+import argparse, glob, json, os, pickle, re, shutil, sys, time, traceback
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import numpy as np
 
 MODELS = {}
+PHASES = ("arrival", "departure")
 
 
 def read_params(path):
@@ -24,9 +28,12 @@ def read_params(path):
     return p
 
 
-def units(study, scenarios):
-    cases = sorted(glob.glob(f"{study}/cases/case_*"), key=lambda d: int(d.rsplit("_", 1)[1]))
-    return [(d, s) for d in cases for s in scenarios]
+def number(case_dir):
+    return int(case_dir.rsplit("_", 1)[1])
+
+
+def all_cases(study):
+    return sorted(glob.glob(f"{study}/cases/case_*"), key=number)
 
 
 def model(net, name):
@@ -36,40 +43,54 @@ def model(net, name):
     return MODELS[name]
 
 
-def run_unit(job):
-    """One case in one scenario: the ordinary day once, the game day on each road network."""
-    case_dir, scenario, roads, net, seed, scratch = job
+def simulate_one(job):
+    """One simulation (roads None: the ordinary day); its measures go to a file in scratch."""
+    case_dir, scenario, roads, phase, net, seed, scratch = job
     import common as C
-    import metrics
     import simulate
-    j = int(case_dir.rsplit("_", 1)[1])
-    roads = [r for r in roads if not os.path.exists(f"{case_dir}/{scenario}.{r}.json")]
-    if not roads:
-        return j, scenario, 0.0, "done before"
-    t = time.time()
-    case = read_params(f"{case_dir}/params.in")
-    sc = C.CFG["scenarios"][scenario]
-    work = f"{scratch}/{j}.{scenario}.{os.getpid()}"
-    today = model(net, "existing")
+    j, t = number(case_dir), time.time()
+    tag = f"{j}.{scenario}.{roads or 'ordinary'}.{phase}"
+    work = f"{scratch}/{tag}"
     try:
-        base = {p: simulate.run_phase(today, sc, case, p, False, seed + j, f"{work}/base") for p in ("arrival", "departure")}
-        for r in roads:
-            m, t1 = model(net, r), time.time()
-            res, road = {"case": j, "scenario": scenario, "roads": r, "params": case, "seed": seed + j}, {}
-            for p in ("arrival", "departure"):
-                day = base[p] if m is today else onto(today.g, m.g, base[p])
-                res[p], v = metrics.pair(m.g, sc, p, day, simulate.run_phase(m, sc, case, p, True, seed + j, f"{work}/{r}"))
-                road.update({f"{p}_{k}": x for k, x in v.items()})
-            out = f"{case_dir}/{scenario}.{r}"
-            np.savez_compressed(f"{out}.tmp.npz", ids=np.array(m.g.ids), **road)
-            os.replace(f"{out}.tmp.npz", f"{out}.npz")
-            res["seconds"] = round(time.time() - t1)
-            with open(f"{out}.json.tmp", "w") as f:
-                json.dump(res, f)
-            os.replace(f"{out}.json.tmp", f"{out}.json")
+        d = simulate.run_phase(model(net, roads or "existing"), C.CFG["scenarios"][scenario],
+                               read_params(f"{case_dir}/params.in"), phase, roads is not None, seed + j, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    return j, scenario, time.time() - t, "ok"
+    out = f"{scratch}/{tag}.pkl"
+    with open(f"{out}.tmp", "wb") as f:
+        pickle.dump(d, f, protocol=5)
+    os.replace(f"{out}.tmp", out)
+    return out, time.time() - t
+
+
+def write_run(case_dir, scenario, roads, net, seed, sims, seconds):
+    """Pairs the game day with the ordinary day and writes <scenario>.<roads>.json and .npz."""
+    import common as C
+    import graph
+    import metrics
+    graphs = MODELS.setdefault("graphs", {})
+    for r in {"existing", roads}:
+        if r not in graphs:
+            graphs[r] = graph.load(net, r)
+    today, g = graphs["existing"], graphs[roads]
+    sc = C.CFG["scenarios"][scenario]
+    j = number(case_dir)
+    res = {"case": j, "scenario": scenario, "roads": roads, "params": read_params(f"{case_dir}/params.in"),
+           "seed": seed + j}
+    road = {}
+    for p in PHASES:
+        base = pickle.load(open(sims[(case_dir, scenario, None, p)], "rb"))
+        day = base if roads == "existing" else onto(today, g, base)
+        game = pickle.load(open(sims[(case_dir, scenario, roads, p)], "rb"))
+        res[p], v = metrics.pair(g, sc, p, day, game)
+        road.update({f"{p}_{k}": x for k, x in v.items()})
+    out = f"{case_dir}/{scenario}.{roads}"
+    np.savez_compressed(f"{out}.tmp.npz", ids=np.array(g.ids), **road)
+    os.replace(f"{out}.tmp.npz", f"{out}.npz")
+    res["seconds"] = round(seconds)
+    with open(f"{out}.json.tmp", "w") as f:
+        json.dump(res, f)
+    os.replace(f"{out}.json.tmp", f"{out}.json")
 
 
 def onto(g0, g1, d):
@@ -82,15 +103,28 @@ def onto(g0, g1, d):
     return out
 
 
+def physical_cores():
+    if os.environ.get("SLURM_CPUS_PER_TASK"):
+        return int(os.environ["SLURM_CPUS_PER_TASK"])
+    if os.environ.get("NCPUS"):
+        return int(os.environ["NCPUS"])
+    cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 2)
+    try:
+        sib = open("/sys/devices/system/cpu/cpu0/topology/thread_siblings_list").read().strip()
+        threads = sum(int(b) - int(a) + 1 if b else 1 for a, _, b in (x.partition("-") for x in sib.split(",")))
+    except (OSError, ValueError):
+        threads = 1
+    return max(1, cpus // threads)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--study", required=True)
     ap.add_argument("--net", required=True)
     ap.add_argument("--scenarios", required=True)
     ap.add_argument("--roads", required=True)
-    ap.add_argument("--worker", type=int, default=1)
-    ap.add_argument("--workers", type=int, default=1)
-    ap.add_argument("--procs", type=int, default=0)
+    ap.add_argument("--case", type=int, default=0, help="run this case only; 0 runs every case")
+    ap.add_argument("--procs", type=int, default=0, help="simulations at a time; 0: one per core")
     ap.add_argument("--seed", type=int, default=1000)
     ap.add_argument("--check", action="store_true", help="validate the inputs and stop")
     a = ap.parse_args()
@@ -102,38 +136,54 @@ def main():
     if bad or not scen or not roads:
         sys.exit(f"::error::unknown scenario or road network: {' '.join(bad) or '(none given)'}; "
                  f"scenarios are {', '.join(C.CFG['scenarios'])}; networks are existing, ramps")
-    todo = units(a.study, scen)
-    for d in {d for d, _ in todo}:
+    cases = all_cases(a.study)
+    for d in cases:
         read_params(f"{d}/params.in")
+    per_case = len(scen) * len(PHASES) * (1 + len(roads))
     if a.check:
-        print(f"{len(todo) * len(roads)} runs: {len(todo) // len(scen)} cases x {len(scen)} scenarios x {len(roads)} road networks")
+        print(f"{len(cases) * len(scen) * len(roads)} runs: {len(cases)} cases x {len(scen)} games x {len(roads)} road networks, "
+              f"{per_case} simulations per case")
         return
-    mine = todo[a.worker - 1::a.workers]
-    cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 2)
-    try:
-        sib = open("/sys/devices/system/cpu/cpu0/topology/thread_siblings_list").read().strip()
-        threads = sum(int(b) - int(a) + 1 if b else 1 for a, _, b in (x.partition("-") for x in sib.split(",")))
-    except (OSError, ValueError):
-        threads = 1
-    procs = a.procs or max(1, cpus // threads)
-    scratch = os.environ.get("TRAFFIC_SCRATCH") or f"{a.study}/scratch"
+    if a.case:
+        cases = [d for d in cases if number(d) == a.case]
+        if not cases:
+            sys.exit(f"::error::no case {a.case} in {a.study}/cases")
+    runs = [(d, s, r) for d in cases for s in scen for r in roads if not os.path.exists(f"{d}/{s}.{r}.json")]
+    need = {(d, s, x, p) for d, s, r in runs for x in (None, r) for p in PHASES}
+    # the arrivals take five times as long as the departures, the game days longer than the ordinary ones
+    todo = sorted(need, key=lambda k: (k[3] != "arrival", k[2] is None, number(k[0])))
+    procs = max(1, min(a.procs or physical_cores(), len(todo) or 1))
+    scratch = os.environ.get("TRAFFIC_SCRATCH") or f"{a.study}/scratch/{os.getpid()}"
     os.makedirs(scratch, exist_ok=True)
-    print(f"worker {a.worker}/{a.workers}: {len(mine)} cases x games, {procs} at a time on {os.uname().nodename}", flush=True)
-    failed = 0
-    with ProcessPoolExecutor(procs, max_tasks_per_child=None) as ex:
-        fs = {ex.submit(run_unit, (d, s, roads, a.net, a.seed, scratch)): (d, s) for d, s in mine}
-        for k, f in enumerate(as_completed(fs), 1):
-            d, s = fs[f]
+    print(f"{len(cases)} case(s): {len(runs)} runs to make from {len(todo)} simulations, {procs} at a time "
+          f"on {os.uname().nodename}"
+          + (f" ({len(os.sched_getaffinity(0))} CPUs allowed)" if hasattr(os, "sched_getaffinity") else ""), flush=True)
+    done, took, failed, written = {}, {}, set(), 0
+    with ProcessPoolExecutor(procs) as ex:
+        fs = {ex.submit(simulate_one, (*k, a.net, a.seed, scratch)): k for k in todo}
+        for n, f in enumerate(as_completed(fs), 1):
+            k = fs[f]
+            name = f"case {number(k[0])} {k[1]} {k[2] or 'ordinary day'} {k[3]}"
             try:
-                j, name, sec, what = f.result()
-                print(f"[{k}/{len(mine)}] case {j} {name}: {what}, {sec:.0f} s", flush=True)
+                done[k], took[k] = f.result()
+                print(f"[{n}/{len(todo)}] {name}: {took[k]:.0f} s", flush=True)
             except Exception:
-                failed += 1
-                print(f"[{k}/{len(mine)}] {os.path.basename(d)} {s} FAILED\n{traceback.format_exc()}", flush=True)
-    if failed == len(mine) and mine:
-        sys.exit(f"::error::all {failed} cases of worker {a.worker} failed")
+                failed.add(k)
+                print(f"[{n}/{len(todo)}] {name} FAILED\n{traceback.format_exc()}", flush=True)
+                continue
+            for d, s, r in runs:
+                parts = [(d, s, x, p) for x in (None, r) for p in PHASES]
+                if k in parts and all(x in done for x in parts):
+                    try:
+                        write_run(d, s, r, a.net, a.seed, done, sum(took[(d, s, r, p)] for p in PHASES))
+                        written += 1
+                        print(f"case {number(d)} {s} on {r} roads: written", flush=True)
+                    except Exception:
+                        failed.add((d, s, r, "pair"))
+                        print(f"case {number(d)} {s} on {r} roads: pairing FAILED\n{traceback.format_exc()}", flush=True)
+    shutil.rmtree(scratch, ignore_errors=True)
     if failed:
-        print(f"::warning::{failed} of {len(mine)} cases failed on worker {a.worker}")
+        sys.exit(f"::error::{len(runs) - written} of {len(runs)} runs were not written: {len(failed)} step(s) failed, above")
 
 
 if __name__ == "__main__":

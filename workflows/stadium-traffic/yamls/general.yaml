@@ -8,54 +8,66 @@
 #
 #  preprocessing   installs SUMO, builds the calibrated road model (both once per cluster), checks
 #                  the simulator against the Highway Capacity Manual, samples the cases
-#  workers         matrix: each is one job that runs its share of the cases on a node's cores
+#  cases           matrix: one job per case, its simulations side by side, a core each
 #  results         if: always() - the table and the page's files, from what finished
 #  page            the page as an endpoint, unless the run was canceled
 permissions:
   - '*'
 
+# Saved inputs, offered under "Load saved inputs" on the Execute page. None pins a resource.
+# The times were measured on a cloud cluster of 8-core nodes (c2-standard-16), up to 10 of them,
+# with SUMO and the road model already installed; a cluster's first run adds about 10 minutes.
 configurations:
-  proof_of_concept:
+  # about 12 minutes on the login node: does it work, and a first look at a Monday night
+  quick_look:
     inputs:
       study:
         scenarios: monday
         n_cases: 2
         roads: existing
-      workers:
-        jobs: 1
+      cluster:
+        scheduler: false
+        max_parallel: 2
+  # about 15 minutes on 10 nodes: how many cars the roads take on a Monday night
+  monday_night:
+    inputs:
+      study:
+        scenarios: monday
+        n_cases: 20
+        roads: existing
+      cluster:
+        scheduler: true
+        max_parallel: 20
+        slurm:
+          is_enabled: true
+          time: '01:00:00'
+  # about 55 minutes on 10 nodes: Monday night and Sunday noon, today's roads and with the ramps
   full_study:
     inputs:
       study:
         scenarios: monday_sunday
         n_cases: 48
         roads: both
-      workers:
-        jobs: 10
-        procs: 12
       cluster:
         scheduler: true
+        max_parallel: 10
         slurm:
-          time: '06:00:00'
+          is_enabled: true
+          time: '01:00:00'
 
 jobs:
   preprocessing:
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
-      # - name: Checkout            # replaces the next step once the workflow is merged
-      #   uses: parallelworks/checkout
-      #   with:
-      #     repo: https://github.com/parallelworks/workflows.git
-      #     branch: canary
-      #     sparse_checkout:
-      #       - workflows/stadium-traffic/app
-      - name: Copy the Staged Files (Stands in for the Checkout)
-        run: |
-          set -e -o pipefail
-          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
-          # not on GitHub yet: the files wait in the launching user's workspace
-          pw ssh workspace 'tar -C ~/pw/dev/stadium-traffic -czf - workflows/stadium-traffic/app' | tar -xzf -
-          ls workflows/stadium-traffic/app
+      # the stadium-traffic branch until it is merged into canary
+      - name: Checkout the Stadium Traffic App
+        uses: parallelworks/checkout
+        with:
+          repo: https://github.com/parallelworks/workflows.git
+          branch: stadium-traffic
+          sparse_checkout:
+            - workflows/stadium-traffic/app
       - name: Create Inputs
         run: |
           set -e -x
@@ -71,14 +83,32 @@ jobs:
             both) roads="existing,ramps" ;;
             *) echo "::error::unknown choice of roads '${{ inputs.study.roads }}'"; exit 1 ;;
           esac
-          for v in "Number of cases=${{ inputs.study.n_cases }}" "Jobs=${{ inputs.workers.jobs }}" "Random seed=${{ inputs.study.seed }}"; do
+          for v in "Number of cases=${{ inputs.study.n_cases }}" "Cases at a time=${{ inputs.cluster.max_parallel }}" "Random seed=${{ inputs.study.seed }}"; do
             if ! [[ "${v#*=}" =~ ^[0-9]+$ ]] || [ "${v#*=}" -lt 1 ]; then
               echo "::error::${v%%=*} must be a positive whole number, got '${v#*=}'"; exit 1
             fi
           done
-          if [ "${{ inputs.workers.jobs }}" -gt 1 ] && [ "${{ inputs.cluster.scheduler }}" != "true" ]; then
-            echo "::error::${{ inputs.workers.jobs }} jobs on the login node would run side by side on it: use 1 job, or submit to the scheduler"; exit 1
+          # every game of a case is an ordinary day and a game day per road network, before and after it
+          games=$(tr ',' '\n' <<< "${scenarios}" | grep -c .)
+          networks=$(tr ',' '\n' <<< "${roads}" | grep -c .)
+          sims=$(( games * 2 * (1 + networks) ))
+          cores=${sims}
+          if [ "${{ inputs.cluster.scheduler }}" = "true" ]; then
+            partition="${{ inputs.cluster.slurm.partition }}"
+            case "${partition}" in undefined) partition="" ;; esac
+            if [ "${{ inputs.resource.schedulerType }}" = "slurm" ] && command -v sinfo >/dev/null 2>&1; then
+              node=$(sinfo -h -o %c ${partition:+-p "${partition}"} | sort -n | head -n 1)
+              if [[ "${node}" =~ ^[0-9]+$ ]] && [ "${node}" -lt "${cores}" ]; then cores=${node}; fi
+            fi
+            echo "::notice::each case is one scheduler job of ${cores} cores for its ${sims} simulations; ${{ inputs.cluster.max_parallel }} cases at a time"
+          else
+            have=$(lscpu -p=socket,core 2>/dev/null | grep -v '^#' | sort -u | wc -l)
+            if [ "${have}" -gt 0 ] && [ $(( ${{ inputs.cluster.max_parallel }} * sims )) -gt "${have}" ]; then
+              echo "::warning::${{ inputs.cluster.max_parallel }} cases at a time x ${sims} simulations each exceed the login node's ${have} cores: every simulation will run slower. Lower Cases at a time to $(( have / sims > 0 ? have / sims : 1 )), or submit the cases to the scheduler"
+            fi
+            echo "::notice::the cases run on the login node, ${{ inputs.cluster.max_parallel }} at a time, each with ${sims} simulations side by side"
           fi
+          echo "CORES=${cores}" | tee -a $OUTPUTS
           # every assumption name is checked here, before anything is installed or built
           cat > assumptions.txt <<'PW_ASSUMPTIONS_EOF'
           ${{ inputs.study.assumptions }}
@@ -98,9 +128,7 @@ jobs:
               if lo > hi:
                   sys.exit(f"::error::line {n}: the lowest value of {w[0]} is above the highest")
           PW_CHECK_EOF
-          procs="${{ inputs.workers.procs }}"
-          case "${procs}" in ''|undefined) procs=0 ;; esac
-          mkdir -p study/workers
+          mkdir -p study/jobs
           cat > inputs.sh <<EOF
           export service_parent_install_dir="${{ inputs.software.install_dir }}"
           export app_dir="${PWD}/workflows/stadium-traffic/app"
@@ -109,8 +137,6 @@ jobs:
           export study_scenarios="${scenarios}"
           export study_roads="${roads}"
           export study_seed="${{ inputs.study.seed }}"
-          export study_jobs="${{ inputs.workers.jobs }}"
-          export study_procs="${procs}"
           EOF
           sed -i '/=""$/d; /="undefined"$/d' inputs.sh
           cat inputs.sh
@@ -147,34 +173,37 @@ jobs:
             variables: ${{ inputs.study.assumptions }}
             cases_dir: ${PW_PARENT_JOB_DIR}/study/cases
       # every name and value is checked before a node is asked for
-      - name: Check the Study and Write the Job Scripts
+      - name: Check the Study and Write the Case Scripts
         run: |
           set -e -o pipefail -x
           source inputs.sh; source "${study_env}"
           python "${app_dir}/run_batch.py" --study "${study_dir}" --net "${model_dir}" \
             --scenarios "${study_scenarios}" --roads "${study_roads}" --check | tee check.txt
-          for w in $(seq "${study_jobs}"); do
-            { cat inputs.sh; echo "worker=${w}"; cat "${app_dir}/worker.sh"; } > "study/workers/worker_${w}.sh"
+          for c in $(seq "${{ inputs.study.n_cases }}"); do
+            rm -f "study/jobs/case_${c}.exit"
+            { cat inputs.sh; echo "case=${c}"; cat "${app_dir}/case.sh"; } > "study/jobs/case_${c}.sh"
           done
-          echo "::notice::$(cat check.txt), on ${study_jobs} job(s)"
+          echo "::notice::$(cat check.txt)"
 
-  workers:
+  # one slot per case; max-parallel is the form's Cases at a time
+  cases:
     needs: [preprocessing]
     strategy:
       fail-fast: false
+      max-parallel: ${{ inputs.cluster.max_parallel }}
       matrix:
-        job_id: ${{ 1 range inputs.workers.jobs + 1 }}
+        job_id: ${{ 1 range inputs.study.n_cases + 1 }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
-      - name: Simulate
+      - name: Simulate the Case
         uses: github/parallelworks/workflows@canary
         with:
           $yaml: workflows/script_submitter/v3.6/general.yaml
           resource: ${{ inputs.resource }}
           shebang: '#!/bin/bash'
           use_existing_script: true
-          script_path: ${PW_PARENT_JOB_DIR}/study/workers/worker_${{ matrix.job_id }}.sh
+          script_path: ${PW_PARENT_JOB_DIR}/study/jobs/case_${{ matrix.job_id }}.sh
           define_cleanup_script: false
           scheduler: ${{ inputs.cluster.scheduler }}
           use_scheduler_agent: false
@@ -185,29 +214,30 @@ jobs:
             time: ${{ inputs.cluster.slurm.time }}
             scheduler_directives: |
               #SBATCH --nodes=1
-              #SBATCH --exclusive
+              #SBATCH --ntasks=1
+              #SBATCH --cpus-per-task=${{ needs.preprocessing.outputs.CORES }}
               ${{ inputs.cluster.slurm.scheduler_directives }}
           pbs:
             is_enabled: ${{ inputs.cluster.pbs.is_enabled }}
             scheduler_directives: |
-              #PBS -l place=excl
+              #PBS -l select=1:ncpus=${{ needs.preprocessing.outputs.CORES }}
               ${{ inputs.cluster.pbs.scheduler_directives }}
       # the submitter never forwards the script's exit status
-      - name: Check the Worker
+      - name: Check the Case
         run: |
-          f="${PW_PARENT_JOB_DIR%/}/study/workers/worker_${{ matrix.job_id }}.exit"
+          f="${PW_PARENT_JOB_DIR%/}/study/jobs/case_${{ matrix.job_id }}.exit"
           if [ ! -f "${f}" ]; then
-            echo "::error::worker ${{ matrix.job_id }} did not run to its end (killed, walltime, lost node); its finished cases are kept"
+            echo "::error::case ${{ matrix.job_id }} did not run to its end (killed, walltime, lost node); the runs it finished are kept"
             exit 1
           fi
           if [ "$(cat "${f}")" != 0 ]; then
-            echo "::error::worker ${{ matrix.job_id }} exited with status $(cat "${f}")"
+            echo "::error::case ${{ matrix.job_id }} exited with status $(cat "${f}"): read its log"
             exit 1
           fi
 
   # fixed paths, not outputs: a canceled job publishes none
   results:
-    needs: [preprocessing, workers]
+    needs: [preprocessing, cases]
     if: ${{ always() }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
@@ -227,13 +257,13 @@ jobs:
             --site "${study_dir}/site" --expected "${units}" --run "${PW_RUN_SLUG}"
           done_=$(($(wc -l < study/site/results.csv) - 1))
           echo "::notice::${done_} of ${units} runs finished; the table is ${study_dir}/site/results.csv"
-          if [ "${done_}" -lt "${units}" ]; then echo "::warning::$((units - done_)) runs did not finish: read study/workers and the workers' logs"; fi
+          if [ "${done_}" -lt "${units}" ]; then echo "::warning::$((units - done_)) runs did not finish: read the logs of the cases jobs"; fi
           echo "SITE=${study_dir}/site" | tee -a $OUTPUTS
 
   # its own job, so a user cancel, which this job sees in its needs, never starts a page; a failed
-  # worker still does, over the runs that finished
+  # case still does, over the runs that finished
   page:
-    needs: [workers, results]
+    needs: [cases, results]
     if: ${{ !cancelled() && inputs.page.serve == true }}
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
@@ -313,7 +343,7 @@ jobs:
           scenarios:
             type: dropdown
             label: Games to simulate
-            description: Each is simulated with every case; more games take proportionally longer.
+            description: Each game adds 4 simulations to every case, 6 with the ramps.
             default: monday
             options:
               - label: Monday night, 7:15 PM
@@ -327,14 +357,16 @@ jobs:
           n_cases:
             type: number
             label: Number of cases
-            description: Start with 2. Ranges need about 20, the table of what moves the results at least 12.
+            description: Each case draws one value of every assumption below. Start with 2; the busiest-hour limit needs about 20.
             default: 2
             min: 1
-            max: 500
+            max: 256
             step: 1
             tooltip: |
-              Each case draws one value of every assumption below (Latin hypercube) and its own
-              random traffic. One case of one game on one road network takes about 25 core-minutes.
+              Cases are drawn by Latin hypercube, each with its own random everyday traffic. A case
+              simulates, for every game, the ordinary day and the game day, before and after the
+              game. Its simulations run side by side, a core each, so a case takes about as long
+              as its slowest one: 5 to 10 minutes.
           roads:
             type: dropdown
             label: Roads
@@ -386,36 +418,33 @@ jobs:
             label: Serve the results page
             description: A map and tables at an endpoint that outlives the run, until it is deleted or the cluster stops.
             default: true
-      workers:
-        type: group
-        label: Workers
-        items:
-          jobs:
-            type: number
-            label: Jobs
-            description: The cases are shared out among this many jobs, one whole node each. Use 1 on the login node.
-            default: 1
-            min: 1
-            max: 64
-            step: 1
-          procs:
-            type: number
-            label: Simulations at a time per job
-            description: Empty uses one per physical core. Each needs up to 3 GB of memory.
-            optional: true
-            min: 1
-            step: 1
       cluster:
         type: group
         label: Compute cluster settings
-        hidden: ${{ inputs.resource.schedulerType == '' }}
-        ignore: ${{ inputs.resource.schedulerType == '' }}
         items:
           scheduler:
             type: boolean
-            label: Submit to the scheduler
-            description: Otherwise the job runs on the login node.
+            label: Submit cases to the scheduler
+            description: Each case becomes one SLURM or PBS job with a core per simulation. Otherwise the cases run on the login node.
             default: false
+            hidden: ${{ inputs.resource.schedulerType == '' }}
+            ignore: ${{ .hidden }}
+            tooltip: |
+              One game on today's roads is 4 simulations, so a case asks for 4 cores and an
+              8-core node runs 2 cases at once. A case with more simulations than a node has
+              cores asks for the whole node and runs the rest as cores free up.
+          max_parallel:
+            type: number
+            label: Cases at a time
+            description: With the scheduler, as many as the cluster's nodes hold. On the login node, keep this times the simulations per case within its cores.
+            default: 2
+            min: 1
+            max: 256
+            step: 1
+            tooltip: |
+              With the scheduler, this many case jobs are queued at once and the scheduler starts
+              nodes for them; 20 one-game cases on today's roads fill 10 nodes of 8 cores. On the
+              login node, this many cases run side by side: 2 one-game cases fill 8 cores.
           slurm:
             type: group
             label: SLURM directives
@@ -434,16 +463,19 @@ jobs:
                 resource: ${{ inputs.resource }}
               time:
                 type: string
-                label: Walltime per job
+                label: Walltime per case
                 description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
-                default: '08:00:00'
+                default: '01:00:00'
+                tooltip: A case takes 5 to 10 minutes with a core per simulation, longer when it has more simulations than a node has cores.
               scheduler_directives:
                 type: editor
                 label: Scheduler directives
                 optional: true
                 tooltip: |
-                  Extra SLURM directives, one per line. The workflow already asks for one whole
-                  node per job; a directive here that repeats one of them wins.
+                  Extra SLURM directives, one per line, using the #SBATCH prefix. The workflow
+                  already sets --nodes=1, --ntasks=1 and --cpus-per-task to the case's
+                  simulations (at most a node's cores); a directive here that repeats one of
+                  them wins.
           pbs:
             type: group
             label: PBS directives
@@ -458,8 +490,10 @@ jobs:
               scheduler_directives:
                 type: editor
                 label: Scheduler directives
-                description: Name the cores here, such as -l select=1:ncpus=32.
                 optional: true
+                tooltip: |
+                  Extra PBS directives, one per line, using the #PBS prefix. The workflow already
+                  sets -l select=1:ncpus= to the case's simulations.
       software:
         type: group
         label: Software

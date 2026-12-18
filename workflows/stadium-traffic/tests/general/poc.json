@@ -1,6 +1,6 @@
 {
   "_test": {
-    "timeout_s": 5400,
+    "timeout_s": 3600,
     "leftover_patterns": ["pw endpoints", "bin/sumo", "run_batch.py"],
     "verify": {
       "every_case_finished": "[ $(wc -l < ~/pw/jobs/$RUN_SLUG/study/site/results.csv) -eq 3 ]",
@@ -9,5 +9,5 @@
   },
   "resource": "pw://alvaro/bearstraffic",
   "study": { "scenarios": "monday", "n_cases": 2, "roads": "existing" },
-  "workers": { "jobs": 1 }
+  "cluster": { "scheduler": false, "max_parallel": 2 }
 }

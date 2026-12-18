@@ -15,27 +15,55 @@ certified it.
 general.yaml
  ├─ preprocessing   SUMO and the road model (both once per cluster), the capacity benchmark,
  │                  the capacity screen, then workflows/doe samples the assumptions
- ├─ workers 1..n    matrix of script_submitter jobs, each running its share of the cases
+ ├─ cases 1..n      matrix of script_submitter jobs, one per case, its simulations side by side
  ├─ results         if: always() - results.csv and the page's files, from what finished
  └─ page            unless canceled: the page as an endpoint, checked by wait_for_endpoint
 ```
 
 ## Running it
 
-Pick the cluster, the games and the number of cases. The defaults are a proof of concept:
-2 cases of a Monday night game on the login node. **Load saved inputs → `full_study`** runs
-48 cases of two games on two road networks as 10 SLURM jobs of one node each (about 1.5 hours
-on 16-core nodes).
+Pick the cluster, then **Load saved inputs**:
+
+| Saved inputs | What it runs | Where | Time |
+|---|---|---|---|
+| `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads | login node | about 12 min |
+| `monday_night` | 20 cases of a Monday night game on today's roads: the busiest hour the roads take | SLURM, 20 cases at a time | about 15 min |
+| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps | SLURM, 10 cases at a time | about 55 min |
+
+The times were measured on a cloud cluster of 8-core nodes, up to 10 of them, with SUMO and
+the road model already installed; a cluster's first run adds about 10 minutes for both.
+
+### How the cases run in parallel
+
+A **case** is one draw of the uncertain assumptions. For each game it simulates four
+evenings: the ordinary day and the game day, before and after the game (six with the
+ramps, which add a game day of their own). These simulations do not depend on each other, so
+they run side by side, one core each, and a case takes about as long as its slowest one, 5
+to 10 minutes.
+
+- **On the login node** (Submit cases to the scheduler off), *Cases at a time* cases run side
+  by side. Keep *Cases at a time* × simulations per case within the node's cores: 2 one-game
+  cases fill 8 cores.
+- **With SLURM** (Submit cases to the scheduler on), every case is one job asking for
+  `--nodes=1 --ntasks=1 --cpus-per-task=<its simulations>`, at most a node's cores. The
+  scheduler packs the jobs onto nodes: an 8-core node runs 2 one-game cases at once, or 1
+  case of two games with both road networks (12 simulations, the last 4 as cores free up).
+  *Cases at a time* is how many jobs are queued at once; set it to what the cluster's nodes
+  hold (20 one-game cases on 10 nodes) and the rest wait their turn.
+
+The preprocessing log says how many cores each case asks for, and warns when the cases set
+to run at a time would overload the login node.
 
 | Field | What it does |
 |---|---|
 | Games to simulate | Monday night, Sunday noon, both, or all four kickoffs; every case runs in each |
-| Number of cases | Cases of the sampled assumptions; about 20 for ranges, 12 at least for the table of what moves the results |
+| Number of cases | Cases of the sampled assumptions; about 20 for the busiest-hour limit, 12 at least for the table of what moves the results |
 | Roads | Today's roads, or also with two-lane direct ramps between IL-53 and the lots (an illustration, not a proposal) |
 | Uncertain assumptions | `name lowest highest`, one per line; names from `app/config.json` → `parameters`; a misspelled one stops the run in its first step |
-| Workers → Jobs | Jobs the cases are shared among, one whole node each; 1 on the login node |
-| Workers → Simulations at a time | Per job; empty means one per physical core, each needing up to 3 GB |
 | Results page | Serves the page as the endpoint `stadium-traffic-<run slug>` |
+| Submit cases to the scheduler | One SLURM (or PBS) job per case; off runs the cases on the login node |
+| Cases at a time | Jobs queued at once with the scheduler; cases side by side on the login node |
+| Walltime per case | A case takes 5 to 10 minutes with a core per simulation, longer when it has more simulations than a node has cores |
 | Software → Install directory | Where SUMO (`venv-<hash>`) and the built road model (`model-<hash>`) are kept and reused; a new version of either adds a directory next to the old one, which can be deleted by hand |
 
 Start small and look at the page before scaling up. `How far to trust it` on the page must
@@ -58,7 +86,7 @@ in a browser without a server: keep that one.
 | Benchmark | `app/benchmark.py` | Freeway lane, merge and signal capacity against the manual; more than 10% off stops the run |
 | Capacity screen | `app/capacity.py` | Cars wanting each road over its capacity, without simulation; rechecks the May 2026 public report's streets |
 | One case | `app/simulate.py`, `app/metrics.py` | The paired days and what they say |
-| Study | `app/run_batch.py`, `app/collect.py` | A worker's share of the cases; the table and the page |
+| Study | `app/run_batch.py`, `app/case.sh`, `app/collect.py` | A case's simulations side by side; the table and the page |
 
 **The ordinary day and the game day share every everyday trip**, so their difference is the
 game. Drivers pick routes on the traffic of the moment, as navigation apps do. A run is one
@@ -96,11 +124,11 @@ per mile per lane, streets below 30% of their free speed.
 
 In the run's job directory on the cluster, under `study/`: `cases/case_<j>/` with the
 sampled `params.in` and, per game and road network, a `.json` of measures and an `.npz` of
-road speeds; `site/` with the page, `results.csv` and `capacity.csv`; `workers/` with the
-job scripts. A worker that dies keeps its finished cases.
+road speeds; `site/` with the page, `results.csv` and `capacity.csv`; `jobs/` with the case
+scripts. A case that dies keeps the runs it finished, and run again by hand
+(`app/run_batch.py --case <j>`) makes only the rest.
 
-## Not on GitHub yet
+## Branch
 
-Until the first merge the app is read from `~/pw/dev/stadium-traffic` in the launching
-user's workspace (the second step of preprocessing). After the merge, delete that step and
-uncomment the checkout above it.
+The app is checked out from the `stadium-traffic` branch of this repository. Once it is
+merged, change `branch: stadium-traffic` in the first step of preprocessing to `canary`.

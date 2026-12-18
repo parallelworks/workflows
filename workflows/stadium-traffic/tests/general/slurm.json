@@ -1,0 +1,14 @@
+{
+  "_test": {
+    "timeout_s": 3600, "endpoint": false, "scheduler": true,
+    "leftover_patterns": ["pw endpoints", "bin/sumo", "run_batch.py"],
+    "verify": {
+      "every_case_finished": "[ $(wc -l < ~/pw/jobs/$RUN_SLUG/study/site/results.csv) -eq 21 ]",
+      "four_cores_per_case": "grep -q 'simulations, 4 at a time' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-0/step_0/run.*.out"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": { "scenarios": "monday", "n_cases": 20, "roads": "existing" },
+  "page": { "serve": false },
+  "cluster": { "scheduler": true, "max_parallel": 20, "slurm": { "is_enabled": true, "time": "01:00:00" } }
+}

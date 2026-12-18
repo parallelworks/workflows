@@ -1,0 +1,10 @@
+attendance        55000  75000
+drive_share       0.30   0.90
+people_per_car    2.3    3.3
+arrival_lead_h    1.1    2.8
+exit_mean_h       0.5    1.0
+gate_rate         600    1100
+fan_decay_miles   20     60
+nav_share         0.1    0.4
+background        0.92   1.05
+

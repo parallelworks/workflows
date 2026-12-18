@@ -63,13 +63,13 @@ jobs:
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
-      # the stadium-traffic branch until it is merged into canary; Create Inputs reads the same
-      # branch back to record its commit, which the checkout does not keep
+      # Create Inputs reads canary back to record the commit the run used, which the checkout
+      # does not keep
       - name: Checkout the Stadium Traffic App
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: stadium-traffic
+          branch: canary
           sparse_checkout:
             - workflows/stadium-traffic/app
       - name: Create Inputs
@@ -136,7 +136,7 @@ jobs:
             echo "::notice::the cases run on the login node, ${at} at a time, each on ${cores} cores for its ${sims} simulations"
           fi
           echo "CORES=${cores}" | tee -a $OUTPUTS
-          code=$(git ls-remote https://github.com/parallelworks/workflows.git refs/heads/stadium-traffic 2>/dev/null | cut -f1 || true)
+          code=$(git ls-remote https://github.com/parallelworks/workflows.git refs/heads/canary 2>/dev/null | cut -f1 || true)
           echo "the app's code: ${code:-unknown}"
           # every assumption name is checked here, before anything is installed or built
           cat > assumptions.txt <<'PW_ASSUMPTIONS_EOF'

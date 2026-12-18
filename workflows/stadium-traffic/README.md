@@ -148,10 +148,14 @@ In the run's job directory on the cluster, under `study/`: `cases/case_<j>/` wit
 sampled `params.in` and, per game and road network, a `.json` of measures and an `.npz` of
 road speeds; `site/` with the page, `results.csv` and `capacity.csv`; `jobs/` with the case
 scripts. `site/study.json` records, under `code`, a link to the commit of this directory the
-run used, read from the branch when the run started; the page links to it too. A case that dies keeps the runs it finished, and run again by hand
-(`app/run_batch.py --case <j>`) makes only the rest.
+run used, read from `canary` when the run started; the page links to it too. A case that dies
+keeps the runs it finished, and run again by hand (`app/run_batch.py --case <j>`) makes only the
+rest.
 
-## Branch
+## Report
 
-The app is checked out from the `stadium-traffic` branch of this repository. Once it is
-merged, change `branch: stadium-traffic` in the first step of preprocessing to `canary`.
+`report/` is the technical report of December 2026 on runs `stadium-traffic-00005` to `-00008`,
+in Markdown and PDF, with the files of those runs it was built from (`report/data/`) and the
+scripts that build it (`report/analysis/`): `build.py` fills every number of
+`report.template.md` from the data and draws the figures. Its links to the code point at the
+commit the runs used, `acae9e2`.

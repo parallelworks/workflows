@@ -97,7 +97,7 @@ jobs:
             partition="${{ inputs.cluster.slurm.partition }}"
             case "${partition}" in undefined) partition="" ;; esac
             if [ "${{ inputs.resource.schedulerType }}" = "slurm" ] && command -v sinfo >/dev/null 2>&1; then
-              node=$(sinfo -h -o %c ${partition:+-p "${partition}"} | sort -n | head -n 1)
+              node=$(sinfo -h -N -o %c ${partition:+-p "${partition}"} | sort -n | head -n 1)
               if [[ "${node}" =~ ^[0-9]+$ ]] && [ "${node}" -lt "${cores}" ]; then cores=${node}; fi
             fi
             echo "::notice::each case is one scheduler job of ${cores} cores for its ${sims} simulations; ${{ inputs.cluster.max_parallel }} cases at a time"

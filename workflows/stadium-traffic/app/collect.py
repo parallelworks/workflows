@@ -212,6 +212,7 @@ def main():
     ap.add_argument("--site", required=True)
     ap.add_argument("--expected", type=int, default=0)
     ap.add_argument("--run", default="")
+    ap.add_argument("--code", default="", help="where the code this run used can be read: a link to its commit")
     a = ap.parse_args()
     units = load(a.study)
     if not units:
@@ -249,7 +250,7 @@ def main():
         q = np.array(s["in_per_quarter"])
         s["in_per_quarter"] = [np.percentile(q, p, axis=0).round().astype(int).tolist() for p in (10, 50, 90)]
     lohi = {k: [min(r[k] for r in rows), max(r[k] for r in rows)] for k in C.CFG["parameters"]}
-    study = {"run": a.run, "made": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "units": len(units),
+    study = {"run": a.run, "made": time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), "code": a.code, "units": len(units),
              "expected": a.expected, "dropped": dropped, "scenarios": {k: v for k, v in C.CFG["scenarios"].items() if any(u["scenario"] == k for u in units)},
              "roads": sorted({u["roads"] for u in units}), "parameters": {k: {**v, "range": lohi[k]} for k, v in C.CFG["parameters"].items()},
              "probes": [{"id": p["id"], "label": p["label"], "from": p["from"], "to": p["to"]} for p in C.CFG["probes"]],

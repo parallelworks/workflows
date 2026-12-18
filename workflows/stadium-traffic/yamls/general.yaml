@@ -8,19 +8,19 @@
 #
 #  preprocessing   installs SUMO, builds the calibrated road model (both once per cluster), checks
 #                  the simulator against the Highway Capacity Manual, samples the cases
-#  cases           matrix: one job per case, its simulations side by side, a core each
+#  cases           matrix: one job per case, its simulations side by side on a few cores
 #  results         if: always() - the table and the page's files, from what finished
 #  page            the page as an endpoint, unless the run was canceled
 permissions:
   - '*'
 
 # Saved inputs, offered under "Load saved inputs" on the Execute page. None pins a resource.
-# The times were measured on a cloud cluster with a 16-vCPU login node and up to 10 compute
-# nodes of 8 cores, SUMO and the road model already installed (a cluster's first run adds about
-# 10 minutes), nodes started cold (about 4.5 minutes of it). A study lasts about as long as its
-# slowest case: a game day that locks up takes up to 15 minutes to simulate.
+# A case with a Monday night game takes 7 to 24 minutes (median 11), measured over 48 cases on
+# 8-core nodes. With enough cores to run every case at once, a study takes about as long as its
+# slowest case plus about 6 minutes: setup, starting the nodes (4.5) and the results. A cluster's
+# first run adds about 10 minutes of installs.
 configurations:
-  # 21 minutes on the login node: does it work, and a first look at a Monday night
+  # 10 to 25 minutes: 2 cases side by side on the login node, 2 cores each
   quick_look:
     inputs:
       study:
@@ -30,7 +30,8 @@ configurations:
       cluster:
         scheduler: false
         max_parallel: 2
-  # 21 minutes on 10 nodes: how often a Monday night locks up, and where
+  # 25 to 30 minutes with 40 cores (5 nodes of 8) for all 20 cases at once: how often a Monday
+  # night locks up, and where
   monday_night:
     inputs:
       study:
@@ -43,8 +44,8 @@ configurations:
         slurm:
           is_enabled: true
           time: '01:00:00'
-  # about 75 minutes on 10 nodes (about 45 on 20): Monday night and Sunday noon, today's roads and
-  # with the ramps; 20 cases queued keep every node busy
+  # about 30 minutes with 384 cores (48 nodes of 8) for all 48 cases at once, about 80 on 10
+  # nodes: Monday night and Sunday noon, today's roads and with the ramps; the busiest-hour limit
   full_study:
     inputs:
       study:
@@ -53,7 +54,7 @@ configurations:
         roads: both
       cluster:
         scheduler: true
-        max_parallel: 20
+        max_parallel: 48
         slurm:
           is_enabled: true
           time: '01:00:00'
@@ -63,7 +64,8 @@ jobs:
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
-      # the stadium-traffic branch until it is merged into canary
+      # the stadium-traffic branch until it is merged into canary; Create Inputs reads the same
+      # branch back to record its commit, which the checkout does not keep
       - name: Checkout the Stadium Traffic App
         uses: parallelworks/checkout
         with:
@@ -91,27 +93,60 @@ jobs:
               echo "::error::${v%%=*} must be a positive whole number, got '${v#*=}'"; exit 1
             fi
           done
-          # every game of a case is an ordinary day and a game day per road network, before and after it
+          # every game of a case is an ordinary day and a game day per road network, before and after
+          # it. The game-day arrivals are the long simulations (7 to 24 minutes on a Monday night):
+          # a case gets a core for each, and one per game for the rest, which take about as long one
+          # after another. Measured over 48 cases, more cores than that do not shorten a case.
           games=$(tr ',' '\n' <<< "${scenarios}" | grep -c .)
           networks=$(tr ',' '\n' <<< "${roads}" | grep -c .)
           sims=$(( games * 2 * (1 + networks) ))
-          cores=${sims}
+          want=$(( games * (1 + networks) ))
+          asked="${{ inputs.cluster.cores_per_case }}"
+          case "${asked}" in undefined|null) asked="" ;; esac
+          if [ -n "${asked}" ] && ! [[ "${asked}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Cores per case must be a positive whole number or empty, got '${asked}'"; exit 1
+          fi
+          cores=${asked:-${want}}
+          if [ "${cores}" -gt "${sims}" ]; then
+            echo "::warning::Cores per case is ${cores}, but a case has ${sims} simulations: it gets ${sims}"; cores=${sims}
+          fi
+          node=""
           if [ "${{ inputs.cluster.scheduler }}" = "true" ]; then
             partition="${{ inputs.cluster.slurm.partition }}"
             case "${partition}" in undefined) partition="" ;; esac
             if [ "${{ inputs.resource.schedulerType }}" = "slurm" ] && command -v sinfo >/dev/null 2>&1; then
               node=$(sinfo -h -N -o %c ${partition:+-p "${partition}"} | sort -n | head -n 1)
-              if [[ "${node}" =~ ^[0-9]+$ ]] && [ "${node}" -lt "${cores}" ]; then cores=${node}; fi
             fi
-            echo "::notice::each case is one scheduler job of ${cores} cores for its ${sims} simulations; ${{ inputs.cluster.max_parallel }} cases at a time"
           else
-            have=$(lscpu -p=socket,core 2>/dev/null | grep -v '^#' | sort -u | wc -l)
-            if [ "${have}" -gt 0 ] && [ $(( ${{ inputs.cluster.max_parallel }} * sims )) -gt "${have}" ]; then
-              echo "::warning::${{ inputs.cluster.max_parallel }} cases at a time x ${sims} simulations each exceed the login node's ${have} cores: every simulation will run slower. Lower Cases at a time to $(( have / sims > 0 ? have / sims : 1 )), or submit the cases to the scheduler"
+            node=$(lscpu -p=socket,core 2>/dev/null | grep -v '^#' | sort -u | wc -l | tr -d ' ')
+          fi
+          # cores a node would leave idle go to its cases: 3 becomes 4 on an 8-core node, 6 becomes 8;
+          # a count from the form is kept as it is, within a node
+          n=${{ inputs.study.n_cases }}
+          all="${n} cases at once take $(( n * cores )) cores"
+          if [[ "${node}" =~ ^[0-9]+$ ]] && [ "${node}" -gt 0 ]; then
+            if [ "${cores}" -gt "${node}" ]; then
+              [ -n "${asked}" ] && echo "::warning::Cores per case is ${asked}, but a node has ${node}: each case gets ${node}"
+              cores=${node}
+            elif [ -z "${asked}" ]; then
+              cores=$(( node / (node / cores) ))
             fi
-            echo "::notice::the cases run on the login node, ${{ inputs.cluster.max_parallel }} at a time, each with ${sims} simulations side by side"
+            per=$(( node / cores ))
+            all="${n} cases at once take $(( n * cores )) cores, $(( (n + per - 1) / per )) nodes of ${node}"
+          fi
+          slowest="takes about as long as its slowest simulation, up to 24 minutes with a Monday night game"
+          if [ "${cores}" -lt "${want}" ]; then slowest="takes longer than its slowest simulation: it could use ${want} cores and has ${cores}"; fi
+          if [ "${{ inputs.cluster.scheduler }}" = "true" ]; then
+            echo "::notice::each case is one scheduler job of ${cores} cores for its ${sims} simulations and ${slowest}. All ${all}; ${{ inputs.cluster.max_parallel }} are queued at a time"
+          else
+            if [[ "${node}" =~ ^[0-9]+$ ]] && [ "${node}" -gt 0 ] && [ $(( ${{ inputs.cluster.max_parallel }} * cores )) -gt "${node}" ]; then
+              echo "::warning::${{ inputs.cluster.max_parallel }} cases at a time x ${cores} cores each exceed the login node's ${node} cores: every simulation will run slower. Lower Cases at a time to $(( node / cores > 0 ? node / cores : 1 )), or submit the cases to the scheduler"
+            fi
+            echo "::notice::the cases run on the login node, ${{ inputs.cluster.max_parallel }} at a time, each on ${cores} cores for its ${sims} simulations; a case ${slowest}"
           fi
           echo "CORES=${cores}" | tee -a $OUTPUTS
+          code=$(git ls-remote https://github.com/parallelworks/workflows.git refs/heads/stadium-traffic 2>/dev/null | cut -f1 || true)
+          echo "the app's code: ${code:-unknown}"
           # every assumption name is checked here, before anything is installed or built
           cat > assumptions.txt <<'PW_ASSUMPTIONS_EOF'
           ${{ inputs.study.assumptions }}
@@ -140,6 +175,8 @@ jobs:
           export study_scenarios="${scenarios}"
           export study_roads="${roads}"
           export study_seed="${{ inputs.study.seed }}"
+          export study_cores="${cores}"
+          export study_code="${code}"
           EOF
           sed -i '/=""$/d; /="undefined"$/d' inputs.sh
           cat inputs.sh
@@ -257,7 +294,8 @@ jobs:
           units=$(python "${app_dir}/run_batch.py" --study "${study_dir}" --net "${model_dir}" \
             --scenarios "${study_scenarios}" --roads "${study_roads}" --check | awk '{print $1}')
           python "${app_dir}/collect.py" --study "${study_dir}" --net "${model_dir}" \
-            --site "${study_dir}/site" --expected "${units}" --run "${PW_RUN_SLUG}"
+            --site "${study_dir}/site" --expected "${units}" --run "${PW_RUN_SLUG}" \
+            --code "${study_code:+https://github.com/parallelworks/workflows/tree/${study_code}/workflows/stadium-traffic}"
           done_=$(($(wc -l < study/site/results.csv) - 1))
           echo "::notice::${done_} of ${units} runs finished; the table is ${study_dir}/site/results.csv"
           if [ "${done_}" -lt "${units}" ]; then echo "::warning::$((units - done_)) runs did not finish: read the logs of the cases jobs"; fi
@@ -360,7 +398,7 @@ jobs:
           n_cases:
             type: number
             label: Number of cases
-            description: Each case draws one value of every assumption below. Start with 2; ranges need about 20, the busiest-hour limit about 50.
+            description: Each case draws one value of every assumption below and takes 7 to 24 minutes with a Monday night game. Start with 2; ranges need about 20, the busiest-hour limit about 50.
             default: 2
             min: 1
             max: 256
@@ -368,8 +406,10 @@ jobs:
             tooltip: |
               Cases are drawn by Latin hypercube, each with its own random everyday traffic. A case
               simulates, for every game, the ordinary day and the game day, before and after the
-              game. Its simulations run side by side, a core each, so a case takes about as long
-              as its slowest one: 8 to 15 minutes on a Monday night.
+              game, and takes about as long as its slowest simulation, the game-day arrival: 7 to
+              24 minutes on a Monday night, 11 in the middle case, longer when it locks up. With
+              enough cores for every case at once, the study takes about as long as its slowest
+              case and 6 minutes more.
           roads:
             type: dropdown
             label: Roads
@@ -428,27 +468,44 @@ jobs:
           scheduler:
             type: boolean
             label: Submit cases to the scheduler
-            description: Each case becomes one SLURM or PBS job with a core per simulation. Otherwise the cases run on the login node.
+            description: Each case becomes one SLURM or PBS job of a few cores. Otherwise the cases run on the login node.
             default: false
             hidden: ${{ inputs.resource.schedulerType == '' }}
             ignore: ${{ .hidden }}
             tooltip: |
-              One game on today's roads is 4 simulations, so a case asks for 4 cores and an
-              8-core node runs 2 cases at once. A case with more simulations than a node has
-              cores asks for the whole node and runs the rest as cores free up.
+              A case asks for a core per game-day arrival, its long simulation, and one per game
+              for the rest: 2 cores for one game on today's roads, 4 with the ramps, 8 for two
+              games with the ramps (on 8-core nodes, rounded up to fill a node). More would not
+              shorten it. The preprocessing log says how many cores all the cases need at once.
           max_parallel:
             type: number
             label: Cases at a time
-            description: With the scheduler, the case jobs queued at once, at least as many as the nodes hold. On the login node, the cases side by side, within its cores.
+            description: With the scheduler, the case jobs queued at once; the number of cases queues them all. On the login node, the cases side by side, within its cores.
             default: 2
             min: 1
             max: 256
             step: 1
             tooltip: |
-              A case is 4 simulations per game on today's roads, 6 with the ramps, a core each.
-              With the scheduler, an 8-core node holds 2 one-game cases, so 20 fill 10 nodes;
-              jobs beyond what the nodes hold wait in the queue and start as cores free up. On
-              the login node, 2 one-game cases fill 8 cores; more run, but slower.
+              With the scheduler, jobs beyond what the nodes hold wait in the queue and start as
+              cores free up: an 8-core node holds 4 one-game cases on today's roads, so 20 cases
+              run at once on 5 nodes. On the login node, 4 such cases fill 8 cores; more run, but
+              slower.
+          cores_per_case:
+            type: number
+            label: Cores per case
+            description: Empty picks the fewest that keep a case at its fastest, 2 for one game on today's roads. Fewer fit more cases on a node, each slower; more do not speed it up.
+            optional: true
+            min: 1
+            max: 256
+            step: 1
+            tooltip: |
+              A case runs as many of its simulations at a time as it has cores. The long one is
+              the game-day arrival, so the empty default gives a core to each game-day arrival
+              and one per game to the rest, rounded up to fill a node: 2 for one game on today's
+              roads, 4 with the ramps, 8 for two games with the ramps. Fewer help only when the
+              cluster cannot run every case at once: on 10 nodes of 8 cores the cases of a full
+              study take about 67 minutes with 4 and 72 with 8; with enough nodes for all of them
+              at once, 32 with 4 and 24 with 8. At most a node's cores.
           slurm:
             type: group
             label: SLURM directives
@@ -470,16 +527,16 @@ jobs:
                 label: Walltime per case
                 description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
                 default: '01:00:00'
-                tooltip: A case takes 8 to 15 minutes on a Monday night with a core per simulation, longer when it has more simulations than a node has cores.
+                tooltip: A case takes 7 to 24 minutes with a Monday night game, measured over 48 cases.
               scheduler_directives:
                 type: editor
                 label: Scheduler directives
                 optional: true
                 tooltip: |
                   Extra SLURM directives, one per line, using the #SBATCH prefix. The workflow
-                  already sets --nodes=1, --ntasks=1 and --cpus-per-task to the case's
-                  simulations (at most a node's cores); a directive here that repeats one of
-                  them wins.
+                  already sets --nodes=1, --ntasks=1 and --cpus-per-task to the case's cores; a
+                  directive here that repeats one of them wins, and the case runs as many
+                  simulations at a time as it gets cores.
           pbs:
             type: group
             label: PBS directives
@@ -497,7 +554,7 @@ jobs:
                 optional: true
                 tooltip: |
                   Extra PBS directives, one per line, using the #PBS prefix. The workflow already
-                  sets -l select=1:ncpus= to the case's simulations.
+                  sets -l select=1:ncpus= to the case's cores.
       software:
         type: group
         label: Software

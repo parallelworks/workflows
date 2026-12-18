@@ -241,6 +241,7 @@ async function main() {
   [S, G] = await Promise.all(["study.json", "geo.json"].map(json));
   if (window.EMBED) for (const a of document.querySelectorAll("a[download]")) a.hidden = !(a.getAttribute("href") in window.EMBED) || !!a.addEventListener("click", async ev => { ev.preventDefault(); const u = URL.createObjectURL(new Blob([await raw(a.getAttribute("href"))])); el("a", { href: u, download: a.getAttribute("href") }).click(); });
   $("stamp").textContent = `${S.rows.length}${S.expected > S.units ? ` of ${S.expected}` : ""} runs, ${S.made}`;
+  if (S.code) $("stamp").append(" · ", el("a", { href: S.code, target: "_blank", rel: "noopener" }, "the code it ran"));
   st.scenario = Object.keys(S.scenarios)[0]; st.roads = S.roads.includes("existing") ? "existing" : S.roads[0];
   $("scenario").append(...Object.entries(S.scenarios).map(([k, v]) => el("option", { value: k }, v.label))); $("roads").append(...S.roads.map(r => { const b = el("button", { type: "button" }, ROADS[r]); b.dataset.v = r; return b; })); $("roads").hidden = S.roads.length < 2;
   $("trip").append(...S.probes.map(p => el("option", { value: p.id }, p.label)), el("option", { value: "map" }, "Picked on the map"));

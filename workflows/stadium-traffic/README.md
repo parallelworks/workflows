@@ -40,9 +40,10 @@ cluster runs at once, plus the same 6 minutes.
 | Games and roads | Simulations | Cores per case | A case takes (middle, slowest) |
 |---|---|---|---|
 | Monday night, today's roads | 4 | 2 | 11, 24 min |
-| Monday night, both road networks | 6 | 4 | 11, 24 min |
+| Monday night, both road networks | 6 | 3 | 12, 24 min |
 | Sunday noon, today's roads | 4 | 2 | 11, 17 min |
-| Monday night and Sunday noon, both road networks | 12 | 8 | 12, 24 min |
+| Monday night and Sunday noon, both road networks | 12 | 6 | 15, 24 min |
+| The same, as `full_study` runs it | 12 | 8, a whole node | 12, 24 min |
 
 These come from the measured time of every simulation of a 48-case full study, on nodes of
 8 cores, replayed for each layout. A Monday night case is slow when the game-day traffic
@@ -53,27 +54,24 @@ study draws therefore sets its time; 20 cases drawn with the default seed take a
 
 A **case** is one draw of the uncertain assumptions. For each game it makes four
 simulations: the ordinary day and the game day, each before and after the game (six with
-the ramps, which add a game day of their own). They do not depend on each other. The long
-one is the game-day arrival, so a case gets a core for each game-day arrival and one per
-game for the other simulations, which take about as long one after another. More cores
-would not shorten it. On nodes of 8 cores the count is rounded up to fill a node: 3 cores
-become 4, 6 become 8. *Cores per case* on the form overrides the count. Fewer cores help
-only when the cluster cannot run every case at once: on 10 nodes of 8 cores the cases of a
-full study take about 67 minutes with 4 cores each and 72 with 8, but with a node for every
-case, 32 with 4 and 24 with 8.
+the ramps, which add a game day of their own). They do not depend on each other, and
+**Cores per case** (default 2) sets how many run at a time. The longest is the game-day
+arrival: with 2 cores it has one to itself, and the other three finish one after another on
+the second in about the same time. So 2 cores run one game on today's roads at full speed; 1
+takes twice as long, and more is no faster. Each game needs 2 cores, or 3 with the ramps:
+Monday and Sunday with the ramps need 6. With fewer, the run warns and each case takes
+longer.
 
-- **On the login node** (Submit cases to the scheduler off), *Cases at a time* cases run side
-  by side. Keep *Cases at a time* × cores per case within the node's cores: 4 one-game cases
-  on today's roads fill 8 cores.
-- **With SLURM** (Submit cases to the scheduler on), every case is one job asking for
-  `--nodes=1 --ntasks=1 --cpus-per-task=<its cores>`. The scheduler packs the jobs onto
-  nodes: an 8-core node runs 4 one-game cases on today's roads at once, or 1 case of two
-  games with both road networks. *Cases at a time* is how many jobs are queued at once; the
-  number of cases queues them all, and the jobs beyond what the nodes hold wait and start as
-  cores free up.
+- **With SLURM** (Submit cases to the scheduler on), every case is submitted at once, one job
+  each asking for `--nodes=1 --ntasks=1 --cpus-per-task=<Cores per case>`. The scheduler
+  packs them onto nodes: an 8-core node runs 4 cases of 2 cores. Cases the cluster has no
+  room for wait in the queue and start as cores free up.
+- **On the login node** (Submit cases to the scheduler off), *Cases at a time* (default 4)
+  cases run side by side. Keep *Cases at a time* × *Cores per case* within the node's cores:
+  4 cases of 2 cores fill 8.
 
-The preprocessing log says how many cores each case asks for and how many all the cases
-need at once, and warns when the cases set to run at a time would overload the login node.
+The preprocessing log says how many cores all the cases need at once, and warns when a case
+gets fewer cores than it needs or the login node would be overloaded.
 
 | Field | What it does |
 |---|---|
@@ -82,9 +80,9 @@ need at once, and warns when the cases set to run at a time would overload the l
 | Roads | Today's roads, or also with two-lane direct ramps between IL-53 and the lots (an illustration, not a proposal) |
 | Uncertain assumptions | `name lowest highest`, one per line; names from `app/config.json` → `parameters`; a misspelled one stops the run in its first step |
 | Results page | Serves the page as the endpoint `stadium-traffic-<run slug>` |
-| Submit cases to the scheduler | One SLURM (or PBS) job of a few cores per case; off runs the cases on the login node |
-| Cases at a time | Jobs queued at once with the scheduler (the number of cases queues them all); cases side by side on the login node |
-| Cores per case | Empty: the fewest that keep a case at its fastest (2 for one game on today's roads); fewer fit more cases on a node, each slower |
+| Submit cases to the scheduler | Every case submitted at once, one SLURM (or PBS) job each; off runs the cases on the login node |
+| Cores per case | 2 by default, enough for one game on today's roads; each game needs 2, or 3 with the ramps |
+| Cases at a time | Login node only: how many cases run side by side (default 4) |
 | Walltime per case | A case takes 7 to 24 minutes with a Monday night game; the 1-hour default leaves room |
 | Software → Install directory | Where SUMO (`venv-<hash>`) and the built road model (`model-<hash>`) are kept and reused; a new version of either adds a directory next to the old one, which can be deleted by hand |
 

@@ -22,5 +22,8 @@
     "scheduler": false,
     "max_parallel": 2,
     "cores_per_case": 4
+  },
+  "software": {
+    "install_dir": "~/pw/software"
   }
 }

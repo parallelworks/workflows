@@ -157,9 +157,19 @@ jobs:
               if lo > hi:
                   sys.exit(f"::error::line {n}: the lowest value of {w[0]} is above the highest")
           PW_CHECK_EOF
+          # a path typed with ~ arrives as typed, and inputs.sh would keep the ~ literal
+          install_dir="${{ inputs.software.install_dir }}"
+          case "${install_dir}" in
+            undefined) install_dir="" ;;
+            "~") install_dir="${HOME}" ;;
+            "~/"*) install_dir="${HOME}/${install_dir#\~/}" ;;
+          esac
+          if [ -n "${install_dir}" ] && [ "${install_dir#/}" = "${install_dir}" ]; then
+            echo "::error::Install directory must be an absolute path or start with ~/, got '${install_dir}'"; exit 1
+          fi
           mkdir -p study/jobs
           cat > inputs.sh <<EOF
-          export service_parent_install_dir="${{ inputs.software.install_dir }}"
+          export service_parent_install_dir="${install_dir}"
           export app_dir="${PWD}/workflows/stadium-traffic/app"
           export study_dir="${PWD}/study"
           export study_env="${PWD}/env.sh"
@@ -389,7 +399,7 @@ jobs:
           n_cases:
             type: number
             label: Number of cases
-            description: Each case draws one value of every assumption below and takes 7 to 24 minutes with a Monday night game. Start with 2; ranges need about 20, the busiest-hour limit about 50.
+            description: Start with 2; ranges need about 20, the busiest-hour limit about 50.
             default: 2
             min: 1
             max: 256
@@ -469,7 +479,7 @@ jobs:
           cores_per_case:
             type: number
             label: Cores per case
-            description: 2 is enough for one game on today's roads. 1 takes twice as long; more is no faster.
+            description: 2 is enough for one game on today's roads; 1 takes twice as long, more is no faster.
             default: 2
             min: 1
             max: 256
@@ -483,7 +493,7 @@ jobs:
           max_parallel:
             type: number
             label: Cases at a time
-            description: How many cases run side by side on the login node. Keep it times Cores per case within the node's cores.
+            description: Keep it times Cores per case within the login node's cores.
             default: 4
             min: 1
             max: 256
@@ -548,5 +558,5 @@ jobs:
           install_dir:
             type: string
             label: Install directory
-            description: Empty uses ~/pw/software. SUMO and the road model are kept here and reused.
+            description: Empty uses ~/pw/software; SUMO and the road model are kept and reused there.
             optional: true

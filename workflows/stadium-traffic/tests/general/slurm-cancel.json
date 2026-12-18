@@ -1,0 +1,10 @@
+{
+  "_test": {
+    "timeout_s": 3600, "endpoint": false, "scheduler": true,
+    "cancel_when": "squeue -h -u $USER -t R | grep -q . && ls ~/pw/jobs/$RUN_SLUG/subworkflows/workers-0/step_0/run.*.out 2>/dev/null | xargs grep -q '^worker 1/'",
+    "leftover_patterns": ["pw endpoints", "bin/sumo", "run_batch.py"]
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": { "scenarios": "monday", "n_cases": 2, "roads": "existing" },
+  "workers": { "jobs": 1 }, "cluster": { "scheduler": true }
+}

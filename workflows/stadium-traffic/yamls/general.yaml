@@ -1,0 +1,472 @@
+# yaml-language-server: $schema=https://activate.parallel.works/workflow.schema.json
+#
+# Game-day traffic around the proposed stadium at Arlington Park: a Monte Carlo study with the
+# SUMO simulator on public data. workflows/doe samples the uncertain assumptions (attendance,
+# share arriving by car, people per car, arrival and departure times, gate speed, ...); every
+# case simulates the same day twice, without and with a game, before and after it, in each
+# scenario asked for; the results page shows the differences on a map.
+#
+#  preprocessing   installs SUMO, builds the calibrated road model (both once per cluster), checks
+#                  the simulator against the Highway Capacity Manual, samples the cases
+#  workers         matrix: each is one job that runs its share of the cases on a node's cores
+#  results         if: always() - the table and the page's files, from what finished
+#  page            the page as an endpoint, unless the run was canceled
+permissions:
+  - '*'
+
+configurations:
+  proof_of_concept:
+    inputs:
+      study:
+        scenarios: monday
+        n_cases: 2
+        roads: existing
+      workers:
+        jobs: 1
+  full_study:
+    inputs:
+      study:
+        scenarios: monday_sunday
+        n_cases: 48
+        roads: both
+      workers:
+        jobs: 10
+        procs: 12
+      cluster:
+        scheduler: true
+        slurm:
+          time: '06:00:00'
+
+jobs:
+  preprocessing:
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      # - name: Checkout            # replaces the next step once the workflow is merged
+      #   uses: parallelworks/checkout
+      #   with:
+      #     repo: https://github.com/parallelworks/workflows.git
+      #     branch: canary
+      #     sparse_checkout:
+      #       - workflows/stadium-traffic/app
+      - name: Copy the Staged Files (Stands in for the Checkout)
+        run: |
+          set -e -o pipefail
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          # not on GitHub yet: the files wait in the launching user's workspace
+          pw ssh workspace 'tar -C ~/pw/dev/stadium-traffic -czf - workflows/stadium-traffic/app' | tar -xzf -
+          ls workflows/stadium-traffic/app
+      - name: Create Inputs
+        run: |
+          set -e -x
+          case "${{ inputs.study.scenarios }}" in
+            monday) scenarios="monday_night" ;;
+            sunday) scenarios="sunday_noon" ;;
+            monday_sunday) scenarios="monday_night,sunday_noon" ;;
+            all) scenarios="monday_night,thursday_night,sunday_noon,sunday_late" ;;
+            *) echo "::error::unknown choice of games '${{ inputs.study.scenarios }}'"; exit 1 ;;
+          esac
+          case "${{ inputs.study.roads }}" in
+            existing) roads="existing" ;;
+            both) roads="existing,ramps" ;;
+            *) echo "::error::unknown choice of roads '${{ inputs.study.roads }}'"; exit 1 ;;
+          esac
+          for v in "Number of cases=${{ inputs.study.n_cases }}" "Jobs=${{ inputs.workers.jobs }}" "Random seed=${{ inputs.study.seed }}"; do
+            if ! [[ "${v#*=}" =~ ^[0-9]+$ ]] || [ "${v#*=}" -lt 1 ]; then
+              echo "::error::${v%%=*} must be a positive whole number, got '${v#*=}'"; exit 1
+            fi
+          done
+          if [ "${{ inputs.workers.jobs }}" -gt 1 ] && [ "${{ inputs.cluster.scheduler }}" != "true" ]; then
+            echo "::error::${{ inputs.workers.jobs }} jobs on the login node would run side by side on it: use 1 job, or submit to the scheduler"; exit 1
+          fi
+          # every assumption name is checked here, before anything is installed or built
+          cat > assumptions.txt <<'PW_ASSUMPTIONS_EOF'
+          ${{ inputs.study.assumptions }}
+          PW_ASSUMPTIONS_EOF
+          python3 - workflows/stadium-traffic/app/config.json assumptions.txt <<'PW_CHECK_EOF'
+          import json, sys
+          known = json.load(open(sys.argv[1]))["parameters"]
+          for n, line in enumerate(open(sys.argv[2]), 1):
+              w = line.split()
+              if not w or w[0].startswith("#"):
+                  continue
+              if w[0] not in known:
+                  sys.exit(f"::error::line {n} of the assumptions names '{w[0]}', which the model does not have; it knows {', '.join(known)}")
+              if len(w) != 3:
+                  sys.exit(f"::error::line {n} of the assumptions must be: name lowest highest, got '{line.strip()}'")
+              lo, hi = (float(x) for x in w[1:])
+              if lo > hi:
+                  sys.exit(f"::error::line {n}: the lowest value of {w[0]} is above the highest")
+          PW_CHECK_EOF
+          procs="${{ inputs.workers.procs }}"
+          case "${procs}" in ''|undefined) procs=0 ;; esac
+          mkdir -p study/workers
+          cat > inputs.sh <<EOF
+          export service_parent_install_dir="${{ inputs.software.install_dir }}"
+          export app_dir="${PWD}/workflows/stadium-traffic/app"
+          export study_dir="${PWD}/study"
+          export study_env="${PWD}/env.sh"
+          export study_scenarios="${scenarios}"
+          export study_roads="${roads}"
+          export study_seed="${{ inputs.study.seed }}"
+          export study_jobs="${{ inputs.workers.jobs }}"
+          export study_procs="${procs}"
+          EOF
+          sed -i '/=""$/d; /="undefined"$/d' inputs.sh
+          cat inputs.sh
+      - name: Install SUMO
+        run: |
+          set -e -o pipefail -x
+          source inputs.sh
+          bash "${app_dir}/install.sh" "${study_env}"
+      - name: Check the Simulator Against the Capacity Manual
+        run: |
+          set -e -o pipefail -x
+          source inputs.sh; source "${study_env}"
+          python "${app_dir}/benchmark.py" --out "${study_dir}/benchmark.json"
+      - name: Build the Road Model
+        run: |
+          set -e -o pipefail -x
+          source inputs.sh
+          bash "${app_dir}/build-model.sh" "${study_env}" model.env
+          echo "export model_dir=\"$(cut -d= -f2 model.env)\"" >> inputs.sh
+      - name: Screen the Roads for Capacity
+        run: |
+          set -e -o pipefail -x
+          source inputs.sh; source "${study_env}"
+          python "${app_dir}/capacity.py" --net "${model_dir}" --out "${study_dir}"
+      - name: DOE (Sample the Assumptions)
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/doe/yamls/general.yaml
+          resource: ${{ inputs.resource }}
+          doe:
+            method: lhs
+            n_cases: ${{ inputs.study.n_cases }}
+            seed: ${{ inputs.study.seed }}
+            variables: ${{ inputs.study.assumptions }}
+            cases_dir: ${PW_PARENT_JOB_DIR}/study/cases
+      # every name and value is checked before a node is asked for
+      - name: Check the Study and Write the Job Scripts
+        run: |
+          set -e -o pipefail -x
+          source inputs.sh; source "${study_env}"
+          python "${app_dir}/run_batch.py" --study "${study_dir}" --net "${model_dir}" \
+            --scenarios "${study_scenarios}" --roads "${study_roads}" --check | tee check.txt
+          for w in $(seq "${study_jobs}"); do
+            { cat inputs.sh; echo "worker=${w}"; cat "${app_dir}/worker.sh"; } > "study/workers/worker_${w}.sh"
+          done
+          echo "::notice::$(cat check.txt), on ${study_jobs} job(s)"
+
+  workers:
+    needs: [preprocessing]
+    strategy:
+      fail-fast: false
+      matrix:
+        job_id: ${{ 1 range inputs.workers.jobs + 1 }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Simulate
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/script_submitter/v3.6/general.yaml
+          resource: ${{ inputs.resource }}
+          shebang: '#!/bin/bash'
+          use_existing_script: true
+          script_path: ${PW_PARENT_JOB_DIR}/study/workers/worker_${{ matrix.job_id }}.sh
+          define_cleanup_script: false
+          scheduler: ${{ inputs.cluster.scheduler }}
+          use_scheduler_agent: false
+          submit_and_exit: false
+          slurm:
+            is_enabled: ${{ inputs.cluster.slurm.is_enabled }}
+            partition: ${{ inputs.cluster.slurm.partition }}
+            time: ${{ inputs.cluster.slurm.time }}
+            scheduler_directives: |
+              #SBATCH --nodes=1
+              #SBATCH --exclusive
+              ${{ inputs.cluster.slurm.scheduler_directives }}
+          pbs:
+            is_enabled: ${{ inputs.cluster.pbs.is_enabled }}
+            scheduler_directives: |
+              #PBS -l place=excl
+              ${{ inputs.cluster.pbs.scheduler_directives }}
+      # the submitter never forwards the script's exit status
+      - name: Check the Worker
+        run: |
+          f="${PW_PARENT_JOB_DIR%/}/study/workers/worker_${{ matrix.job_id }}.exit"
+          if [ ! -f "${f}" ]; then
+            echo "::error::worker ${{ matrix.job_id }} did not run to its end (killed, walltime, lost node); its finished cases are kept"
+            exit 1
+          fi
+          if [ "$(cat "${f}")" != 0 ]; then
+            echo "::error::worker ${{ matrix.job_id }} exited with status $(cat "${f}")"
+            exit 1
+          fi
+
+  # fixed paths, not outputs: a canceled job publishes none
+  results:
+    needs: [preprocessing, workers]
+    if: ${{ always() }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Collect the Results
+        run: |
+          set -e -o pipefail -x
+          cd "${PW_PARENT_JOB_DIR}"
+          if [ ! -d study/cases ]; then
+            echo "::error::the study was never set up: read the preprocessing log"
+            exit 1
+          fi
+          source inputs.sh; source "${study_env}"
+          units=$(python "${app_dir}/run_batch.py" --study "${study_dir}" --net "${model_dir}" \
+            --scenarios "${study_scenarios}" --roads "${study_roads}" --check | awk '{print $1}')
+          python "${app_dir}/collect.py" --study "${study_dir}" --net "${model_dir}" \
+            --site "${study_dir}/site" --expected "${units}" --run "${PW_RUN_SLUG}"
+          done_=$(($(wc -l < study/site/results.csv) - 1))
+          echo "::notice::${done_} of ${units} runs finished; the table is ${study_dir}/site/results.csv"
+          if [ "${done_}" -lt "${units}" ]; then echo "::warning::$((units - done_)) runs did not finish: read study/workers and the workers' logs"; fi
+          echo "SITE=${study_dir}/site" | tee -a $OUTPUTS
+
+  # its own job, so a user cancel, which this job sees in its needs, never starts a page; a failed
+  # worker still does, over the runs that finished
+  page:
+    needs: [workers, results]
+    if: ${{ !cancelled() && inputs.page.serve == true }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Serve the Results Page
+        run: |
+          set -e -x
+          cd "${PW_PARENT_JOB_DIR}"
+          if [ ! -s study/site/study.json ]; then
+            echo "::error::no results page to serve: the results job wrote none"
+            exit 1
+          fi
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          cat > serve-page.sh <<EOF
+          #!/bin/bash
+          exec pw endpoints serve --name "stadium-traffic-${PW_RUN_SLUG}" "${PWD}/study/site"
+          EOF
+          chmod +x serve-page.sh
+          if command -v setsid >/dev/null 2>&1; then
+            setsid ./serve-page.sh > page.out 2>&1 < /dev/null &
+          else
+            nohup ./serve-page.sh > page.out 2>&1 < /dev/null &
+          fi
+          echo $! > page.pid
+          sleep 8
+          if ! kill -0 "$(cat page.pid)" 2>/dev/null; then
+            echo "::error::the results page did not start"; cat page.out; exit 1
+          fi
+      - name: Wait for the Page
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/wait_for_endpoint/general.yaml
+          endpoint_name: stadium-traffic-${PW_RUN_SLUG}
+          host: ${{ inputs.resource.ip }}
+          path: /study.json
+          healthy: '2*'
+          budget: 120
+      - name: Publish the Page
+        run: |
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          url=$(pw endpoints list 2>/dev/null | awk -F'\t' -v n="stadium-traffic-${PW_RUN_SLUG}" '$1 == n {print $3}')
+          echo "URL=${url}" | tee -a $OUTPUTS
+          echo "::notice::results page: ${url} - it stays up while the cluster does; remove it with: pw endpoints delete stadium-traffic-${PW_RUN_SLUG}. study/site/stadium-traffic.html is the same page in one file"
+
+  stop_page_if_unhealthy:
+    needs: [page]
+    if: ${{ !success() }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Stop the Page Server
+        run: |
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          name="stadium-traffic-${PW_RUN_SLUG}"
+          if pw endpoints list 2>/dev/null | awk -F'\t' '{print $1}' | grep -qxF "${name}"; then
+            pw endpoints delete "${name}" 2>/dev/null || true
+          fi
+          pid=$(cat "${PW_PARENT_JOB_DIR%/}/page.pid" 2>/dev/null || true)
+          if [ -n "${pid}" ]; then kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true; fi
+          # without the pid file, the same server found by its endpoint name
+          for pid in $(pgrep -f "[p]w endpoints serve --name ${name}( |$)" 2>/dev/null); do
+            kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true
+          done
+
+'on':
+  execute:
+    inputs:
+      resource:
+        type: compute-clusters
+        label: Compute resource
+        include-workspace: false
+        description: Needs internet on the login node for the first run's installs (about 300 MB).
+      study:
+        type: group
+        label: Study
+        items:
+          scenarios:
+            type: dropdown
+            label: Games to simulate
+            description: Each is simulated with every case; more games take proportionally longer.
+            default: monday
+            options:
+              - label: Monday night, 7:15 PM
+                value: monday
+              - label: Sunday, noon
+                value: sunday
+              - label: Monday night and Sunday noon
+                value: monday_sunday
+              - label: All four kickoffs (Monday, Thursday, Sunday noon and 3:25 PM)
+                value: all
+          n_cases:
+            type: number
+            label: Number of cases
+            description: Start with 2. Ranges need about 20, the table of what moves the results at least 12.
+            default: 2
+            min: 1
+            max: 500
+            step: 1
+            tooltip: |
+              Each case draws one value of every assumption below (Latin hypercube) and its own
+              random traffic. One case of one game on one road network takes about 25 core-minutes.
+          roads:
+            type: dropdown
+            label: Roads
+            description: The second choice runs every case twice.
+            default: existing
+            options:
+              - label: Today's roads
+                value: existing
+              - label: Today's roads, and with new IL-53 ramps
+                value: both
+            tooltip: |
+              The ramps are two lanes each way between IL-53 and the parking lots, an illustration
+              of what bigger pipes would do, not a design anyone has proposed.
+          assumptions:
+            type: editor
+            label: Uncertain assumptions and their ranges
+            description: One line per assumption with its name, lowest and highest value. Equal values hold it fixed.
+            default: |
+              attendance        55000  75000
+              drive_share       0.30   0.90
+              people_per_car    2.3    3.3
+              arrival_lead_h    1.1    2.8
+              exit_mean_h       0.5    1.0
+              gate_rate         600    1100
+              fan_decay_miles   20     60
+              nav_share         0.1    0.4
+              background        0.92   1.05
+            tooltip: |
+              attendance: people. drive_share: share arriving by car, ride-hail included.
+              people_per_car. arrival_lead_h: average hours before kickoff fans plan to arrive.
+              exit_mean_h: average hours after the game they leave. gate_rate: cars per hour
+              through one parking gate lane. fan_decay_miles: how fast the number of fans falls
+              with distance. nav_share: other drivers who reroute around jams. background:
+              everyday traffic relative to the state's counts. A name left out takes its
+              default; a misspelled one stops the run before any simulation.
+          seed:
+            type: number
+            label: Random seed
+            description: The same seed and ranges give the same study again.
+            default: 1000
+            min: 1
+            step: 1
+      page:
+        type: group
+        label: Results page
+        items:
+          serve:
+            type: boolean
+            label: Serve the results page
+            description: A map and tables at an endpoint that outlives the run, until it is deleted or the cluster stops.
+            default: true
+      workers:
+        type: group
+        label: Workers
+        items:
+          jobs:
+            type: number
+            label: Jobs
+            description: The cases are shared out among this many jobs, one whole node each. Use 1 on the login node.
+            default: 1
+            min: 1
+            max: 64
+            step: 1
+          procs:
+            type: number
+            label: Simulations at a time per job
+            description: Empty uses one per physical core. Each needs up to 3 GB of memory.
+            optional: true
+            min: 1
+            step: 1
+      cluster:
+        type: group
+        label: Compute cluster settings
+        hidden: ${{ inputs.resource.schedulerType == '' }}
+        ignore: ${{ inputs.resource.schedulerType == '' }}
+        items:
+          scheduler:
+            type: boolean
+            label: Submit to the scheduler
+            description: Otherwise the job runs on the login node.
+            default: false
+          slurm:
+            type: group
+            label: SLURM directives
+            hidden: ${{ inputs.resource.schedulerType != 'slurm' || inputs.cluster.scheduler == false }}
+            ignore: ${{ inputs.resource.schedulerType != 'slurm' || inputs.cluster.scheduler == false }}
+            items:
+              is_enabled:
+                type: boolean
+                hidden: true
+                default: true
+                label: Is SLURM enabled? Yes, unless the slurm section is hidden and ignored
+              partition:
+                type: slurm-partitions
+                label: SLURM partition
+                optional: true
+                resource: ${{ inputs.resource }}
+              time:
+                type: string
+                label: Walltime per job
+                description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
+                default: '08:00:00'
+              scheduler_directives:
+                type: editor
+                label: Scheduler directives
+                optional: true
+                tooltip: |
+                  Extra SLURM directives, one per line. The workflow already asks for one whole
+                  node per job; a directive here that repeats one of them wins.
+          pbs:
+            type: group
+            label: PBS directives
+            hidden: ${{ inputs.resource.schedulerType != 'pbs' || inputs.cluster.scheduler == false }}
+            ignore: ${{ inputs.resource.schedulerType != 'pbs' || inputs.cluster.scheduler == false }}
+            items:
+              is_enabled:
+                type: boolean
+                hidden: true
+                default: true
+                label: Is PBS enabled? Yes, unless the pbs section is hidden and ignored
+              scheduler_directives:
+                type: editor
+                label: Scheduler directives
+                description: Name the cores here, such as -l select=1:ncpus=32.
+                optional: true
+      software:
+        type: group
+        label: Software
+        collapsed: true
+        items:
+          install_dir:
+            type: string
+            label: Install directory
+            description: Empty uses ~/pw/software. SUMO and the road model are kept here and reused.
+            optional: true

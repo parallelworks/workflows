@@ -2,3 +2,5 @@ date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched
 2026-12-17T23:56:01Z,,pass,ok,,8702bf5,49c8bc3,45cbfe7,45cbfe7,canary,alvaro,choice-lemur,79,
 2026-12-18T10:08:46Z,,pass,ok,82543dd,8702bf5,49c8bc3,948d924,948d924,stadium-traffic,alvaro,driving-toucan,79,
 2026-12-18T15:32:40Z,,pass,ok,e0369f1,8702bf5,49c8bc3,3f9067c,3f9067c,stadium-traffic,alvaro,sharp-skylark,79,
+2026-12-21T15:07:50Z,,pass,leftover:proc:pw endpoints+session+endpoint,4503551,8702bf5,49c8bc3,505a730,e42bc68,stadium-traffic-second-pass,alvaro,magnetic-owl,97,
+2026-12-21T15:14:19Z,,pass,ok,4503551,8702bf5,49c8bc3,505a730-dirty,e42bc68,stadium-traffic-second-pass,alvaro,adjusted-shark,323,

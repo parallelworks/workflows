@@ -12,17 +12,18 @@
 #                  Design Explorer over the game days
 #  cases           matrix: one job per case, its simulations side by side on a few cores
 #  results         if: always() - the table and the page's files, from what finished
-#  page            the page as an endpoint, unless the run was canceled
+#  page            the page as an endpoint, unless the run was canceled; a cancel also removes
+#                  Design Explorer
 permissions:
   - '*'
 
 # Saved inputs, offered under "Load saved inputs" on the Execute page. None pins a resource.
-# A case with a Monday night game takes 7 to 24 minutes (median 11), measured over 48 cases on
+# A case with a Monday night game takes 9 to 23 minutes (median 11), measured over 20 cases on
 # 8-core nodes. With enough cores to run every case at once, a study takes about as long as its
 # slowest case plus about 6 minutes: setup, starting the nodes (4.5) and the results. A cluster's
 # first run adds about 10 minutes of installs.
 configurations:
-  # 21 minutes measured (10 to 25 by the draw): both cases side by side on the login node
+  # about 20 minutes (13 to 15 measured with 4 cores a case): both cases side by side on the login node
   quick_look:
     inputs:
       study:
@@ -31,7 +32,7 @@ configurations:
         roads: existing
       cluster:
         scheduler: false
-  # 24 minutes measured on 40 cores (5 nodes of 8) for the 20 cases: how often a Monday night
+  # 27 minutes measured on 40 cores (5 nodes of 8) for the 20 cases: how often a Monday night
   # locks up, and where
   monday_night:
     inputs:
@@ -44,9 +45,9 @@ configurations:
         slurm:
           is_enabled: true
           time: '01:00:00'
-  # estimated: about 30 minutes on 48 nodes of 8, 35 on 40, 80 on 10: Monday
-  # night and Sunday noon, today's roads and with the ramps; the busiest-hour limit. A case needs
-  # 6 cores at full speed; 8 gives it a whole node and makes the middle case faster
+  # about 20 minutes on 48 nodes of 8, 30 on 40 (cases of 10 to 13 minutes, measured): Monday
+  # night and Sunday noon, today's roads and with the ramps; the limit of cars per game. A case
+  # needs 6 cores at full speed; 8 gives it a whole node and makes the middle case faster
   full_study:
     inputs:
       study:
@@ -98,7 +99,7 @@ jobs:
             fi
           done
           # every game of a case is an ordinary day and a game day per road network, before and after
-          # it. The game-day arrivals are the long simulations (7 to 24 minutes on a Monday night):
+          # it. The game-day arrivals are the long simulations (7 to 23 minutes on a Monday night):
           # at full speed a case has a core for each, and one per game for the rest, which take about
           # as long one after another. Measured over 48 cases, more cores do not shorten a case.
           games=$(tr ',' '\n' <<< "${scenarios}" | grep -c .)
@@ -369,6 +370,25 @@ jobs:
           echo "URL=${url}" | tee -a $OUTPUTS
           echo "::notice::results page: ${url} - it stays up while the cluster does; remove it with: pw endpoints delete stadium-traffic-${PW_RUN_SLUG}. study/site/stadium-traffic.html is the same page in one file"
 
+  # a canceled run leaves nothing behind, Design Explorer included: its own handler only removes
+  # a server whose endpoint never answered. A run that fails keeps it, over the game days it made
+  stop_explorer_if_canceled:
+    needs: [cases, results]
+    if: ${{ cancelled() }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Stop Design Explorer
+        run: |
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          name="design-explorer-${PW_RUN_SLUG}"
+          if pw endpoints list 2>/dev/null | awk -F'\t' '{print $1}' | grep -qxF "${name}"; then
+            pw endpoints delete "${name}" 2>/dev/null || true
+          fi
+          for pid in $(pgrep -f "[p]w endpoints run --name ${name}( |$)" 2>/dev/null); do
+            kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true
+          done
+
   stop_page_if_unhealthy:
     needs: [page]
     if: ${{ !success() }}
@@ -429,7 +449,7 @@ jobs:
               Cases are drawn by Latin hypercube, each with its own random everyday traffic. A case
               simulates, for every game, the ordinary day and the game day, before and after the
               game, and takes about as long as its slowest simulation, the game-day arrival: 7 to
-              24 minutes on a Monday night, 11 in the middle case, longer when it locks up. With
+              23 minutes on a Monday night, 11 in the middle case, longer when it locks up. With
               enough cores for every case at once, the study takes about as long as its slowest
               case and 6 minutes more.
           roads:
@@ -559,7 +579,7 @@ jobs:
                 label: Walltime per case
                 description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
                 default: '01:00:00'
-                tooltip: A case takes 7 to 24 minutes with a Monday night game, measured over 48 cases, and longer with fewer cores than it needs.
+                tooltip: A case takes 9 to 23 minutes with a Monday night game, measured over 20 cases, and longer with fewer cores than it needs or with more games.
               scheduler_directives:
                 type: editor
                 label: Scheduler directives

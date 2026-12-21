@@ -20,7 +20,8 @@ general.yaml
  ├─ cases 1..n      matrix of script_submitter jobs, one per case, its simulations side by side;
  │                  each game day is written with its pictures as soon as it is simulated
  ├─ results         if: always() - results.csv and the page's files, from what finished
- └─ page            unless canceled: the page as an endpoint, checked by wait_for_endpoint
+ └─ page            unless canceled: the page as an endpoint, checked by wait_for_endpoint;
+                    a canceled run also removes Design Explorer
 ```
 
 ## Running it
@@ -29,31 +30,29 @@ Pick the cluster, then **Load saved inputs**:
 
 | Saved inputs | What it runs | Cores to run every case at once | Time |
 |---|---|---|---|
-| `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads, on the login node: does it work, a first look | 4 | 21 min |
-| `monday_night` | 20 cases of a Monday night game on today's roads: how often it locks up, and where | 40: 5 nodes of 8 | 24 min |
-| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps: the busiest-hour limit | 384: 48 nodes of 8 | about 30 min; 35 on 40 nodes, 80 on 10 (estimated) |
+| `quick_look` (the form's defaults) | 2 cases of a Monday night game on today's roads, on the login node: does it work, a first look | 4 | 13 to 15 min measured with 4 cores a case; about 20 with the default 2 |
+| `monday_night` | 20 cases of a Monday night game on today's roads: how often it locks up, and where | 40: 5 nodes of 8 | 27 min |
+| `full_study` | 48 cases of Monday night and Sunday noon, on today's roads and with the ramps: the limit of cars per game | 384: 48 nodes of 8 | about 20 min; 30 on 40 nodes (from the case times below) |
 
 **How long a study takes.** A case takes about as long as its slowest simulation. With
 enough cores to run every case at once, the study takes about as long as its slowest case,
 plus about 6 minutes: a minute of setup, 4.5 minutes for cold nodes to start, half a minute
-for the results. A cluster's first run adds about 10 minutes of installs. With fewer cores,
+for the results. A cluster's first run adds about 5 minutes of installs. With fewer cores,
 the cases queue and the study takes about the sum of its case times divided by the cases the
 cluster runs at once, plus the same 6 minutes.
 
 | Games and roads | Simulations | Cores per case | A case takes (middle, slowest) |
 |---|---|---|---|
-| Monday night, today's roads | 4 | 2 | 11, 24 min |
-| Monday night, both road networks | 6 | 3 | 12, 24 min |
-| Sunday noon, today's roads | 4 | 2 | 11, 17 min |
-| Monday night and Sunday noon, both road networks | 12 | 6 | 15, 24 min |
-| The same, as `full_study` runs it | 12 | 8, a whole node | 12, 24 min |
+| Monday night, today's roads | 4 | 2 | 11, 23 min |
+| Monday night, both road networks, a full stadium | 6 | 6 | 14, 16 min |
+| Monday night and Sunday noon, today's roads | 8 | 8, a whole node | 11, 11 min |
+| Monday night and Sunday noon, both road networks | 12 | 8 | 10, 13 min |
+| Four kickoffs, today's roads | 16 | 8 | 13, 14 min |
+| Four kickoffs, both road networks | 24 | 8 | 21, 35 min |
 
-These come from the measured time of every simulation of a 48-case full study, on nodes of
-8 cores, replayed for each layout. A Monday night case is slow when the game-day traffic
-locks up: the 40 that locked up took 7 to 24 minutes, the 8 that held 7 to 9.5. Which cases a
-study draws therefore sets its time; 20 cases drawn with the default seed take 9 to 16. The
-first two times above were measured on that cluster; the full study's is replayed from its
-simulations' measured times.
+These are the case times of seven studies and a 20-case test on nodes of 8 cores, 21 December
+2026: 2,456 simulations in 160 cases took 70 minutes on 40 nodes. A case is slow when its
+game-day traffic locks up early and badly, so the cases a study draws set its time.
 
 ### How the cases run in parallel
 
@@ -89,7 +88,7 @@ gets fewer cores than it needs or the login node would be overloaded.
 | Submit cases to the scheduler | Every case submitted at once, one SLURM (or PBS) job each; off runs the cases on the login node |
 | Cores per case | 2 by default, enough for one game on today's roads; each game needs 2, or 3 with the ramps |
 | Cases at a time | Login node only: how many cases run side by side (default 4) |
-| Walltime per case | A case takes 7 to 24 minutes with a Monday night game; the 1-hour default leaves room |
+| Walltime per case | A case takes 9 to 23 minutes with a Monday night game, up to 35 with four kickoffs on both road networks; the 1-hour default leaves room |
 | Software → Install directory | Where SUMO (`venv-<hash>`) and the built road model (`model-<hash>`) are kept and reused; a new version of either adds a directory next to the old one, which can be deleted by hand |
 
 Start small and look at the page before scaling up. `How far to trust it` on the page must

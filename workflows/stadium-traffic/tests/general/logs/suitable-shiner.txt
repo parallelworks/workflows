@@ -1,0 +1,84 @@
+Run suitable-shiner: error (26s)
+
+Error annotations:
+
+  Error: sumo does not start on this node: /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/lib64/python3.12/site-packages/sumo/bin/sumo: error while loading shared libraries: libFOX-1-2aae7c49.6.so.0.0.59: cannot open shared object file: No such file or directory
+    in preprocessing → Install SUMO
+  Error: the study was never set up: read the preprocessing log
+    in results → Collect the Results
+  Error: no results page to serve: the results job wrote none
+    in page → Serve the Results Page
+
+Failed jobs/steps:
+
+  page > Serve the Results Page (error, 0s)
+    error: no results page to serve: the results job wrote none
+    + cd /home/alvaro/pw/jobs/suitable-shiner/
+    + '[' '!' -s study/site/study.json ']'
+    + echo '::error::no results page to serve: the results job wrote none'
+    ✗ Error: no results page to serve: the results job wrote none
+    + exit 1
+
+  preprocessing > Install SUMO (error, 0s)
+    notice: installing SUMO (about 300 MB, once per cluster) in /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b
+    error: sumo does not start on this node: /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/lib64/python3.12/site-packages/sumo/bin/sumo: error while loading shared libraries: libFOX-1-2aae7c49.6.so.0.0.59: cannot open shared object file: No such file or directory
+    + flock 9
+    + '[' '!' -f /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/.complete ']'
+    + rm -rf /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b
+    + echo '::notice::installing SUMO (about 300 MB, once per cluster) in /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b'
+    i Notice: installing SUMO (about 300 MB, once per cluster) in /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b
+    + export UV_CACHE_DIR=/home/alvaro/pw/software/stadium-traffic/uv-cache UV_PYTHON_INSTALL_DIR=/home/alvaro/pw/software/stadium-traffic/python UV_INSTALL_DIR=/home/alvaro/pw/software/stadium-traffic/bin UV_NO_MODIFY_PATH=1
+    + UV_CACHE_DIR=/home/alvaro/pw/software/stadium-traffic/uv-cache
+    + UV_PYTHON_INSTALL_DIR=/home/alvaro/pw/software/stadium-traffic/python
+    + UV_INSTALL_DIR=/home/alvaro/pw/software/stadium-traffic/bin
+    + UV_NO_MODIFY_PATH=1
+    + '[' '!' -x /home/alvaro/pw/software/stadium-traffic/bin/uv ']'
+    + /home/alvaro/pw/software/stadium-traffic/bin/uv venv --python 3.12 /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b
+    Using CPython 3.12.15 interpreter at: /usr/bin/python3.12
+    Creating virtual environment at: /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b
+    Activate with: source /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/bin/activate
+    + /home/alvaro/pw/software/stadium-traffic/bin/uv pip install --python /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/bin/python -r /home/alvaro/pw/jobs/suitable-shiner/workflows/stadium-traffic/app/requirements.txt
+    Using Python 3.12.15 environment at: /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b
+    Resolved 7 packages in 213ms
+    Downloading pillow (6.8MiB)
+    Downloading numpy (15.8MiB)
+    Downloading scipy (35.6MiB)
+    Downloading eclipse-sumo (69.6MiB)
+    Downloading sumo-data (85.5MiB)
+    Downloading pyproj (9.1MiB)
+     Downloaded pillow
+     Downloaded pyproj
+     Downloaded numpy
+     Downloaded scipy
+     Downloaded eclipse-sumo
+     Downloaded sumo-data
+    Prepared 7 packages in 15.59s
+    Installed 7 packages in 86ms
+     + certifi==2026.11.20
+     + eclipse-sumo==1.29.0
+     + numpy==2.2.6
+     + pillow==13.0.0
+     + pyproj==3.7.1
+     + scipy==1.15.3
+     + sumo-data==1.29.0.1
+    + rm -rf /home/alvaro/pw/software/stadium-traffic/uv-cache
+    + touch /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/.complete
+    + cat
+    + . /home/alvaro/pw/jobs/suitable-shiner/env.sh
+    ++ export PATH=/home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/bin:/home/alvaro/.local/bin:/home/alvaro/bin:/usr/share/Modules/bin:/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin
+    ++ PATH=/home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/bin:/home/alvaro/.local/bin:/home/alvaro/bin:/usr/share/Modules/bin:/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin
+    ++ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+    ++ OMP_NUM_THREADS=1
+    ++ OPENBLAS_NUM_THREADS=1
+    + python -
+    ✗ Error: sumo does not start on this node: /home/alvaro/pw/software/stadium-traffic/venv-2a9d72cb245b/lib64/python3.12/site-packages/sumo/bin/sumo: error while loading shared libraries: libFOX-1-2aae7c49.6.so.0.0.59: cannot open shared object file: No such file or directory
+
+  results > Collect the Results (error, 0s)
+    error: the study was never set up: read the preprocessing log
+    + cd /home/alvaro/pw/jobs/suitable-shiner/
+    + '[' '!' -d study/cases ']'
+    + echo '::error::the study was never set up: read the preprocessing log'
+    ✗ Error: the study was never set up: read the preprocessing log
+    + exit 1
+
+Summary: 3 job(s) failed, 3 step(s) failed

@@ -22,7 +22,8 @@
     "roads": "existing"
   },
   "page": {
-    "serve": false
+    "serve": false,
+    "explorer": false
   },
   "cluster": {
     "scheduler": true,

@@ -1,0 +1,13 @@
+attendance          65000  65000
+drive_share         0.81  0.81
+people_per_car      2.7  2.7
+park_offsite_share  0.2222  0.2222
+ride_hail_share     0.0988  0.0988
+arrival_lead_h      1.6  1.6
+exit_mean_h         0.7  0.7
+gate_rate           850  850.001
+fan_decay_miles     40  40
+nav_share           0.3  0.3
+background          1  1
+report_timing       1  1
+

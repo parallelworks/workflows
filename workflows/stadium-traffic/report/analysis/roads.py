@@ -13,7 +13,11 @@ so this reduces them to what the report uses:
                    hour before the area locks up, over the cases that lock up
                Jammed: travel time above three times free flow, the run's street criterion
                (below 30% of free speed) applied to every road
-  roads.json   the number of cases in each group; per case, the quarter hour in which the area
+               speed.<game>.<roads>.<window>.base|game   the typical day, from the files of the
+                   run's page (site/maps): per road and half hour, how slow it is at the middle of
+                   the run's game days, without and with the game: 0 over 70% of an empty road's
+                   speed, 1 50 to 70%, 2 30 to 50%, 3 under 30%
+  roads.json   the number of cases in each group; per speed series its first half hour (start_h); per case, the quarter hour in which the area
                locks up and, for each named trip, the extra minutes in its worst quarter hour
                and what the trip takes then on the ordinary day. Runs the study left out
                (their ordinary day jams without a game) are left out here too
@@ -78,8 +82,19 @@ def main():
                 d = np.array(p["game"]) - np.array(p["base"])
                 row[phase][pid] = [round(float(d.max()), 1), round(float(p["base"][int(d.argmax())]), 1)]
         cases.append(row)
-    np.savez_compressed(f"{out}/roads.npz", ids=np.array(ids), **{k: v.astype(np.uint16) for k, v in counts.items()})
-    json.dump({"jam_factor": JAM, "groups": groups, "cases": cases}, open(f"{out}/roads.json", "w"), separators=(",", ":"))
+    # the typical day of the page: bytes of 32 x log2(travel time over an empty road's), per half hour
+    speed, starts = {}, {}
+    for key, m in made["maps"].items():
+        b = np.fromfile(f"{study}/site/{m['file']}", np.uint8)
+        n = len(b) // (3 + 2 * m["slots"])
+        for j, day in enumerate(("base", "game")):
+            code = b[(3 + j * m["slots"]) * n:(3 + (j + 1) * m["slots"]) * n].reshape(m["slots"], n).T
+            level = np.zeros((len(ids), m["slots"]), np.uint8)
+            level[:n] = (code > 16.47).astype(np.uint8) + (code > 32) + (code > 55.58)
+            speed[f"speed.{key}.{day}"] = level
+        starts[key] = {"start_h": m["start"], "step_h": m["step"], "runs": m["runs"]}
+    np.savez_compressed(f"{out}/roads.npz", ids=np.array(ids), **{k: v.astype(np.uint16) for k, v in counts.items()}, **speed)
+    json.dump({"jam_factor": JAM, "groups": groups, "cases": cases, "speed": starts}, open(f"{out}/roads.json", "w"), separators=(",", ":"))
     print(f"{len(cases)} runs of {study}: {len(groups)} groups written to {out}")
 
 

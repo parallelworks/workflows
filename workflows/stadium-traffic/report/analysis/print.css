@@ -11,6 +11,7 @@ a { color: #1757ac; text-decoration: none; }
 code { font: 8.2pt ui-monospace, Menlo, monospace; white-space: nowrap; }
 table { border-collapse: collapse; margin: 5pt 0 6pt; font-size: 8.3pt; line-height: 1.28; width: 100%; break-inside: avoid; }
 table.long { break-inside: auto; }
+img { max-height: 88mm; object-fit: contain; }
 tr { break-inside: avoid; }
 thead { display: table-header-group; }
 th, td { padding: 2.5pt 5pt; border-bottom: 0.5pt solid #e7e7e7; vertical-align: top; text-align: left; }

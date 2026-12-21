@@ -172,8 +172,9 @@ rest.
 
 ## Report
 
-`report/` is the technical report of December 2026 on four runs of this workflow, in Markdown
-and PDF, with the files of those runs it was built from (`report/data/`) and the
-scripts that build it (`report/analysis/`): `build.py` fills every number of
-`report.template.md` from the data and draws the figures. Its links to the code point at the
-commit the runs used, `acae9e2`.
+`report/` is the technical report of December 2026, in its second edition, on seven runs of
+this workflow, in Markdown and PDF, with the files of those runs it was built from
+(`report/data/`) and the scripts that build it (`report/analysis/`): `build.py` fills every
+number of `report.template.md` from the data and draws the figures. Its links to the code
+point at the commit the runs used, `e42bc68`. Its section 2 says what changed in the model
+since the first edition, and why.

@@ -114,6 +114,10 @@ class Signals:
                 if opp not in side:
                     share[thr] = own
                     continue
+                # a ramp that ends in turn lanes only has no through traffic to share with
+                if thr not in side:
+                    share[opp] = own
+                    continue
                 part = side[opp] / max(side[opp] + side.get(thr, 0), 1e-9)
                 share[opp] = min(max(own * part, least), own - least)
                 share[thr] = own - share[opp]

@@ -53,29 +53,33 @@ def busiest_hour(t):
 
 
 def arrival(g, sc, base, game):
+    """Columns of fans: depart, arrival, wait to enter the road, duration, time lost, parked off the site."""
     f = game["fans"]
     kick = sc["kickoff"] * HOUR
-    cars = len(f)
+    on, off, hail = game["cars"]
+    parked = len(f)
     came = np.sort(f[f[:, 1] > 0, 1])
+    lots = f[(f[:, 1] > 0) & (f[:, 5] == 0), 1]
     bins = np.arange(game["t0"] * HOUR, (game["t0"] + game["n"] / 4) * HOUR + 1, 900)
-    per_q = np.histogram(came, bins)[0]
+    per_q = np.histogram(lots, bins)[0]
     roll = np.convolve(per_q, np.ones(4), "valid")
-    late = 1 - np.searchsorted(came, kick) / cars
-    return {"cars": cars, "busiest_hour": busiest_hour(game["wanted"]), "peak_hour_in": int(roll.max()), "late_share": round(float(late), 3),
-            "parked_95_h": round(float((came[int(0.95 * cars)] - kick) / HOUR), 2) if len(came) > 0.95 * cars else None,
-            "fan_delay_min": round(float(np.median((f[:, 4] + np.maximum(f[:, 2], 0)) / 60)), 1),
+    late = 1 - np.searchsorted(came, kick) / max(parked, 1)
+    return {"cars": on + off + hail, "cars_on_site": on, "cars_off_site": off, "cars_ride_hail": hail,
+            "busiest_hour": busiest_hour(game["wanted"]), "peak_hour_in": int(roll.max()), "late_share": round(float(late), 3),
+            "parked_95_h": round(float((came[int(0.95 * parked)] - kick) / HOUR), 2) if len(came) > 0.95 * parked else None,
+            "fan_delay_min": round(float(np.median((f[:, 4] + np.maximum(f[:, 2], 0)) / 60)), 1) if parked else None,
             "in_per_quarter": per_q.tolist()}
 
 
 def departure(g, sc, base, game):
     f = game["fans"]
     end = game["anchor"] * HOUR
-    cars = len(f)
-    left = np.sort(f[f[:, 2] >= 0, 0])
+    on = f[:, 5] == 0
+    left = np.sort(f[on & (f[:, 2] >= 0), 0])
     gone = np.sort(f[f[:, 1] > 0, 1])
-    q = lambda a, s: round(float((a[int(s * cars)] - end) / HOUR), 2) if len(a) > s * cars else None
-    return {"cars": cars, "lots_empty_90_h": q(left, 0.9), "area_clear_90_h": q(gone, 0.9),
-            "fan_exit_min": round(float(np.median((np.maximum(f[:, 2], 0) + f[:, 3]) / 60)), 1)}
+    q = lambda a, s, n: round(float((a[int(s * n)] - end) / HOUR), 2) if len(a) > s * n and n else None
+    return {"cars": int(sum(game["cars"])), "lots_empty_90_h": q(left, 0.9, int(on.sum())), "area_clear_90_h": q(gone, 0.9, len(f)),
+            "fan_exit_min": round(float(np.median((np.maximum(f[:, 2], 0) + f[:, 3]) / 60)), 1) if len(f) else None}
 
 
 def others(g, base, game):

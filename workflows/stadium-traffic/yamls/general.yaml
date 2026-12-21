@@ -4,10 +4,12 @@
 # SUMO simulator on public data. workflows/doe samples the uncertain assumptions (attendance,
 # share arriving by car, people per car, arrival and departure times, gate speed, ...); every
 # case simulates the same day twice, without and with a game, before and after it, in each
-# scenario asked for; the results page shows the differences on a map.
+# scenario asked for; the results page shows the differences on animated maps, and Design
+# Explorer every game day with its own.
 #
 #  preprocessing   installs SUMO, builds the calibrated road model (both once per cluster), checks
-#                  the simulator against the Highway Capacity Manual, samples the cases
+#                  the simulator against the Highway Capacity Manual, samples the cases, starts
+#                  Design Explorer over the game days
 #  cases           matrix: one job per case, its simulations side by side on a few cores
 #  results         if: always() - the table and the page's files, from what finished
 #  page            the page as an endpoint, unless the run was canceled
@@ -63,13 +65,13 @@ jobs:
     ssh:
       remoteHost: ${{ inputs.resource.ip }}
     steps:
-      # Create Inputs reads canary back to record the commit the run used, which the checkout
+      # Create Inputs reads the branch back to record the commit the run used, which the checkout
       # does not keep
       - name: Checkout the Stadium Traffic App
         uses: parallelworks/checkout
         with:
           repo: https://github.com/parallelworks/workflows.git
-          branch: canary
+          branch: stadium-traffic-second-pass
           sparse_checkout:
             - workflows/stadium-traffic/app
       - name: Create Inputs
@@ -80,6 +82,7 @@ jobs:
             sunday) scenarios="sunday_noon" ;;
             monday_sunday) scenarios="monday_night,sunday_noon" ;;
             all) scenarios="monday_night,thursday_night,sunday_noon,sunday_late" ;;
+            report_times) scenarios="monday_night,monday_815,sunday_noon,sunday_1pm" ;;
             *) echo "::error::unknown choice of games '${{ inputs.study.scenarios }}'"; exit 1 ;;
           esac
           case "${{ inputs.study.roads }}" in
@@ -136,7 +139,7 @@ jobs:
             echo "::notice::the cases run on the login node, ${at} at a time, each on ${cores} cores for its ${sims} simulations"
           fi
           echo "CORES=${cores}" | tee -a $OUTPUTS
-          code=$(git ls-remote https://github.com/parallelworks/workflows.git refs/heads/canary 2>/dev/null | cut -f1 || true)
+          code=$(git ls-remote https://github.com/parallelworks/workflows.git refs/heads/stadium-traffic-second-pass 2>/dev/null | cut -f1 || true)
           echo "the app's code: ${code:-unknown}"
           # every assumption name is checked here, before anything is installed or built
           cat > assumptions.txt <<'PW_ASSUMPTIONS_EOF'
@@ -224,7 +227,20 @@ jobs:
             rm -f "study/jobs/case_${c}.exit"
             { cat inputs.sh; echo "case=${c}"; cat "${app_dir}/case.sh"; } > "study/jobs/case_${c}.sh"
           done
+          mkdir -p study/site/explorer
           echo "::notice::$(cat check.txt)"
+      # before the work, so the page follows the study: a game day shows, with its animated
+      # maps, as soon as its case has simulated it. Its own handler removes a server that never
+      # answered, and one left by a canceled run
+      - name: Design Explorer (Serve the Game Days)
+        if: ${{ inputs.page.explorer == true }}
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/design-explorer/yamls/general.yaml
+          resource: ${{ inputs.resource }}
+          study:
+            cases_dir: ${PW_PARENT_JOB_DIR}/study/site/explorer
+            title: Stadium traffic, game day by game day
 
   # one slot per case: with the scheduler all of them at once, on the login node Cases at a time
   cases:
@@ -294,8 +310,11 @@ jobs:
           source inputs.sh; source "${study_env}"
           units=$(python "${app_dir}/run_batch.py" --study "${study_dir}" --net "${model_dir}" \
             --scenarios "${study_scenarios}" --roads "${study_roads}" --check | awk '{print $1}')
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          explorer=$(pw endpoints list 2>/dev/null | awk -F'\t' -v n="design-explorer-${PW_RUN_SLUG}" '$1 == n {print $3}' || true)
           python "${app_dir}/collect.py" --study "${study_dir}" --net "${model_dir}" \
             --site "${study_dir}/site" --expected "${units}" --run "${PW_RUN_SLUG}" \
+            --scenarios "${study_scenarios}" --roads "${study_roads}" --explorer "${explorer}" \
             --code "${study_code:+https://github.com/parallelworks/workflows/tree/${study_code}/workflows/stadium-traffic}"
           done_=$(($(wc -l < study/site/results.csv) - 1))
           echo "::notice::${done_} of ${units} runs finished; the table is ${study_dir}/site/results.csv"
@@ -396,10 +415,12 @@ jobs:
                 value: monday_sunday
               - label: All four kickoffs (Monday, Thursday, Sunday noon and 3:25 PM)
                 value: all
+              - label: Central against Eastern kickoff times (Monday 7:15 and 8:15 PM, Sunday noon and 1:00 PM)
+                value: report_times
           n_cases:
             type: number
             label: Number of cases
-            description: Start with 2; ranges need about 20, the busiest-hour limit about 50.
+            description: Start with 2; ranges need about 20, the limit of cars per game about 50.
             default: 2
             min: 1
             max: 256
@@ -429,23 +450,30 @@ jobs:
             label: Uncertain assumptions and their ranges
             description: One line per assumption with its name, lowest and highest value. Equal values hold it fixed.
             default: |
-              attendance        55000  75000
-              drive_share       0.30   0.90
-              people_per_car    2.3    3.3
-              arrival_lead_h    1.1    2.8
-              exit_mean_h       0.5    1.0
-              gate_rate         600    1100
-              fan_decay_miles   20     60
-              nav_share         0.1    0.4
-              background        0.92   1.05
+              attendance          55000  75000
+              drive_share         0.30   0.90
+              people_per_car      2.3    3.3
+              park_offsite_share  0.0    0.35
+              ride_hail_share     0.03   0.15
+              arrival_lead_h      1.1    2.8
+              exit_mean_h         0.5    1.0
+              gate_rate           400    1000
+              fan_decay_miles     20     60
+              nav_share           0.1    0.4
+              background          0.92   1.05
             tooltip: |
               attendance: people. drive_share: share arriving by car, ride-hail included.
-              people_per_car. arrival_lead_h: average hours before kickoff fans plan to arrive.
-              exit_mean_h: average hours after the game they leave. gate_rate: cars per hour
-              through one parking gate lane. fan_decay_miles: how fast the number of fans falls
-              with distance. nav_share: other drivers who reroute around jams. background:
-              everyday traffic relative to the state's counts. A name left out takes its
-              default; a misspelled one stops the run before any simulation.
+              people_per_car. park_offsite_share: share of the cars that park on streets and
+              lots within walking distance instead of the stadium's lots. ride_hail_share: share
+              of the cars that drop off at a gate and drive away. arrival_lead_h: average hours
+              before kickoff fans plan to arrive. exit_mean_h: average hours after the game they
+              leave. gate_rate: cars per hour through one parking gate lane. fan_decay_miles: how
+              fast the number of fans falls with distance. nav_share: other drivers who reroute
+              around jams. background: everyday traffic relative to the state's counts. Two more
+              are fixed unless named: parking_spaces (spaces on the site; 0 for no limit, cars
+              beyond it park off the site) and report_timing (1: fans arrive and leave on the
+              May 2026 public report's schedule). A name left out takes its default; a
+              misspelled one stops the run before any simulation.
           seed:
             type: number
             label: Random seed
@@ -460,8 +488,17 @@ jobs:
           serve:
             type: boolean
             label: Serve the results page
-            description: A map and tables at an endpoint that outlives the run, until it is deleted or the cluster stops.
+            description: Animated maps and tables at an endpoint that outlives the run, until it is deleted or the cluster stops.
             default: true
+          explorer:
+            type: boolean
+            label: Serve Design Explorer
+            description: Every game day with its animated maps, at a second endpoint that fills in as the cases finish and outlives the run.
+            default: true
+            tooltip: |
+              Parallel coordinates over the assumptions and the results of every game day, with
+              each one's maps: brush an axis to see which assumptions make the area lock up.
+              Remove it with pw endpoints delete design-explorer-<run slug>.
       cluster:
         type: group
         label: Compute cluster settings

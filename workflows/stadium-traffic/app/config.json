@@ -166,7 +166,25 @@
   "meso_tau_jam_free_s": 1.4,
   "signal_pair_m": 160,
   "spare_capacity": 1.25,
-  "event_control_miles": 2.0
+  "event_control_miles": 2.0,
+  "truck_cars": 2.0,
+  "am_peak_hours": [
+   6,
+   7,
+   8
+  ],
+  "pm_peak_hours": [
+   15,
+   16,
+   17,
+   18
+  ],
+  "offsite_miles": [
+   0.4,
+   1.2
+  ],
+  "ramp_count_miles": 5.0,
+  "ramp_peak_share": 0.09
  },
  "scenarios": {
   "monday_night": {
@@ -188,6 +206,16 @@
    "label": "Sunday, 3:25 PM kickoff",
    "dow": 1,
    "kickoff": 15.4
+  },
+  "sunday_1pm": {
+   "label": "Sunday, 1:00 PM kickoff (the public report's)",
+   "dow": 1,
+   "kickoff": 13.0
+  },
+  "monday_815": {
+   "label": "Monday night, 8:15 PM kickoff (the public report's)",
+   "dow": 2,
+   "kickoff": 20.25
   }
  },
  "parameters": {
@@ -197,11 +225,23 @@
   },
   "drive_share": {
    "default": 0.75,
-   "label": "Share arriving by car"
+   "label": "Share arriving by car, ride-hail included"
   },
   "people_per_car": {
    "default": 2.7,
    "label": "People per car"
+  },
+  "park_offsite_share": {
+   "default": 0.2,
+   "label": "Share of the cars that park off the site"
+  },
+  "ride_hail_share": {
+   "default": 0.1,
+   "label": "Share of the cars that drop off and leave"
+  },
+  "parking_spaces": {
+   "default": 0,
+   "label": "Parking spaces on the site (0: no limit)"
   },
   "arrival_lead_h": {
    "default": 1.6,
@@ -226,6 +266,10 @@
   "background": {
    "default": 1.0,
    "label": "Everyday traffic relative to the counts"
+  },
+  "report_timing": {
+   "default": 0,
+   "label": "Arrive and leave on the public report's schedule (1: yes)"
   }
  },
  "simulation": {
@@ -328,5 +372,69 @@
     -88.027
    ]
   }
- ]
+ ],
+ "report": {
+  "arrival_h_before": [
+   [
+    2.0,
+    1.5,
+    0.2
+   ],
+   [
+    1.5,
+    1.0,
+    0.35
+   ],
+   [
+    1.0,
+    0.5,
+    0.3
+   ],
+   [
+    0.5,
+    0.0,
+    0.15
+   ]
+  ],
+  "departure_h_after": [
+   [
+    0.0,
+    0.25,
+    0.15
+   ],
+   [
+    0.25,
+    0.5,
+    0.25
+   ],
+   [
+    0.5,
+    1.0,
+    0.35
+   ],
+   [
+    1.0,
+    2.0,
+    0.25
+   ]
+  ]
+ },
+ "checks": {
+  "tollway_speed": [
+   {
+    "route": "I 90",
+    "label": "I-90, Jane Addams Tollway",
+    "pm_mph": 64,
+    "congested_pm": 0.08,
+    "source": "Illinois Tollway, Traffic Data Report 2024, Figure 2-AJ: eastern section, weekdays 4 to 7 PM"
+   },
+   {
+    "route": "I 294",
+    "label": "I-294, Tri-State Tollway",
+    "pm_mph": 62,
+    "congested_pm": 0.13,
+    "source": "Illinois Tollway, Traffic Data Report 2024, north central section, weekdays 4 to 7 PM"
+   }
+  ]
+ }
 }

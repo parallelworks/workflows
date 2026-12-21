@@ -24,11 +24,24 @@
     </div>
   </section>
   <p class="lead" id="lead"></p>
+
+  <section class="card" aria-label="The day, with and without the game">
+    <div class="card-head"><h2>The same day, without and with the game</h2>
+      <span class="small muted" id="duonote"></span></div>
+    <div class="duo">
+      <figure><figcaption>Without a game <span class="muted" id="duobasev"></span></figcaption><canvas id="duobase" aria-label="Map of road speeds on the day without a game; the tables below hold the results"></canvas></figure>
+      <figure><figcaption>With the game <span class="muted" id="duogamev"></span></figcaption><canvas id="duogame" aria-label="Map of road speeds on the same day with the game"></canvas></figure>
+    </div>
+    <div class="play"><button class="btn" id="duoplay" type="button" aria-pressed="false">Pause</button>
+      <input type="range" id="duoslot" min="0" step="1" aria-label="Time of day"><output id="duotime"></output></div>
+    <div class="legend" id="duolegend"></div>
+  </section>
+
   <section class="tiles" id="tiles" aria-label="Main results"></section>
 
   <section class="card">
     <div class="card-head"><h2>How many cars are too many</h2></div>
-    <p class="small muted">One mark per run: how many cars want to arrive in the busiest hour, and how fast all traffic in the area still moves in its worst half hour, compared with the same day without a game.</p>
+    <p class="small muted">One mark per run: how many cars the game brings, and how fast all traffic in the area still moves in its worst half hour, compared with the same day without a game.</p>
     <div id="threshold" class="chart"></div>
   </section>
 
@@ -59,6 +72,12 @@
     </div>
   </section>
 
+  <section class="card" id="daysbox" hidden>
+    <div class="card-head"><h2>Game day by game day</h2><a class="btn link" id="explorer" target="_blank" rel="noopener" hidden>Open in Design Explorer</a></div>
+    <p class="small muted" id="daysnote"></p>
+    <div class="days" id="days"></div>
+  </section>
+
   <section class="card">
     <div class="card-head"><h2>Everyday trips, with and without a game</h2></div>
     <p class="small muted" id="probenote"></p>
@@ -83,7 +102,7 @@
 
   <section class="card"><details><summary>Every run</summary><div class="scroll"><table id="runs"></table></div></details>
     <p class="small"><a href="results.csv" download>results.csv</a> · <a href="capacity.csv" download>capacity.csv</a> · <a href="study.json" download>study.json</a></p></section>
-  <footer class="small muted">A computing demonstration on public data, not an engineering study and not certified by a traffic engineer. Map data © OpenStreetMap contributors. Counts: Illinois DOT; hourly shares: FHWA; population: US Census.</footer>
+  <footer class="small muted">A computing demonstration on public data, not an engineering study and not certified by a traffic engineer. Map data © OpenStreetMap contributors. Counts: Illinois DOT and Illinois Tollway; hourly shares: FHWA; population: US Census.</footer>
 </main>
 <script src="app.js"></script>
 </body>

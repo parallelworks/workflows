@@ -27,7 +27,7 @@ def fan_flow(m, case, rng, rounds=6):
     """Cars per road for everyone going to the game, each with a parking pass for one lot."""
     from scipy.sparse.csgraph import dijkstra
     g = m.g
-    road = m.fans(case, rng, False)
+    road = m.edge_of(m.fans(case, rng), rng, False)
     out = np.zeros(g.n)
     lots = g.lanes[g.gates_in] / g.lanes[g.gates_in].sum()
     for gate, part in zip(g.gates_in, lots):
@@ -52,6 +52,7 @@ def main():
     g = m.g
     case = {k: v["default"] for k, v in C.CFG["parameters"].items()}
     cars = case["attendance"] * case["drive_share"] / case["people_per_car"]
+    parkers = cars * (1 - case["park_offsite_share"] - case["ride_hail_share"])
     share, lead = peak_share(case["arrival_lead_h"])
     fans = fan_flow(m, case, np.random.default_rng(0))
     n = np.diff(m.ptr)
@@ -70,7 +71,7 @@ def main():
                 streets[nm] = (after[i], before[i], every[i], fans[i] * share, g.cap[i], int(g.lanes[i]), g.cls[i])
         mi = g.len / 1609
         result["scenarios"][sid] = {
-            "hour": h, "gates_needed_over_capacity": round(float(cars * share / g.cap[g.gates_in].sum()), 2),
+            "hour": h, "gates_needed_over_capacity": round(float(parkers * share / g.cap[g.gates_in].sum()), 2),
             "miles_over_before": round(float(mi[use & (before > 1)].sum()), 1),
             "miles_over_after": round(float(mi[use & (after > 1)].sum()), 1)}
         for nm, v in sorted(streets.items(), key=lambda kv: -kv[1][0]):

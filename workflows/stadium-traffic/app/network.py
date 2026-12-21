@@ -5,7 +5,8 @@ traffic counts to it.
 Writes, under --out:
   existing.net.xml, ramps.net.xml   the SUMO networks (today's roads; plus direct IL-53 ramps)
   edges.json                        per network: name, class, lanes, speed, length, capacity, shape
-  counts.csv                        one row per counted direction: edge, AADT, year, road
+  counts.csv                        one row per counted direction or ramp: edge, AADT, year, road,
+                                    share of trucks
 """
 import argparse, csv, glob, gzip, json, math, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
@@ -270,10 +271,64 @@ def match_counts(net, info, geojson):
             r = {"edge": eid, "aadt_dir": p["AADT"] / 2 if len(found) == 2 or not one_way(info, eid) else p["AADT"],
                  "aadt": p["AADT"], "year": p["AADT_YR"], "road": p["ROAD_NAME"].strip() or route,
                  "route": route, "cls": "freeway" if info[eid]["cls"] == "motorway" else "arterial",
-                 "objectid": p["OBJECTID"]}
+                 "objectid": p["OBJECTID"], "trucks": truck_share(p)}
             if eid not in seen or p["AADT_YR"] > seen[eid]["year"]:
                 seen[eid] = r
-    return list(seen.values()), len(feats)
+    ramps = match_ramps(net, info, feats, cells, size)
+    return list(seen.values()) + ramps, len(feats)
+
+
+def truck_share(p):
+    """Heavy commercial vehicles over all vehicles, where the state counted them."""
+    return round(min(p.get("HCV_AADT") or 0, 0.4 * p["AADT"]) / p["AADT"], 4)
+
+
+def match_ramps(net, info, feats, cells, size):
+    """A ramp's count goes to the ramp of the network that runs along the middle of its line.
+    Two counts on one ramp, or a count far beyond what its lanes carry, mean the lines do not
+    correspond (a collector road drawn as one ramp), and both are left out."""
+    hits = {}
+    reach = C.CFG["model"]["ramp_count_miles"]
+    for f in feats:
+        p = f["properties"]
+        name = (p["ROAD_NAME"] or "").strip()
+        if not p["AADT"] or p["AADT"] < 300 or not re.search(r"\b(to|ramp)\b", name.lower()):
+            continue
+        g = f["geometry"]
+        lines = g["coordinates"] if g["type"] == "MultiLineString" else [g["coordinates"]]
+        line = max(lines, key=len)
+        # near the site only: the big interchanges farther out are drawn too differently to match
+        if len(line) < 2 or C.miles(line[len(line) // 2][1::-1], C.CFG["site"]["center"]) > reach:
+            continue
+        xy = [net.convertLonLat2XY(*c[:2]) for c in line]
+        votes = {}
+        for frac in (0.35, 0.5, 0.65):
+            q, head = C.point_at(xy, frac)
+            best = None
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for eid, (mid, ang) in cells.get((int(q[0] // size) + dx, int(q[1] // size) + dy), ()):
+                        if not info[eid]["cls"].endswith("_link"):
+                            continue
+                        sh = net.getEdge(eid).getShape()
+                        d = min(C.seg_dist(q, a, b)[0] for a, b in zip(sh, sh[1:]))
+                        turn = abs((ang - head + math.pi) % (2 * math.pi) - math.pi)
+                        if d < 18 and turn < 0.6 and (best is None or d < best[0]):
+                            best = (d, eid)
+            if best:
+                votes[best[1]] = votes.get(best[1], 0) + (2 if frac == 0.5 else 1)
+        if votes:
+            eid = max(votes, key=votes.get)
+            hits.setdefault(eid, []).append(p)
+    rows = []
+    for eid, ps in hits.items():
+        p = max(ps, key=lambda q: q["AADT_YR"])
+        if len({q["ROAD_NAME"].strip() for q in ps}) > 1 or p["AADT"] * 0.08 > 1.5 * info[eid]["cap"]:
+            continue
+        rows.append({"edge": eid, "aadt_dir": p["AADT"], "aadt": p["AADT"], "year": p["AADT_YR"],
+                     "road": p["ROAD_NAME"].strip(), "route": p["MARKED_NAM"].strip(), "cls": "ramp",
+                     "objectid": p["OBJECTID"], "trucks": truck_share(p)})
+    return rows
 
 
 def one_way(info, eid):
@@ -304,7 +359,7 @@ def stage_base(a, log):
         w.writerows(rows)
     print(f"network: {len(info)} road segments, {sum(i['len'] * i['lanes'] for i in info.values()) / 1609:.0f} lane-miles, "
           f"{len({i['to'] for i in info.values() if i['signal']})} signals; lanes corrected on {len(fix)} short segments; "
-          f"{len(rows)} counted directions from {total} count segments")
+          f"{len(rows)} counted directions from {total} count segments, {sum(r['cls'] == 'ramp' for r in rows)} of them ramps")
 
 
 def stage_site(a, log):
@@ -318,6 +373,11 @@ def stage_site(a, log):
         i = info[e]
         if v > 0.95 * i["cap"] and i["cls"] not in ("residential", "unclassified", "living_street"):
             fix[e] = min(i["lanes"] + 2, math.ceil(v / (0.95 * i["cap"] / i["lanes"])))
+    # a counted ramp is held to its own count, which the fit may not have reached
+    for c in csv.DictReader(open(f"{a.out}/counts.csv")):
+        i, v = info[c["edge"]], float(c["aadt_dir"]) * C.CFG["model"]["ramp_peak_share"]
+        if c["cls"] == "ramp" and v > 0.95 * i["cap"]:
+            fix[c["edge"]] = max(fix.get(c["edge"], 0), min(i["lanes"] + 2, math.ceil(v / (0.95 * i["cap"] / i["lanes"]))))
     rebuild(f"{a.out}/base.net.xml", f"{a.out}/carries.net.xml", log, lanes=fix)
     rep = json.load(open(f"{a.out}/lane_repairs.json"))
     rep["demand"] = fix

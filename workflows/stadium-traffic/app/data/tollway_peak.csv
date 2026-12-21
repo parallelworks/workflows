@@ -1,0 +1,10 @@
+route,axis,from,to,segment,am_up,am_down,pm_up,pm_down
+I 90,lon,-88.140,-88.080,Barrington Road to Roselle Road,8015,4325,5160,7635
+I 90,lon,-88.080,-88.028,Roselle Road to Meacham Road,8175,4715,5390,8045
+I 90,lon,-88.028,-87.985,IL 53 / I-290 to Arlington Heights Road,7010,4535,5125,7685
+I 90,lon,-87.985,-87.940,Arlington Heights Road to Elmhurst Road,6680,5120,5510,7530
+I 90,lon,-87.940,-87.890,Elmhurst Road to Lee Street,6205,5820,5835,7475
+I 90,lon,-87.890,-87.850,Devon Avenue plaza,6405,6310,6260,7745
+I 294,lat,41.972,42.008,O'Hare interchange to Touhy Avenue,8060,8155,7555,7010
+I 294,lat,42.008,42.038,Touhy Avenue to Dempster Street,7410,7800,7025,6710
+I 294,lat,42.038,42.060,north of Dempster Street,5710,6930,5530,6070

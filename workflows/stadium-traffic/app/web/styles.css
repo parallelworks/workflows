@@ -66,3 +66,20 @@ summary { cursor: pointer; font-weight: 600; }
 svg text { font-family: var(--font-sans); font-size: 11px; fill: var(--theme-muted-text-color); }
 #threshold { overflow-x: auto; }
 #threshold > svg { min-width: 40rem; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+@media (max-width: 44rem) { .duo { grid-template-columns: 1fr; } }
+.duo figure { margin: 0; display: grid; gap: 0.375rem; min-width: 0; }
+.duo figcaption { font-size: 0.875rem; font-weight: 600; display: flex; justify-content: space-between; gap: 0.5rem; }
+.duo figcaption span { font-weight: 400; font-variant-numeric: tabular-nums; }
+.duo canvas { width: 100%; aspect-ratio: 1.04; display: block; border-radius: 0.5rem; background: var(--theme-muted-panel-bg); }
+.play { display: grid; grid-template-columns: auto 1fr auto; gap: 0.75rem; align-items: center; font-size: 0.9375rem; font-weight: 600; }
+.play input { accent-color: var(--theme-accent); width: 100%; }
+.play output { font-variant-numeric: tabular-nums; min-width: 15rem; text-align: right; }
+.play .btn { min-width: 4.25rem; }
+@media (max-width: 44rem) { .play { grid-template-columns: auto 1fr; } .play output { grid-column: 1 / -1; text-align: left; } }
+.btn.link { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
+.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 0.75rem; }
+.days a { display: grid; gap: 0.25rem; text-decoration: none; color: inherit; font-size: 0.8125rem; }
+.days img { width: 100%; height: auto; aspect-ratio: 904 / 526; object-fit: cover; object-position: right center; border-radius: 0.375rem; border: 1px solid var(--theme-border); background: var(--theme-muted-panel-bg); }
+.days a:hover img, .days a:focus-visible img { border-color: var(--theme-border-strong); }
+.days b { font-weight: 600; }

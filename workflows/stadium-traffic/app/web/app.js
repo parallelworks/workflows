@@ -27,7 +27,8 @@ function css(expr) { const p = $("stamp"), o = p.style.color; p.style.color = ex
 let pal;
 function palette() {
   const mix = p => css(`color-mix(in srgb, var(--theme-error) ${p}%, var(--theme-border-strong))`);
-  pal = { road: css("var(--theme-border)"), big: css("var(--theme-border-strong)"), steps: [mix(35), mix(65), css("var(--theme-error)"), css("color-mix(in srgb, var(--theme-error) 55%, var(--theme-app))")], ink: css("var(--theme-app)"), bg: css("var(--theme-panel-bg)"), accent: css("var(--theme-info)") };
+  pal = { road: css("var(--theme-border)"), big: css("var(--theme-border-strong)"), steps: [mix(35), mix(65), css("var(--theme-error)"), css("color-mix(in srgb, var(--theme-error) 55%, var(--theme-app))")], ink: css("var(--theme-app)"), bg: css("var(--theme-panel-bg)"), accent: css("var(--theme-info)"),
+    slow: [css("color-mix(in srgb, var(--theme-error) 62%, var(--theme-panel-bg))"), css("var(--theme-error)"), css("var(--theme-error-text)")], muted: css("var(--theme-muted-text-color)"), field: css("var(--theme-muted-panel-bg)") };
 }
 
 /* ---- map ---- */
@@ -102,6 +103,50 @@ cv.addEventListener("pointerup", ev => {
 cv.addEventListener("wheel", ev => { ev.preventDefault(); zoom(Math.exp(-ev.deltaY * .0016), world(ev)); }, { passive: false });
 $("zin").onclick = () => zoom(1.5); $("zout").onclick = () => zoom(1 / 1.5); $("zhome").onclick = () => { const [x, y] = toXY(G.center); view = { x, y, k: .12 }; draw(); };
 
+/* ---- the day without and with the game: two maps played through both windows ---- */
+const duo = { frames: [], k: 0, timer: null, on: !matchMedia("(prefers-reduced-motion: reduce)").matches };
+const SLOW = ["over 70%", "50 to 70%", "30 to 50%", "under 30%"], PLACES = [["I-90", 42.0265, -87.957], ["IL-53", 42.134, -88.047], ["I-294", 42.088, -87.862], ["O'Hare", 41.982, -87.925]];
+const level = b => b > 55.58 ? 3 : b > 32 ? 2 : b > 16.47 ? 1 : 0;   // travel time over an empty road's: 1/0.3, 1/0.5, 1/0.7
+async function loadDuo() {
+  const ms = await Promise.all(["arrival", "departure"].map(p => getMap(`${st.scenario}.${st.roads}.${p}`)));
+  duo.frames = ms.flatMap(m => m ? Array.from({ length: m.slots }, (_, s) => ({ m, s, t: m.start + s * m.step })) : []);
+  duo.k = Math.min(duo.k, Math.max(0, duo.frames.length - 1)); $("duoslot").max = Math.max(0, duo.frames.length - 1);
+  $("duonote").textContent = duo.frames.length ? `Typical conditions: each road at the middle of ${duo.frames[0].m.runs} run${duo.frames[0].m.runs > 1 ? "s" : ""}, half hour by half hour` : "";
+  $("duolegend").replaceChildren(el("span", { className: "muted" }, "Speed, share of an empty road's:"), ...SLOW.map((x, i) => { const s = el("span", {}, el("i"), x); s.firstChild.style.setProperty("--c", i ? pal.slow[i - 1] : pal.big); return s; }));
+  drawDuo();
+}
+function paint(c, f, key) {
+  const r = c.getBoundingClientRect(), d = devicePixelRatio || 1, g = c.getContext("2d"); if (!r.width) return 0;
+  if (c.width !== Math.round(r.width * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+  const k = r.width / 20300, [x0, y0] = toXY([42.0685, -87.99]), data = f.m[key], off = f.s * f.m.n, lim = st.roads === "ramps" ? E.length : G.existing, e = G.edges;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height); g.setTransform(k * d, 0, 0, k * d, (r.width / 2 - x0 * k) * d, (r.height / 2 - y0 * k) * d); g.lineCap = g.lineJoin = "round";
+  const layers = [[], [], [], []]; let slowed = 0;
+  for (const s of E) { if (s.i >= lim || s.w < 1 || s.i >= f.m.n) continue; const v = s.c.startsWith("site") ? 0 : level(data[off + s.i]); layers[v].push(s); if (v > 1) slowed += e.len[s.i] * e.lanes[s.i]; }
+  layers.forEach((L, v) => { for (const w of [1.3, 1.8, 2.2, 3]) { const p = L.filter(s => s.w === w); if (!p.length) continue; g.beginPath(); for (const s of p) { g.moveTo(s.p[0], s.p[1]); for (let i = 2; i < s.p.length; i += 2) g.lineTo(s.p[i], s.p[i + 1]); } g.strokeStyle = v ? pal.slow[v - 1] : w > 2.5 ? pal.big : pal.road; g.lineWidth = (v ? w + .5 : w * .8) * .9 / k; g.stroke(); } });
+  const text = (t, [x, y], col, bold) => { g.font = `${bold ? 600 : 500} ${11.5 / k}px "Geist Sans", sans-serif`; g.textAlign = "center"; g.lineWidth = 3.5 / k; g.strokeStyle = pal.field; g.strokeText(t, x, y); g.fillStyle = col; g.fillText(t, x, y); };
+  for (const [t, la, lo] of PLACES) text(t, toXY([la, lo]), pal.muted);
+  const [sx, sy] = toXY(G.center); g.beginPath(); g.arc(sx, sy, 7 / k, 0, 7); g.lineWidth = 2 / k; g.strokeStyle = pal.accent; g.stroke(); text("Stadium", [sx, sy + 21 / k], pal.ink, true);
+  return slowed / 1609.34;
+}
+function drawDuo() {
+  const f = duo.frames[duo.k]; if (!f) return;
+  const sc = S.scenarios[st.scenario], end = sc.kickoff + S.simulation.game_h, a = paint($("duobase"), f, "sbase"), b = paint($("duogame"), f, "sgame");
+  $("duobasev").textContent = `${fmt(a)} lane-miles below half speed`; $("duogamev").textContent = `${fmt(b)} lane-miles below half speed`;
+  $("duoslot").value = duo.k; $("duotime").textContent = `${clock(f.t)}, ${f.t < sc.kickoff ? "before the game" : f.t < end ? "during the game" : "after the game"}`;
+}
+function playDuo(on) {
+  duo.on = on; clearInterval(duo.timer); $("duoplay").textContent = on ? "Pause" : "Play"; $("duoplay").setAttribute("aria-pressed", on);
+  if (on) duo.timer = setInterval(() => { if (document.hidden || !duo.frames.length) return; duo.k = (duo.k + 1) % duo.frames.length; drawDuo(); }, 900);
+}
+
+/* ---- every game day's own pictures, where the page is served beside them ---- */
+function days() {
+  const r = rowsOf().filter(x => x.pictures), box = $("daysbox"); box.hidden = !!window.EMBED || (!r.length && !S.explorer); if (box.hidden) return;
+  $("explorer").hidden = !S.explorer; if (S.explorer) $("explorer").href = S.explorer;
+  $("daysnote").textContent = r.length ? `Each picture is one run at its slowest quarter hour before the game, the day without a game at the left; click it to play that day. ${S.explorer ? "Design Explorer sorts and filters them by any assumption or result." : ""}` : "Design Explorer has every game day with its pictures.";
+  $("days").replaceChildren(...r.slice().sort((a, b) => a.cars - b.cars).map(x => el("a", { href: `${x.pictures}/traffic.gif`, target: "_blank", rel: "noopener" }, el("img", { src: `${x.pictures}/before.png`, loading: "lazy", alt: `Map of case ${x.case}` }), el("span", {}, el("b", {}, `${fmt(x.cars)} cars`), ` · case ${x.case} · ${x.locks_up ? `locks up at ${clock(x.locks_up_at)}` : `holds at ${fmt(x.speed_share_of_ordinary * 100)}% of ordinary speed`}`))));
+}
+
 /* ---- trips: fastest path, road times change every half hour ---- */
 function fastest(a, b, speeds, slot0) {
   const e = G.edges, lim = st.roads === "ramps" ? E.length : G.existing, dist = new Float64Array(G.nodes).fill(Infinity), via = new Int32Array(G.nodes).fill(-1), heap = [[0, a]]; dist[a] = 0;
@@ -168,11 +213,11 @@ function tiles() {
   const pct = v => `${fmt(v * 100)}%`, hrs = v => isFinite(v) && v != null ? `${fmt(v, 1)} h` : "over 3 h", m = k => q(r.map(x => x[k]), .5);
   if (st.phase === "arrival") {
     const lim = S.limits[`${st.scenario}.${st.roads}`], L = lim.locked;
-    add("What the roads can take in the busiest hour", lim.at ? `${fmt(lim.at)} cars` : L ? `under ${fmt(lim.locked_min)}` : `over ${fmt(lim.held_max)}`, lim.at ? `splits ${lim.runs - lim.wrong} of ${lim.runs} runs correctly` : `${lim.runs} run${lim.runs > 1 ? "s" : ""}`);
-    add("What the game sends in its busiest hour", fmt(m("busiest_hour_cars")), spread(r, "busiest_hour_cars", fmt));
+    add("Cars a game can bring before the area locks up", lim.at ? `${fmt(lim.at)}` : L ? `under ${fmt(lim.locked_min)}` : `over ${fmt(lim.held_max)}`, lim.at ? `splits ${lim.runs - lim.wrong} of ${lim.runs} runs correctly` : `${lim.runs} run${lim.runs > 1 ? "s" : ""}`);
+    add("Cars the game brings", fmt(m("cars")), spread(r, "cars", fmt));
     add("Runs where the area locks up", `${L} of ${r.length}`, L ? `first around ${clock(Math.min(...r.filter(x => x.locks_up).map(x => x.locks_up_at)))}` : "none");
     add("Most cars parked in one hour, any run", fmt(Math.max(...r.map(x => x.peak_hour_into_lots))), `middle run ${fmt(m("peak_hour_into_lots"))}`);
-    $("lead").textContent = `${sc.label}: ` + (lim.at ? `the roads around the site can take about ${fmt(lim.at)} cars in the busiest hour on top of everyday traffic. Above that, traffic across the whole area falls below half its ordinary speed. Depending on the assumptions, the game sends ${fmt(Math.min(...r.map(x => x.busiest_hour_cars)))} to ${fmt(Math.max(...r.map(x => x.busiest_hour_cars)))} in its busiest hour, and traffic locks up in ${L} of ${r.length} runs.` : L ? `traffic across the area locked up in every run tried, the smallest sending ${fmt(lim.locked_min)} cars in its busiest hour.` : `traffic across the area kept moving in every run tried, up to ${fmt(lim.held_max)} cars in the busiest hour.`);
+    $("lead").textContent = `${sc.label}: ` + (lim.at ? `the roads can take a game of about ${fmt(lim.at)} cars on top of everyday traffic. Above that, traffic across the whole area falls below half its ordinary speed. Depending on the assumptions, the game brings ${fmt(Math.min(...r.map(x => x.cars)))} to ${fmt(Math.max(...r.map(x => x.cars)))} cars, and traffic locks up in ${L} of ${r.length} runs.` : L ? `traffic across the area locked up in every run tried, the smallest bringing ${fmt(lim.locked_min)} cars.` : `traffic across the area kept moving in every run tried, up to ${fmt(lim.held_max)} cars a game.`);
   } else {
     add("Time until 90% of cars have left the lots", hrs(m("lots_empty_90_hours_after_game")), spread(r, "lots_empty_90_hours_after_game", hrs));
     add("Arlington Heights to O'Hare, worst added time", `${capped(m("extra_min_after_ah_ohare"))} min`, spread(r, "extra_min_after_ah_ohare", v => `${capped(v)} min`));
@@ -189,13 +234,13 @@ function probes() {
   table("probes", [["Trip"], ["Middle run", 1], ["Most runs", 1], ["Every run"]], S.probes.map(p => { const v = r.map(x => x[k + p.id]); return [p.label, `${capped(q(v, .5))} min`, `${capped(q(v, .1))} to ${capped(q(v, .9))}`, strip(v.map(x => Math.min(x, CAP)), CAP)]; }));
 }
 function threshold() {
-  const box = $("threshold"), nets = S.roads, all = S.rows.filter(r => r.scenario === st.scenario), W = 1180, H = 300, L = 44, B = 34, x0 = 0, x1 = Math.max(...all.map(r => r.busiest_hour_cars)) * 1.04, x = v => L + (v - x0) / (x1 - x0) * (W - L - 10), ymax = 1.05;
-  const s = sv("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cars in the busiest hour against area speed; the table of every run holds the same values" }), y = v => H - B - v / ymax * (H - B - 10), st_ = nice(x1);
+  const box = $("threshold"), nets = S.roads, all = S.rows.filter(r => r.scenario === st.scenario), W = 1180, H = 300, L = 44, B = 34, x0 = 0, x1 = Math.max(...all.map(r => r.cars)) * 1.04, x = v => L + (v - x0) / (x1 - x0) * (W - L - 10), ymax = 1.05;
+  const s = sv("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Cars per game against area speed; the table of every run holds the same values" }), y = v => H - B - v / ymax * (H - B - 10), st_ = nice(x1);
   for (const v of [0, .25, .5, .75, 1]) s.append(sv("line", { x1: L, x2: W - 4, y1: y(v), y2: y(v), stroke: v === .5 ? "var(--theme-app)" : "var(--theme-border)", "stroke-dasharray": v === .5 ? "5 4" : "" }), sv("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v * 100 + "%"));
-  s.append(sv("text", { x: W - 6, y: y(.5) - 6, "text-anchor": "end" }, "Below this line for half an hour: locked up")); for (let v = st_; v < x1; v += st_) s.append(sv("text", { x: x(v), y: H - 16, "text-anchor": "middle" }, fmt(v))); s.append(sv("text", { x: (L + W) / 2, y: H - 1, "text-anchor": "middle" }, "Cars wanting to arrive in the busiest hour"));
+  s.append(sv("text", { x: W - 6, y: y(.5) - 6, "text-anchor": "end" }, "Below this line for half an hour: locked up")); for (let v = st_; v < x1; v += st_) s.append(sv("text", { x: x(v), y: H - 16, "text-anchor": "middle" }, fmt(v))); s.append(sv("text", { x: (L + W) / 2, y: H - 1, "text-anchor": "middle" }, "Cars the game brings"));
   for (const n of nets) { const t = S.limits[`${st.scenario}.${n}`]?.at; if (t) s.append(sv("line", { x1: x(t), x2: x(t), y1: 10, y2: H - B, stroke: n === "ramps" ? "var(--c-ramps)" : "var(--c-today)", "stroke-width": 1.5 }), sv("text", { x: x(t) + 5, y: n === "ramps" ? 34 : 20 }, `Limit ${n === "ramps" ? "with new ramps" : "of today's roads"}: ${fmt(t)}`)); }
   const tip = el("div", { className: "tip", hidden: true }), col = { existing: "var(--c-today)", ramps: "var(--c-ramps)" };
-  for (const r of all) { const X = x(r.busiest_hour_cars), Y = y(Math.min(r.speed_share_of_ordinary, 1.03)), m = r.roads === "ramps" ? sv("path", { d: `M${X},${Y - 6}L${X + 6},${Y + 5}L${X - 6},${Y + 5}Z`, fill: col.ramps, stroke: "var(--theme-panel-bg)", "stroke-width": 1.5 }) : sv("circle", { cx: X, cy: Y, r: 5, fill: col.existing, stroke: "var(--theme-panel-bg)", "stroke-width": 1.5 }); m.addEventListener("pointerenter", () => { tip.textContent = `${ROADS[r.roads]}, case ${r.case}: ${fmt(r.cars)} cars, ${fmt(r.busiest_hour_cars)} in the busiest hour, ${fmt(r.speed_share_of_ordinary * 100)}% of ordinary speed at worst, ${fmt(r.missed_kickoff_share * 100)}% not parked by kickoff`; tip.hidden = false; const k = s.getBoundingClientRect().width / W; tip.style.left = Math.min(X * k + 10, W * k - 230) + "px"; tip.style.top = Y * k + 10 + "px"; }); m.addEventListener("pointerleave", () => { tip.hidden = true; }); s.append(m); }
+  for (const r of all) { const X = x(r.cars), Y = y(Math.min(r.speed_share_of_ordinary, 1.03)), m = r.roads === "ramps" ? sv("path", { d: `M${X},${Y - 6}L${X + 6},${Y + 5}L${X - 6},${Y + 5}Z`, fill: col.ramps, stroke: "var(--theme-panel-bg)", "stroke-width": 1.5 }) : sv("circle", { cx: X, cy: Y, r: 5, fill: col.existing, stroke: "var(--theme-panel-bg)", "stroke-width": 1.5 }); m.addEventListener("pointerenter", () => { tip.textContent = `${ROADS[r.roads]}, case ${r.case}: ${fmt(r.cars)} cars, ${fmt(r.busiest_hour_cars)} in the busiest hour, ${fmt(r.speed_share_of_ordinary * 100)}% of ordinary speed at worst, ${fmt(r.missed_kickoff_share * 100)}% not parked by kickoff`; tip.hidden = false; const k = s.getBoundingClientRect().width / W; tip.style.left = Math.min(X * k + 10, W * k - 230) + "px"; tip.style.top = Y * k + 10 + "px"; }); m.addEventListener("pointerleave", () => { tip.hidden = true; }); s.append(m); }
   const key = el("div", { className: "legend" }, ...nets.map(n => { const k = sv("svg", { viewBox: "0 0 12 12", style: "width:12px;height:12px" }); k.append(n === "ramps" ? sv("path", { d: "M6,1L11,11L1,11Z", fill: col.ramps }) : sv("circle", { cx: 6, cy: 6, r: 5, fill: col.existing })); return el("span", {}, k, ROADS[n]); }));
   box.replaceChildren(...(nets.length > 1 ? [key] : []), s, tip);
 }
@@ -210,14 +255,19 @@ function drivers() {
 function fixedText() {
   const P = S.parameters, f = (k, v) => k.endsWith("share") ? fmt(v * 100) + "%" : fmt(v, Number.isInteger(v) || v > 100 ? 0 : 2);
   table("sampled", [["Sampled"], ["Range", 1]], Object.entries(P).map(([k, p]) => [p.label, p.range[0] === p.range[1] ? f(k, p.range[0]) : `${f(k, p.range[0])} to ${f(k, p.range[1])}`]));
-  table("fixed", [["Fixed"], ["Value"]], [["Where fans come from", "Population within 100 miles, thinning with distance"], ["Parking", `All on site, ${S.gate_lanes} gate lanes on Euclid, Wilke and Rohlwing`], ["Game length", `${S.simulation.game_h} hours`], ["Signals, ordinary day", "Timed for the evening peak"], ["Signals, game day", "Within 2 miles, retimed for fans, as police control would"], ["Where the map cannot carry today's counts", "Capacity is raised until it can"], ["Everyday drivers", "Same trips on both days; some reroute"], ["Transit", "Only through the share arriving by car"], ["Weather, crashes, road works", "None"], ["Other events on the site", "None"], ["Trucks", "Counted as cars"]]);
+  table("fixed", [["Fixed"], ["Value"]], [["Where fans come from", "Population within 100 miles, thinning with distance"], ["Parking on the site", `${S.gate_lanes} gate lanes on Euclid, Wilke and Rohlwing`], ["Parking off the site", "Streets 0.4 to 1.2 miles from the stadium, by their length"], ["Ride-hail", "Drops off and picks up on the public road at a gate"], ["Game length", `${S.simulation.game_h} hours`], ["Signals, ordinary day", "Timed for the evening peak"], ["Signals, game day", "Within 2 miles, retimed for fans, as police control would"], ["Where the map cannot carry today's counts", "Capacity is raised until it can"], ["Everyday drivers", "Same trips on both days; some reroute"], ["Transit", "Only through the share arriving by car"], ["Weather, crashes, road works", "None"], ["Other events on the site", "None"], ["Trucks", "Each takes the room of 2 cars, by the share of trucks the state counted on the road"], ["Tollway directions", "The Tollway's own split in its morning and evening peak hours; half each way elsewhere"]]);
   const c = S.calibration, rows = []; const add = (a, b) => rows.push([a, b]);
   for (const [s, v] of Object.entries(S.counts_check)) add(`Simulated ordinary day against counts, ${S.scenarios[s].label.split(",")[0]} at ${clock(v.hour)}`, `${fmt(v.total_ratio * 100)}% of counted cars; R² ${v.r2.toFixed(2)}; ${fmt(v.geh_under_5 * 100)}% of ${v.roads} roads within GEH 5 (85% is the usual target)`);
+  for (const [s, v] of Object.entries(S.counts_check)) if (v.ramps) add(`The same on the ${v.ramps.roads} counted freeway ramps`, `${fmt(v.ramps.total_ratio * 100)}% of counted cars; ${fmt(v.ramps.geh_under_5 * 100)}% within GEH 5`);
+  for (const [s, v] of Object.entries(S.tollway_check || {})) {
+    for (const x of v.speed) add(`Ordinary ${S.scenarios[s].label.split(",")[0].split(" ")[0]} evening, ${x.road} ${x.way}, 4 to 7 PM`, `${fmt(x.model_mph)} mph over ${fmt(x.miles)} miles in the model; the Tollway measured ${x.measured_mph} mph on its section in 2024`);
+    if (v.volume.length) add(`Cars in the evening peak hour at ${v.volume.length} points on the tollways, each direction`, `${fmt(v.volume_ratio * 100)}% of the Tollway's 2024 counts in total; within 10% at ${v.volume_within_10} of the ${v.volume.length} points`);
+  }
   if (S.dropped) add("Runs left out because their ordinary day jammed on its own", fmt(S.dropped));
   if (c) add("Roads left out of the fit and then predicted", `${fmt(c.held_out.total_ratio * 100)}% of counted cars; R² ${c.held_out.r2.toFixed(2)}; ${fmt(c.held_out.geh_under_5 * 100)}% within GEH 5`);
   for (const b of S.benchmark || []) add(b.case, `${fmt(b.simulated)} cars an hour, manual says ${fmt(b.manual)} (${b.error > 0 ? "+" : ""}${fmt(b.error * 100, 1)}%)`);
   table("checks", [["Check"], ["Result"]], rows);
-  $("limits").replaceChildren(...["How many minutes a locked-up evening would cost: past that point real drivers turn back, stay home or are sent elsewhere. Read it as \"this does not work\", not as a forecast.", "Delay at a single intersection, or turn lanes to build: signal plans and turning counts are not public, so signals are approximated.", "Residential streets one by one: few of them are counted, and roads without counts are predicted far less well.", "Whether real fans would arrive earlier, give up, or take the train when traffic is this bad. The model keeps the planned numbers.", "Parking on neighboring streets or private lots: every car is sent to the site.", "What the Bears' own study assumes: it has not been published, so nothing here is calibrated to it.", "What any road project would cost."].map(t => el("li", {}, t)));
+  $("limits").replaceChildren(...["How many minutes a locked-up evening would cost: past that point real drivers turn back, stay home or are sent elsewhere. Read it as \"this does not work\", not as a forecast.", "Delay at a single intersection, or turn lanes to build: signal plans and turning counts are not public, so signals are approximated.", "Residential streets one by one: few of them are counted, and roads without counts are predicted far less well.", "Whether real fans would arrive earlier, give up, or take the train when traffic is this bad. The model keeps the planned numbers.", "Where cars that park off the site really end up: they are spread over the streets within walking distance, since no inventory of lots exists, and the walk to the stadium is not modeled.", "What the Bears' own study assumes: it has not been published, so nothing here is calibrated to it.", "What any road project would cost."].map(t => el("li", {}, t)));
   const cap = S.capacity; if (cap) {
     const s = Object.values(cap.scenarios)[0];
     $("capnote").textContent = `Each of the streets below was listed as most overloaded in a public report of May 2026. That report divided all arriving cars, not the busiest hour's, by one hour of capacity; gave every street the same 700 cars an hour; and left out everyday traffic. The last column repeats its sum with real lanes, its own busiest-hour share and everyday traffic. Above 1.0 is over capacity.`;
@@ -235,7 +285,7 @@ async function render() {
   cur = await getMap(`${st.scenario}.${st.roads}.${st.phase}`);
   if (!cur) { $("lead").textContent = "No finished run of this combination yet."; $("tiles").replaceChildren(); draw(); return; }
   $("slot").max = cur.slots - 1; st.slot = Math.min(st.slot, cur.slots - 1); $("slot").value = st.slot; $("slotv").textContent = clock(cur.start + st.slot * cur.step);
-  tiles(); legend(); threshold(); probes(); inflow(); drivers(); trip();
+  tiles(); legend(); threshold(); probes(); inflow(); drivers(); trip(); days(); await loadDuo();
 }
 async function main() {
   [S, G] = await Promise.all(["study.json", "geo.json"].map(json));
@@ -252,8 +302,9 @@ async function main() {
   for (const id of ["roads", "phase"]) $(id).onclick = e => { if (e.target.dataset.v) { st[id] = e.target.dataset.v; if (id === "phase") st.slot = st.phase === "arrival" ? 5 : 2; render(); } };
   $("slot").oninput = e => { st.slot = +e.target.value; $("slotv").textContent = clock(cur.start + st.slot * cur.step); trip(); }; $("trip").onchange = e => pick(e.target.value);
   const modes = ["", "light", "dark"], label = () => { $("theme").textContent = "Theme: " + (document.documentElement.dataset.theme || "device"); };
-  $("theme").onclick = () => { const r = document.documentElement, n = modes[(modes.indexOf(r.dataset.theme || "") + 1) % 3]; if (n) r.dataset.theme = n; else delete r.dataset.theme; try { n ? localStorage.setItem("theme", n) : localStorage.removeItem("theme"); } catch {} label(); palette(); legend(); draw(); }; label();
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { palette(); legend(); draw(); }); addEventListener("resize", draw);
+  $("theme").onclick = () => { const r = document.documentElement, n = modes[(modes.indexOf(r.dataset.theme || "") + 1) % 3]; if (n) r.dataset.theme = n; else delete r.dataset.theme; try { n ? localStorage.setItem("theme", n) : localStorage.removeItem("theme"); } catch {} label(); palette(); legend(); draw(); loadDuo(); }; label();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { palette(); legend(); draw(); loadDuo(); }); addEventListener("resize", () => { draw(); drawDuo(); });
+  $("duoplay").onclick = () => playDuo(!duo.on); $("duoslot").oninput = e => { duo.k = +e.target.value; playDuo(false); drawDuo(); }; playDuo(duo.on);
   fixedText(); home(); st.slot = 5; await render(); pick(S.probes[0].id);
 }
 main().catch(e => { $("lead").textContent = "The results could not be read: " + e.message; throw e; });

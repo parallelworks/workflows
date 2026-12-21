@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Everyday traffic: candidate trips over the network, weighted until the traffic they put on
-the counted roads matches the state's counts, hour by hour.
+the counted roads and ramps matches the state's counts, hour by hour.
 
 The daily counts (IDOT AADT) become hourly targets with the hour-of-day and day-of-week shares
-measured by Illinois' continuous count stations (FHWA TMAS 2023, September to December). A fifth
-of the counted roads is held out of a first fit to see how well uncounted roads are predicted;
-the final fit uses every count.
+measured by Illinois' continuous count stations (FHWA TMAS 2023, September to December). Trucks
+count as more than one car, by the share of them the state counted on each road. On the
+tollways the two directions take the split the Tollway counted in its morning and evening peak
+hours; everywhere else, and at other hours, they carry half each. A fifth of the counted roads
+is held out of a first fit to see how well uncounted roads are predicted; the final fit uses
+every count.
 
-Writes background.npz and calibration.json under --net."""
-import argparse, csv, json
+Writes background.npz, targets.npz and calibration.json under --net."""
+import argparse, csv, json, re
 
 import numpy as np
 from scipy.sparse import csr_matrix, vstack
@@ -105,6 +108,33 @@ class Fit:
         return x
 
 
+def peak_direction(g, edges):
+    """Per counted road: the share of its two-way traffic that goes its way in the Tollway's
+    morning and evening peak hours (Illinois Tollway, Traffic Data Report 2024, Appendix B);
+    one half where the Tollway gives nothing."""
+    am, pm = np.full(len(edges), 0.5), np.full(len(edges), 0.5)
+    rows = list(csv.DictReader(open(C.data("tollway_peak.csv"))))
+    for k, e in enumerate(edges):
+        i = g.info[e]
+        if i["cls"] != "motorway":
+            continue
+        (a0, a1), (b0, b1) = i["shape"][0], i["shape"][-1]
+        mid = i["shape"][len(i["shape"]) // 2]
+        for r in rows:
+            lon = r["axis"] == "lon"
+            x = mid[1] if lon else mid[0]
+            if int(r["route"].split()[1]) in refs(i["ref"]) and float(r["from"]) <= x < float(r["to"]):
+                up = (b1 > a1) if lon else (b0 > a0)
+                for out, t in ((am, "am"), (pm, "pm")):
+                    u, d = float(r[t + "_up"]), float(r[t + "_down"])
+                    out[k] = (u if up else d) / (u + d)
+    return am, pm
+
+
+def refs(text):
+    return {int(n) for n in re.findall(r"\d+", text or "")}
+
+
 def geh(m, c):
     return np.sqrt(2 * (m - c) ** 2 / np.maximum(m + c, 1e-9))
 
@@ -148,13 +178,25 @@ def main():
            "held_out": {k: round(float(np.mean([h[k] for h in held])), 3) for k in held[0]},
            "counted_directions": len(counts), "check_hour_share": peak}
     hourly = json.load(open(C.data("hourly.json")))
-    demand = {}
+    # a truck takes the room of several cars (config: truck_cars), so the targets are in cars
+    trucks = np.array([float(c.get("trucks") or 0) for c in counts])[covered]
+    cars = 1 + trucks * (M["truck_cars"] - 1)
+    am, pm = peak_direction(g, edges)
+    demand, targets = {}, {}
     for dow in sorted({s["dow"] for s in C.CFG["scenarios"].values()}):
         f, t = hourly["freeway"][str(dow)], hourly["arterial"][str(dow)]
         for h in range(24):
             share = np.where(cls == "freeway", f[h], t[h])
-            demand[f"d{dow}h{h}"] = full(aadt * share, t[h], x * t[h], 20).astype(np.float32)
+            way = np.ones(len(edges))
+            if 2 <= dow <= 6:
+                way = 2 * (am if h in M["am_peak_hours"] else pm if h in M["pm_peak_hours"] else 0.5 * way)
+            targets[f"d{dow}h{h}"] = (aadt * share * cars * way).astype(np.float32)
+            demand[f"d{dow}h{h}"] = full(targets[f"d{dow}h{h}"], t[h], x * t[h], 20).astype(np.float32)
+    np.savez_compressed(f"{a.net}/targets.npz", ids=np.array([g.ids[e] for e in edges]), cls=cls, **targets)
     cal["vehicles"] = {k: int(v.sum()) for k, v in demand.items()}
+    cal["ramps"] = int((cls == "ramp").sum())
+    cal["truck_share"] = {k: round(float((aadt * trucks)[cls == k].sum() / aadt[cls == k].sum()), 3) for k in np.unique(cls)}
+    cal["peak_direction_roads"] = int(((am != 0.5) | (pm != 0.5)).sum())
     ptr = np.cumsum([0] + [len(r) for r in routes])
     np.savez_compressed(f"{a.net}/background.npz", ptr=ptr, edges=np.concatenate([np.array(r, np.int32) for r in routes]),
                         ids=np.array(g.ids), **demand)

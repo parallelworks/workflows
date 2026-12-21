@@ -94,17 +94,54 @@ class Model:
         for k in np.where(inside)[0]:
             dd = np.hypot((g.mid[local, 0] - la[k]) * 69, (g.mid[local, 1] - lo[k]) * 51.3)
             self.home[k] = local[np.argmin(dd)]
-        self.cost_in = cost
+        self.cost_in, self.cost_out = cost, back
 
-    def fans(self, case, rng, outbound):
-        """The road each car enters or leaves the area on, from where people live."""
+    def fans(self, case, rng):
+        """Where each car's people live: a census tract, by population thinning with distance."""
         cars = int(round(case["attendance"] * case["drive_share"] / case["people_per_car"]))
         w = self.people * np.exp(-self.miles / case["fan_decay_miles"])
-        tract = rng.choice(len(w), cars, p=w / w.sum())
+        return rng.choice(len(w), cars, p=w / w.sum())
+
+    def edge_of(self, tract, rng, outbound):
+        """The road each car enters or leaves the area on; its own street for those who live inside."""
         table, roads = (self.p_out, self.exi) if outbound else (self.p_in, self.ent)
         cum = table.cumsum(axis=1)
-        pick = (cum[tract] < rng.random(cars)[:, None]).sum(axis=1).clip(0, len(roads) - 1)
+        pick = (cum[tract] < rng.random(len(tract))[:, None]).sum(axis=1).clip(0, len(roads) - 1)
         return np.where(self.inside[tract], self.home[tract], roads[pick])
+
+    def kinds(self, case, n, rng):
+        """What each car does: 0 parks on the site, 1 parks on a street or lot within walking
+        distance, 2 drops its people at a gate and drives away (ride-hail). The lots take no more
+        cars than they have spaces; the rest park off the site."""
+        hail, off = int(round(n * case["ride_hail_share"])), int(round(n * case["park_offsite_share"]))
+        spaces = int(case["parking_spaces"])
+        if spaces:
+            off = max(off, n - hail - spaces)
+        kind = np.zeros(n, int)
+        kind[:hail], kind[hail:hail + off] = 2, 1
+        return rng.permutation(kind)
+
+    def places(self):
+        """Streets within walking distance where cars park off the site, and the public roads at
+        the gates where ride-hail cars stop."""
+        if not hasattr(self, "streets"):
+            g = self.g
+            lo, hi = M["offsite_miles"]
+            d = np.array([C.miles(m, C.CFG["site"]["center"]) for m in g.mid])
+            ok = np.isin(g.cls, ["residential", "tertiary", "secondary", "unclassified"]) & ~g.site & (d > lo) & (d < hi)
+            ok &= np.isfinite(self.cost_in) & np.isfinite(self.cost_out)
+            self.streets, self.street_p = np.where(ok)[0], g.len[ok] / g.len[ok].sum()
+            drives = {i for i, e in enumerate(g.ids) if e.startswith("in0_")}
+            self.curbs = np.array(sorted({int(a) for a, b in zip(g.a, g.b)
+                                          if int(b) in drives and not g.site[a] and g.cls[a] != "motorway"}))
+        return self.streets, self.street_p, self.curbs
+
+
+def table_times(n, table, rng):
+    """Hours drawn from rows of [from, to, share]."""
+    t = np.array(table, float)
+    k = rng.choice(len(t), n, p=t[:, 2] / t[:, 2].sum())
+    return t[k, 0] + (t[k, 1] - t[k, 0]) * rng.random(n)
 
 
 def beta_arrivals(n, lead, rng):
@@ -138,7 +175,8 @@ def write_routes(path, model, bg, trips):
     lines.sort(key=lambda x: x[0])
     with open(path, "w") as f:
         f.write('<routes>\n<vType id="bg"/>\n<vType id="fan" vClass="hov"><param key="has.rerouting.device" value="true"/>'
-                '<param key="has.tripinfo.device" value="true"/></vType>\n')
+                '<param key="has.tripinfo.device" value="true"/></vType>\n'
+                '<vType id="hail"><param key="has.rerouting.device" value="true"/></vType>\n')
         for j in np.unique(bg[:, 1].astype(int)):
             r = model.edges[model.ptr[j]:model.ptr[j + 1]]
             f.write(f'<route id="{j}" edges="{" ".join(ids[e] for e in r)}"/>\n')
@@ -216,24 +254,43 @@ def run_phase(model, sc, case, phase, game, seed, work):
     trips = []
     plan = f"{model.netdir}/{model.roads}.timed.add.xml"
     if game:
-        road = model.fans(case, rng, phase == "departure")
-        if phase == "arrival":
-            want = anchor - beta_arrivals(len(road), case["arrival_lead_h"], rng)
-            # fans allow for their free-flow drive plus a fifth
-            dep = np.maximum(want * 3600 - 1.2 * model.cost_in[road], t0 * 3600)
-            # every car has a parking pass for one lot, as many per lot as it has gate lanes
-            lot = rng.choice(g.gates_in, len(road), p=g.lanes[g.gates_in] / g.lanes[g.gates_in].sum())
-            trips = [(t, f'<trip id="f{i}" type="fan" from="{g.ids[r]}" to="{g.ids[o]}" depart="{t:.0f}" '
-                         f'departLane="best" departSpeed="max"/>\n') for i, (t, o, r) in enumerate(zip(dep, lot, road))]
+        leaving = phase == "departure"
+        tract = model.fans(case, rng)
+        road = model.edge_of(tract, rng, leaving)
+        cars = len(road)
+        public = case["report_timing"] >= 0.5
+        if leaving:
+            late = table_times(cars, C.CFG["report"]["departure_h_after"], rng) if public else rng.gamma(2.2, case["exit_mean_h"] / 2.2, cars)
+            want = anchor + late
         else:
-            k = 2.2
-            dep = (anchor + rng.gamma(k, case["exit_mean_h"] / k, len(road))) * 3600
-            lanes = g.lanes[g.gates_out] / g.lanes[g.gates_out].sum()
-            lot = rng.choice(g.gates_out, len(road), p=lanes)
-            trips = [(t, f'<trip id="f{i}" type="fan" from="{g.ids[o]}" to="{g.ids[r]}" depart="{t:.0f}" '
-                         f'departLane="best" departSpeed="max"/>\n') for i, (t, o, r) in enumerate(zip(dep, lot, road))]
+            lead = table_times(cars, C.CFG["report"]["arrival_h_before"], rng) if public else beta_arrivals(cars, case["arrival_lead_h"], rng)
+            want = anchor - lead
+        gates = g.gates_out if leaving else g.gates_in
+        # every car that parks on the site has a pass for one lot, as many per lot as it has gate lanes
+        lot = rng.choice(gates, cars, p=g.lanes[gates] / g.lanes[gates].sum())
+        kind = model.kinds(case, cars, rng)
+        streets, street_p, curbs = model.places()
+        street = rng.choice(streets, cars, p=street_p)
+        curb = rng.choice(curbs, cars)
+        back = model.edge_of(tract, rng, not leaving)
+        # arriving, fans allow for their free-flow drive plus a fifth; so do the cars that pick up
+        ahead = np.maximum(want * 3600 - 1.2 * model.cost_in[road], t0 * 3600)
+        ids = g.ids
+        for i in range(cars):
+            if kind[i] == 2:
+                a, b = (back[i], road[i]) if leaving else (road[i], back[i])
+                trips.append((ahead[i] if not leaving else max(want[i] * 3600 - 1.2 * model.cost_in[a], t0 * 3600),
+                              f'<trip id="h{i}" type="hail" from="{ids[a]}" to="{ids[b]}" via="{ids[curb[i]]}" '))
+                continue
+            place = lot[i] if kind[i] == 0 else street[i]
+            tag = "fn"[kind[i]]
+            if leaving:
+                trips.append((want[i] * 3600, f'<trip id="{tag}{i}" type="fan" from="{ids[place]}" to="{ids[road[i]]}" '))
+            else:
+                trips.append((ahead[i], f'<trip id="{tag}{i}" type="fan" from="{ids[road[i]]}" to="{ids[place]}" '))
+        trips = [(t, f'{x}depart="{t:.0f}" departLane="best" departSpeed="max"/>\n') for t, x in trips]
         plan = f"{out}/signals.xml"
-        model.game_plan(road, phase == "departure", f"d{sc['dow']}h{int(anchor + (-2 if phase == 'arrival' else 1)) % 24}", plan)
+        model.game_plan(road[kind != 1], leaving, f"d{sc['dow']}h{int(anchor + (-2 if phase == 'arrival' else 1)) % 24}", plan)
     write_routes(f"{out}/routes.xml", model, bg, trips)
     extras(f"{out}/extras.xml", model, case, out)
     sumo(model, f"{out}/routes.xml", [plan, f"{out}/extras.xml"], t0, t1, case, seed, out)
@@ -246,10 +303,11 @@ def run_phase(model, sc, case, phase, game, seed, work):
         for _, e in ET.iterparse(f"{out}/trips.xml"):
             if e.tag == "tripinfo":
                 fans.append((float(e.get("depart")), float(e.get("arrival")), float(e.get("departDelay")),
-                             float(e.get("duration")), float(e.get("timeLoss"))))
+                             float(e.get("duration")), float(e.get("timeLoss")), e.get("id")[0] == "n"))
                 e.clear()
-    d["fans"] = np.array(fans, float).reshape(-1, 5)
-    d["wanted"] = want * 3600 if game and phase == "arrival" else np.array([t for t, _ in trips])
+    d["fans"] = np.array(fans, float).reshape(-1, 6)
+    d["wanted"] = want * 3600 if game else np.zeros(0)
+    d["cars"] = np.bincount(kind, minlength=3).tolist() if game else [0, 0, 0]
     d["stats"], d["t0"], d["n"] = st, t0, n
     d["anchor"] = anchor
     if not os.environ.get("KEEP"):

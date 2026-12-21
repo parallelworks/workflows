@@ -63,7 +63,7 @@ def simulate_one(job):
     return out, time.time() - t
 
 
-def write_run(case_dir, scenario, roads, net, seed, sims, seconds):
+def write_run(case_dir, scenario, roads, net, seed, sims, seconds, slot=0):
     """Pairs the game day with the ordinary day and writes <scenario>.<roads>.json and .npz."""
     import common as C
     import graph
@@ -91,6 +91,37 @@ def write_run(case_dir, scenario, roads, net, seed, sims, seconds):
     with open(f"{out}.json.tmp", "w") as f:
         json.dump(res, f)
     os.replace(f"{out}.json.tmp", f"{out}.json")
+    try:
+        explorer(case_dir, res, f"{out}.npz", net, slot)
+    except Exception:
+        # the pictures are extra: a run stands without them
+        print(f"case {j} {scenario} on {roads} roads: no pictures\n{traceback.format_exc()}", flush=True)
+
+
+def explorer(case_dir, res, npz, net, slot):
+    """The run as a case of a Design Explorer study, under <study>/site/explorer: its assumptions
+    (params.in), its results (results.out) and its pictures (images/). A game day is one case
+    there: case numbers are 1000 x (game and road network) + the study's case number."""
+    import collect
+    import common as C
+    import render
+    atlas = MODELS.setdefault("atlas", {})
+    if res["roads"] not in atlas:
+        atlas[res["roads"]] = render.Atlas(json.load(open(f"{net}/edges.json"))[res["roads"]])
+    d = f"{os.path.dirname(os.path.dirname(case_dir))}/site/explorer/case_{slot * 1000 + res['case']}"
+    render.game_day(atlas[res["roads"]], res, np.load(npz), f"{d}/images")
+    row = collect.flat(res)
+    sc = C.CFG["scenarios"][res["scenario"]]
+    lines = [f"{v:.6g} {k}" for k, v in res["params"].items()]
+    lines += [f"{sc['kickoff']:.6g} kickoff_hour", f"{int(sc['dow'] == 1)} sunday", f"{int(res['roads'] == 'ramps')} new_ramps"]
+    with open(f"{d}/params.in", "w") as f:
+        f.write("\n".join(lines) + "\n")
+    if not collect.ordinary_day_ok(row):
+        open(f"{d}/exit_code", "w").write("1\n")
+        return
+    with open(f"{d}/results.out.tmp", "w") as f:
+        f.write("".join(f"{row[k]:.6g} {name}\n" for k, name in collect.EXPLORER if row.get(k) is not None))
+    os.replace(f"{d}/results.out.tmp", f"{d}/results.out")
 
 
 def onto(g0, g1, d):
@@ -175,7 +206,8 @@ def main():
                 parts = [(d, s, x, p) for x in (None, r) for p in PHASES]
                 if k in parts and all(x in done for x in parts):
                     try:
-                        write_run(d, s, r, a.net, a.seed, done, sum(took[(d, s, r, p)] for p in PHASES))
+                        write_run(d, s, r, a.net, a.seed, done, sum(took[(d, s, r, p)] for p in PHASES),
+                                  scen.index(s) * len(roads) + roads.index(r))
                         written += 1
                         print(f"case {number(d)} {s} on {r} roads: written", flush=True)
                     except Exception:

@@ -182,9 +182,9 @@ and case summaries to this computer: the endpoints stop with the cluster, the fi
 
 ## Tests
 
-The tests are in `tests/general-ratings/`. The rows the runner writes for them, and the
-logs it keeps of failed launches, are not in this repository (`.gitignore` there): a row
-carries how long a run of the tool took, and a failure log can carry lines of its output.
+The tests are in `tests/general-ratings/`, with one CSV row per launch (the commit, the
+result, what was left). The logs the runner keeps of failed launches are not in this
+repository (`.gitignore` there): a failure log can carry lines of the tool's output.
 
 | Test | What it checks |
 |---|---|

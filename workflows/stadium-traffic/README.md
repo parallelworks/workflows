@@ -57,7 +57,6 @@ common/game-day.json      the game day: the simulation reads it, and MATSim's ga
 sumo/  ratings/  matsim/  each tool's code: what a run of that tool checks out
 yamls/general-sumo.yaml  general-ratings.yaml  general-matsim.yaml
 tests/general-sumo/  general-ratings/  general-matsim/     the tests and the rows of their launches
-                          (the ratings' rows are not kept here)
 scripts/                  helpers that run on your computer, not in a run
 report/                   the simulation's technical report, its data and the scripts that build it
 ```

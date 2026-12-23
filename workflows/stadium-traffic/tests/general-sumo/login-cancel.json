@@ -2,7 +2,7 @@
   "_test": {
     "timeout_s": 3600,
     "endpoint": false,
-    "cancel_when": "pgrep -u $USER -f '[b]in/sumo' >/dev/null",
+    "cancel_when": "grep -qs '^started ' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-*/step_0/run.*.out && pgrep -u $USER -f '[b]in/sumo' >/dev/null",
     "leftover_patterns": [
       "pw endpoints",
       "bin/sumo",

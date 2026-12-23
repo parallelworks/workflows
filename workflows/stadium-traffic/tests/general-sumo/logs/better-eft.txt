@@ -1,0 +1,19 @@
+Run better-eft: canceled (25s)
+Reason: canceledByUser
+
+Error annotations:
+
+  Error: the study was never set up: read the preprocessing log
+    in results → Collect the Results
+
+Failed jobs/steps:
+
+  results > Collect the Results (error, 0s)
+    error: the study was never set up: read the preprocessing log
+    + cd /home/alvaro/pw/jobs/better-eft/
+    + '[' '!' -d study/cases ']'
+    + echo '::error::the study was never set up: read the preprocessing log'
+    ✗ Error: the study was never set up: read the preprocessing log
+    + exit 1
+
+Summary: 1 job(s) failed, 1 step(s) failed

@@ -22,7 +22,7 @@ permissions:
 # A case with a Monday night game takes 9 to 23 minutes (median 11), measured over 20 cases on
 # 8-core nodes. With enough cores to run every case at once, a study takes about as long as its
 # slowest case plus about 6 minutes: setup, starting the nodes (4.5) and the results. A cluster's
-# first run adds about 10 minutes of installs.
+# first run adds about 4 minutes: SUMO installs in seconds, the model builds in about 3.5 minutes.
 configurations:
   # about 20 minutes (13 to 15 measured with 4 cores a case): both cases side by side on the login node
   quick_look:

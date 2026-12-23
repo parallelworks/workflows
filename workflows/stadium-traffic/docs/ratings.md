@@ -197,7 +197,9 @@ carries how long a run of the tool took, and a failure log can carry lines of it
 | `install` | From an install directory that is not there, with the tool on the cluster: the run builds the tool's Python environment in a folder of the owner's alone, and its cases run in it on compute nodes |
 | `missing-token` | No tool and no token: the run stops in `fetch_tool` with a message that names the variable, and fetches nothing |
 
-`missing-token` has not been run yet: it needs an account that has no `RATINGS_TOOL_TOKEN`.
+All but `missing-token` passed on 23 December 2026 at commit `b5e384f`, on a cloud SLURM
+cluster of x86_64 nodes. `missing-token` has not been run yet: it needs an account that has
+no `RATINGS_TOOL_TOKEN`.
 
 The cancel tests look for left processes on the login node only: a compute node's processes
 end with their scheduler job, and nothing here looks at the node itself.

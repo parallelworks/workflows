@@ -37,8 +37,8 @@ Pick the cluster, then **Load saved inputs**:
 **How long a study takes.** A case takes about as long as its slowest simulation. With
 enough cores to run every case at once, the study takes about as long as its slowest case,
 plus about 6 minutes: a minute of setup, 4.5 minutes for cold nodes to start, half a minute
-for the results. A cluster's first run adds about 10 minutes: the install of SUMO and the
-building of the model. With fewer cores,
+for the results. A cluster's first run adds about 4 minutes: SUMO and its Python install in
+seconds, and the model takes about 3.5 minutes to build. With fewer cores,
 the cases queue and the study takes about the sum of its case times divided by the cases the
 cluster runs at once, plus the same 6 minutes.
 
@@ -185,6 +185,14 @@ In `tests/general-sumo/`, with one CSV row per launch (the commit, the result, w
 | `slurm` | 20 cases, each a scheduler job on a compute node, all running at the same time; the commit of the code is recorded |
 | `slurm-cancel` | A run canceled while its jobs run leaves no scheduler job, and no process or endpoint on the login node |
 | `install` | From an install directory that is not there: SUMO and its Python are installed, the model is built, and 2 cases run from them |
+
+All six passed on 23 December 2026, on a cloud SLURM cluster of x86_64 nodes: `poc`, `slurm`
+and `slurm-cancel` at commit `bae45da`, the other three at `b5e384f`. Between the two commits
+only the two install scripts changed here (their lock, and the Python they bring), which
+`install` covers. `slurm`'s check that all cases run at the same time replaced, after its
+recorded launch, one that timed how fast the nodes started; it holds on that launch's files.
+`login-cancel` has a failed row before its pass: the test canceled during setup, where a
+short SUMO run times the node, before any case had started.
 
 The tests look for left processes on the login node only: a compute node's processes end
 with their scheduler job, and nothing here looks at the node itself. PBS and ARM nodes have

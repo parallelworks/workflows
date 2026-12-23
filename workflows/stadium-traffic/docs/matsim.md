@@ -99,6 +99,10 @@ left), on the `equil` sample:
 | `missing-scenario` | A scenario folder that is not there stops the run before any case is written |
 | `install` | From an install directory that is not there: the run downloads and checks the pinned Java and MATSim, and its cases run from that install |
 
+All seven passed on 23 December 2026 at commit `b5e384f`, on a cloud SLURM cluster of x86_64
+nodes. `install` has a failed row from an earlier commit: the test's own check was wrong,
+the install had worked.
+
 The cancel tests look for left processes on the login node only: a compute node's processes
 end with their scheduler job, and nothing here looks at the node itself. Never run: a
 scenario larger than the sample, PBS, an ARM node.

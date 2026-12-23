@@ -5,8 +5,10 @@ job of its own, and leaves volumes and travel times per road and hour. MATSim is
 open-source, agent-based simulator made for whole regions: every traveler has a day plan,
 and the simulation repeats the day until the plans settle.
 
-**This is the shell only.** It installs MATSim, runs whatever scenario it is given and
-collects the roads' results. It holds no model of the Chicago region and no game trips:
+**This is the shell only.** It installs MATSim, runs the scenario it is given and collects
+the roads' results. The scenario must be one that MATSim's own launcher
+(`org.matsim.run.RunMatsim`) runs from its config file alone: one that needs a run class or
+modules of its own is not run by this workflow. It holds no model of the Chicago region and no game trips:
 those need a regional scenario (a network and a population with plans) that this repository
 does not have. Until then its tests run on `equil`, the small sample scenario that comes
 with MATSim.
@@ -25,7 +27,7 @@ cases on the login node, in about a minute.
 | Random seed | Case 1 takes it, case 2 the next one, and so on |
 | Submit cases to the scheduler | Every case submitted at once, one SLURM or PBS job each. Otherwise on the login node, *Cases at a time* |
 | Cores per case | MATSim's threads for a case |
-| Memory per case | Java's heap, in GB. A regional scenario needs far more than the sample's default of 4 |
+| Memory per case | Java's heap, in GB. A regional scenario needs far more than the sample's default of 4. The job itself asks the scheduler for no memory: where the scheduler enforces it, ask in *Scheduler directives* |
 | Walltime per case | One hour by default |
 | Software → Install directory | Where Java and MATSim are kept and reused |
 
@@ -44,7 +46,9 @@ cluster, and checks each against its SHA-256 before unpacking:
 | Java runtime | Eclipse Temurin 25.0.5.1+2, the version MATSim 2026.0 is built for | `adoptium/temurin25-binaries` on GitHub, for x86_64 or aarch64 |
 
 About 320 MB. A later run finds the install complete and downloads nothing. No container
-is used. The cluster's own Java, when it has one, is not used either.
+is used. The cluster's own Java, when it has one, is not used either. The runtime is the one
+for the login node's kind of processor, so the compute nodes must be of the same kind; the
+aarch64 download has never been run.
 
 ## How a case runs
 
@@ -82,15 +86,22 @@ scheduler jobs and its MATSim processes.
 
 ## Tests
 
-Recorded in `tests/general-matsim/`, one CSV row per launch, on the `equil` sample:
+In `tests/general-matsim/`, with one CSV row per launch (the commit, the result, what was
+left), on the `equil` sample:
 
-| Test | What it proves |
+| Test | What it checks |
 |---|---|
-| `login-sample` | The saved inputs: 2 cases on the login node, each with its roads table; the pinned Java and MATSim are installed; the scenario folder is not written to |
+| `login-sample` | The saved inputs: 2 cases on the login node, each with its roads table, from the pinned Java and MATSim |
+| `own-scenario` | A scenario folder given in the form, with spaces in the folder's and the config's names: 2 cases run from it with the form's iterations, and no file of the folder is changed, added or removed |
 | `slurm-sample` | 2 cases, each a scheduler job on a compute node, with the form's iterations and their own seeds |
-| `slurm-cancel` | A run canceled while MATSim iterates leaves no scheduler job and no process |
+| `login-cancel` | A run canceled while MATSim iterates on the login node leaves no process, and each case wrote how it ended |
+| `slurm-cancel` | The same cancel with the cases as scheduler jobs: no job is left |
 | `missing-scenario` | A scenario folder that is not there stops the run before any case is written |
 | `install` | From an install directory that is not there: the run downloads and checks the pinned Java and MATSim, and its cases run from that install |
+
+The cancel tests look for left processes on the login node only: a compute node's processes
+end with their scheduler job, and nothing here looks at the node itself. Never run: a
+scenario larger than the sample, PBS, an ARM node.
 
 ## Files
 

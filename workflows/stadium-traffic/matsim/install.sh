@@ -22,8 +22,11 @@ root="${service_parent_install_dir:-${HOME}/pw/software}/matsim/${matsim_version
 if [ ! -f "${root}/.complete" ]; then
   mkdir -p "${root}"
   exec 9> "${root}/install.lock"
-  if command -v flock >/dev/null 2>&1; then flock 9; fi
+  locked=no
+  if command -v flock >/dev/null 2>&1 && flock 9 2>/dev/null; then locked=yes; fi
   if [ ! -f "${root}/.complete" ]; then
+    # the downloads of an install that was killed: under the lock no other install is at work
+    if [ "${locked}" = yes ]; then rm -rf "${root}"/download.??????; fi
     echo "::notice::installing Java ${java_version} and MATSim ${matsim_version} (about 320 MB, once per cluster) in ${root}"
     tmp="$(mktemp -d "${root}/download.XXXXXX")"
     trap 'rm -rf "${tmp}"' EXIT

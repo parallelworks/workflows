@@ -49,11 +49,12 @@ def main():
     source = scenario / a.config
     if not source.is_file():
         sys.exit(f"::error::no config file {a.config} in the scenario folder {scenario}")
-    text = source.read_text(encoding="utf-8")
-    doctype = re.search(r"<!DOCTYPE[^>]*>", text)
+    # bytes, so that the parser reads the encoding the file declares; the DOCTYPE line is ASCII
+    data = source.read_bytes()
+    doctype = re.search(r"<!DOCTYPE[^>]*>", data.decode("ascii", "replace"))
     try:
-        root = ET.fromstring(text)
-    except ET.ParseError as e:
+        root = ET.fromstring(data)
+    except (ET.ParseError, ValueError, LookupError) as e:
         sys.exit(f"::error::{source} is not a MATSim config file: {e}")
     if root.tag != "config":
         sys.exit(f"::error::{source} is not a MATSim config file: its root is <{root.tag}>, not <config>")

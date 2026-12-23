@@ -2,8 +2,8 @@
 
 Workflows that study what a game at the stadium proposed for the former Arlington Park
 racecourse (Arlington Heights, Illinois) does to the roads. One folder, one workflow per
-tool: each tool has its own YAML, its own code folder, its own recorded tests and its own
-page under `docs/`.
+tool: each tool has its own YAML, its own code folder, its own tests and its own page under
+`docs/`.
 
 None of them is an engineering study, and no traffic engineer has certified their results.
 Agencies require Synchro and HCS output and an engineer's seal for a filed study.
@@ -32,8 +32,8 @@ Agencies require Synchro and HCS output and an engineer's seal for a filed study
   site fails, how long its queue gets, whether a fix there is enough. Its results belong to
   the project team.
 - **The regional scale**, once a regional scenario exists, for questions the other two
-  cannot reach: travel across the whole metropolitan area on a game day. Today it runs any
-  MATSim scenario as a study of cases and nothing more.
+  cannot reach: travel across the whole metropolitan area on a game day. Today it runs a
+  MATSim scenario that needs no code of its own as a study of cases, and nothing more.
 - **More than one**, on the same game days, for anything reported as a finding. Where two
   tools agree, the finding rests on two independent methods; where they differ, show both.
 
@@ -45,17 +45,19 @@ Agencies require Synchro and HCS output and an engineer's seal for a filed study
 - **Blind spots.** The ratings take each intersection largely on its own, so they miss a
   queue that blocks the freeway behind it. The simulation has no lane-by-lane detail and
   no real signal plans, so it cannot say which turn fails. Each sees what the other cannot.
-- **They share inputs, not code.** Neither feeds another; they meet in a report.
+- **They share no code and no input files.** Each reads its own assumptions and none feeds
+  another; they meet in a report.
 
 ## Layout
 
 ```
 README.md                 this page
 docs/                     one page per tool
-common/game-day.json      the game day the public tools share
+common/game-day.json      the game day: the simulation reads it, and MATSim's game trips will
 sumo/  ratings/  matsim/  each tool's code: what a run of that tool checks out
 yamls/general-sumo.yaml  general-ratings.yaml  general-matsim.yaml
-tests/general-sumo/  general-ratings/  general-matsim/     the recorded tests
+tests/general-sumo/  general-ratings/  general-matsim/     the tests and the rows of their launches
+                          (the ratings' rows are not kept here)
 scripts/                  helpers that run on your computer, not in a run
 report/                   the simulation's technical report, its data and the scripts that build it
 ```

@@ -12,8 +12,11 @@
       "environment_built_by_this_run": "r=~/pw/software/ratings-install-test/stadium-ratings; v=$(ls -d $r/venv-* | head -n 1); [ -f $v/.complete ] && [ $v/.complete -nt ~/pw/jobs/$RUN_SLUG/tool.sh ] && [ -x $v/bin/python ] && [ -z \"$(ls -d $r/build.* $r/uv-cache 2>/dev/null)\" ]",
       "owner_only": "[ \"$(stat -c %a ~/pw/software/ratings-install-test/stadium-ratings)\" = 700 ]",
       "cases_ran_in_it": "d=~/pw/jobs/$RUN_SLUG; grep -q 'ratings-install-test/stadium-ratings/venv-' $d/env.sh && n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))[\"units\"]))' $d/study/plan.json) && [ \"$n\" -ge 1 ] && [ $(ls $d/study/cases/case_*.json | wc -l) -eq \"$n\" ] && [ -s $d/study/site/tables/runs.csv ]",
-      "tool_directory_untouched": "m=~/pw/software/.ratings-tool-was-there; [ ! -e $m ] || [ -z \"$(find ~/pw/software/Traffic-Study -newer $m \\( -type f -o -type d \\) | head -n 1)\" ]"
-    }
+      "tool_directory_untouched": "m=~/pw/software/.ratings-tool-was-there; [ ! -e $m ] || [ -z \"$(find ~/pw/software/Traffic-Study -newer $m \\( -type f -o -type d \\) | head -n 1)\" ]",
+      "python_of_its_own": "r=~/pw/software/ratings-install-test/stadium-ratings; case \"$(readlink -f $r/venv-*/bin/python)\" in $HOME/pw/software/ratings-install-test/stadium-ratings/python/*) true ;; *) false ;; esac",
+      "ran_on_compute_nodes": "h=$(hostname); for f in ~/pw/jobs/$RUN_SLUG/study/cases/case_*.json; do python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))[\"host\"] == sys.argv[2])' $f $h || exit 1; done"
+    },
+    "scheduler": true
   },
   "resource": "pw://alvaro/bearstraffic",
   "study": {
@@ -27,9 +30,11 @@
     "explorer": false
   },
   "cluster": {
-    "scheduler": false,
-    "max_parallel": 2,
-    "cores_per_case": 4
+    "scheduler": true,
+    "slurm": {
+      "is_enabled": true,
+      "time": "00:30:00"
+    }
   },
   "software": {
     "tool_ref": "b714611",

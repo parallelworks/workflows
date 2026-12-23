@@ -1,0 +1,26 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "endpoint": false,
+    "cancel_when": "pgrep -u $USER -f '[b]in/sumo' >/dev/null",
+    "leftover_patterns": [
+      "pw endpoints",
+      "bin/sumo",
+      "run_batch.py"
+    ],
+    "verify": {
+      "every_case_wrote_how_it_ended": "d=~/pw/jobs/$RUN_SLUG/study; for c in 1 2; do [ -s $d/jobs/case_$c.exit ] && ! grep -qx 0 $d/jobs/case_$c.exit || exit 1; done"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scenarios": "monday",
+    "n_cases": 2,
+    "roads": "existing"
+  },
+  "cluster": {
+    "scheduler": false,
+    "max_parallel": 2,
+    "cores_per_case": 4
+  }
+}

@@ -12,7 +12,7 @@ hash="$(cd "${here}" && cat network.py background.py signals.py simulate.py grap
 model="${root}/model-${hash}"
 mkdir -p "${root}"
 exec 9> "${root}/model.lock"
-if command -v flock >/dev/null 2>&1; then flock 9; fi
+if command -v flock >/dev/null 2>&1; then flock 9 2>/dev/null || true; fi
 if [ ! -f "${model}/.complete" ]; then
   rm -rf "${model}" "${model}.tmp"
   python "${here}/network.py" --out "${model}.tmp" --stage base

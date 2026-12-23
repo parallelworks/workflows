@@ -12,7 +12,7 @@
     "verify": {
       "every_case_finished": "d=~/pw/jobs/$RUN_SLUG/study; n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))[\"units\"]))' $d/plan.json); [ \"$n\" -ge 1 ] && [ $(ls $d/cases/case_*.json | wc -l) -eq \"$n\" ]",
       "tool_wrote_its_tables": "d=~/pw/jobs/$RUN_SLUG/study; t=$d/site/tables; [ -s $t/report.docx ] && [ -s $t/run.json ] && [ $(tail -n +2 $t/runs.csv | wc -l) -eq $(python3 -c 'import json,sys; print(sum(len(u[\"hours\"]) for u in json.load(open(sys.argv[1]))[\"units\"]))' $d/plan.json) ]",
-      "each_case_a_scheduler_job": "d=~/pw/jobs/$RUN_SLUG/study; [ $(grep -l 'on 2 cores' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-*/step_0/run.*.out | wc -l) -eq $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))[\"units\"]))' $d/plan.json) ]",
+      "each_case_has_its_own_job_log": "d=~/pw/jobs/$RUN_SLUG/study; [ $(grep -l 'on 2 cores' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-*/step_0/run.*.out | wc -l) -eq $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))[\"units\"]))' $d/plan.json) ]",
       "ran_on_compute_nodes": "h=$(hostname); for f in ~/pw/jobs/$RUN_SLUG/study/cases/case_*.json; do python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))[\"host\"] == sys.argv[2])' $f $h || exit 1; done",
       "tool_directory_untouched": "m=~/pw/software/.ratings-tool-was-there; [ ! -e $m ] || [ -z \"$(find ~/pw/software/Traffic-Study -newer $m \\( -type f -o -type d \\) | head -n 1)\" ]"
     }

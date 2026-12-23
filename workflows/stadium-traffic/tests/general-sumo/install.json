@@ -1,0 +1,36 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "leftover_patterns": [
+      "pw endpoints",
+      "bin/sumo",
+      "run_batch.py"
+    ],
+    "verify": {
+      "installed_by_this_run": "r=~/pw/software/sumo-install-test/stadium-traffic; e=$(ls -d $r/venv-* | head -n 1); m=$(ls -d $r/model-* | grep -v tmp | head -n 1); [ -f $e/.complete ] && [ -f $m/.complete ] && [ $e/.complete -nt ~/pw/jobs/$RUN_SLUG/workflows ] && [ $m/.complete -nt ~/pw/jobs/$RUN_SLUG/workflows ]",
+      "every_case_finished": "[ $(wc -l < ~/pw/jobs/$RUN_SLUG/study/site/results.csv) -eq 3 ]",
+      "cases_ran_from_it": "grep -q 'sumo-install-test/stadium-traffic/venv-' ~/pw/jobs/$RUN_SLUG/env.sh",
+      "python_of_its_own": "r=~/pw/software/sumo-install-test/stadium-traffic; case \"$(readlink -f $r/venv-*/bin/python)\" in $HOME/pw/software/sumo-install-test/stadium-traffic/python/*) true ;; *) false ;; esac"
+    },
+    "endpoint": false,
+    "setup": "rm -rf ~/pw/software/sumo-install-test"
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scenarios": "monday",
+    "n_cases": 2,
+    "roads": "existing"
+  },
+  "cluster": {
+    "scheduler": false,
+    "max_parallel": 2,
+    "cores_per_case": 4
+  },
+  "software": {
+    "install_dir": "~/pw/software/sumo-install-test"
+  },
+  "page": {
+    "serve": false,
+    "explorer": false
+  }
+}

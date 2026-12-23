@@ -12,7 +12,7 @@
       "every_case_finished": "[ $(wc -l < ~/pw/jobs/$RUN_SLUG/study/site/results.csv) -eq 21 ]",
       "two_cores_per_case": "grep -q 'simulations, 2 at a time' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-0/step_0/run.*.out",
       "code_recorded": "grep -q '\"code\":\"https://github.com/parallelworks/workflows/tree/[0-9a-f]\\{40\\}/workflows/stadium-traffic\"' ~/pw/jobs/$RUN_SLUG/study/site/study.json",
-      "all_started_together": "t=$(grep -h '^started ' ~/pw/jobs/$RUN_SLUG/subworkflows/cases-*/step_0/run.*.out | cut -d' ' -f2 | xargs -n1 date +%s -d | sort -n); [ $(echo \"$t\" | wc -l) -eq 20 ] && [ $(( $(echo \"$t\" | tail -n1) - $(echo \"$t\" | head -n1) )) -lt 300 ]"
+      "all_running_at_once": "o=~/pw/jobs/$RUN_SLUG/subworkflows/cases-*/step_0/run.*.out; s=$(grep -h '^started ' $o | cut -d' ' -f2 | xargs -n1 date +%s -d | sort -n | tail -n1); e=$(grep -h '^ended ' $o | cut -d' ' -f2 | xargs -n1 date +%s -d | sort -n | head -n1); [ $(grep -l '^started ' $o | wc -l) -eq 20 ] && [ \"$s\" -lt \"$e\" ]"
     }
   },
   "resource": "pw://alvaro/bearstraffic",

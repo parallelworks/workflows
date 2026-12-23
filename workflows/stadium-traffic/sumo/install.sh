@@ -11,7 +11,7 @@ venv="${root}/venv-${stamp}"
 if [ ! -f "${venv}/.complete" ]; then
   mkdir -p "${root}"
   exec 9> "${root}/install.lock"
-  if command -v flock >/dev/null 2>&1; then flock 9; fi
+  if command -v flock >/dev/null 2>&1; then flock 9 2>/dev/null || true; fi
   if [ ! -f "${venv}/.complete" ]; then
     rm -rf "${venv}"
     echo "::notice::installing SUMO (about 300 MB, once per cluster) in ${venv}"
@@ -19,7 +19,8 @@ if [ ! -f "${venv}/.complete" ]; then
     if [ ! -x "${root}/bin/uv" ]; then
       curl -LsSf --retry 5 https://astral.sh/uv/0.9.18/install.sh | sh
     fi
-    "${root}/bin/uv" venv --python 3.12 "${venv}"
+    # a Python that uv downloads into the same folder: a compute node needs none of its own
+    "${root}/bin/uv" venv --python 3.12 --managed-python "${venv}"
     "${root}/bin/uv" pip install --python "${venv}/bin/python" -r "${here}/requirements.txt"
     rm -rf "${UV_CACHE_DIR}"
     touch "${venv}/.complete"

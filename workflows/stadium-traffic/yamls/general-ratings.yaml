@@ -114,6 +114,8 @@ jobs:
   # Skipped when the tool is on the cluster, so the token is handed to no step of an ordinary run.
   # The platform passes a step its environment at the top of the step's own script file, which it
   # removes when the step ends: the step removes that file first thing, and runs without set -x.
+  # Only a path shaped like the platform's step files is removed. On a home served over NFS the
+  # removed file's content stays, hidden and the owner's alone, until the step ends.
   # The address comes the same way, so that no log and no file of the run's directory holds it
   fetch_tool:
     needs: [find_tool]
@@ -127,7 +129,8 @@ jobs:
           RATINGS_TOOL_REPO: ${{ var.RATINGS_TOOL_REPO }}
           RATINGS_TOOL_REPO_FIELD: ${{ inputs.software.tool_repo }}
         run: |
-          case "$0" in /*) rm -f -- "$0" ;; esac
+          case "$0" in /*/logs/*/step_*/*) rm -f -- "$0" ;; esac
+          if [ -e "$0" ]; then echo "::warning::the platform's file of this step was not removed first: it stays, readable by its owner only, until the step ends"; fi
           set -e
           cd "${PW_PARENT_JOB_DIR}"
           source tool.sh
@@ -598,7 +601,7 @@ jobs:
                 label: Walltime per case
                 description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
                 default: '2-00:00:00'
-                tooltip: A case stopped by its walltime fails the run and keeps the hours it solved; docs/ratings.md says how to finish it by hand.
+                tooltip: A case stopped by its walltime fails the run and keeps the hours it solved; docs/ratings.md says how to finish it by hand. A time over the partition's own limit leaves the job waiting in the queue without an error.
               scheduler_directives:
                 type: editor
                 label: Scheduler directives
@@ -638,6 +641,7 @@ jobs:
             label: Branch or commit of the tool
             description: Only used when the tool is cloned; a folder that is already there is used as it is.
             default: study/arlington-heights
+            tooltip: A branch gives whatever it holds on the day of the clone; a commit always gives the same tool. This workflow calls the tool's own functions and was tested with commit b714611.
           tool_repo:
             type: string
             label: Tool repository
@@ -649,7 +653,9 @@ jobs:
               never typed here: save it once as the secret account variable RATINGS_TOOL_TOKEN
               (Account, Variables, or pw variables -k RATINGS_TOOL_TOKEN). What is typed in a
               form is kept with the run's record, so an address with a token in it is refused
-              and that token should be replaced.
+              and that token should be replaced. The token is offered to the host of this
+              address when it asks who is calling: type only the address of the tool's own
+              repository. An address typed here is used in place of RATINGS_TOOL_REPO.
           install_dir:
             type: string
             label: Install directory

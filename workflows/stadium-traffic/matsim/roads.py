@@ -18,12 +18,19 @@ from pathlib import Path
 
 
 def elements(path, tag):
-    """Every <tag> of a gzip-compressed XML file, one at a time, without keeping the file in memory."""
+    """Every <tag> of a gzip-compressed XML file, one at a time. Each element is taken out of the
+    tree once it has been read, so the memory used does not grow with the file."""
     with gzip.open(path, "rb") as f:
-        for _, e in ET.iterparse(f, events=("end",)):
+        open_ones = []
+        for event, e in ET.iterparse(f, events=("start", "end")):
+            if event == "start":
+                open_ones.append(e)
+                continue
+            open_ones.pop()
             if e.tag == tag:
                 yield e
-                e.clear()
+            if open_ones:
+                open_ones[-1].remove(e)
 
 
 def capacity_period_s(path):

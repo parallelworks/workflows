@@ -37,7 +37,8 @@ Pick the cluster, then **Load saved inputs**:
 **How long a study takes.** A case takes about as long as its slowest simulation. With
 enough cores to run every case at once, the study takes about as long as its slowest case,
 plus about 6 minutes: a minute of setup, 4.5 minutes for cold nodes to start, half a minute
-for the results. A cluster's first run adds about 5 minutes of installs. With fewer cores,
+for the results. A cluster's first run adds about 10 minutes: the install of SUMO and the
+building of the model. With fewer cores,
 the cases queue and the study takes about the sum of its case times divided by the cases the
 cluster runs at once, plus the same 6 minutes.
 
@@ -130,7 +131,8 @@ racecourse already has (two on Euclid Avenue, one each on Wilke and Rohlwing Roa
 parks on streets 0.4 to 1.2 miles from the stadium, and a share drops off at a gate and drives
 away, back again after the game. `parking_spaces` caps the cars the site takes; the rest park
 off it. `common/game-day.json` holds the game day (where the site is, the games, the uncertain
-assumptions and their defaults, the public report's schedule), for every tool of this folder;
+assumptions and their defaults, the public report's schedule), apart from this model so that
+another tool of this folder can read the same one (today only this one does);
 `sumo/config.json` holds every constant of this model.
 
 **"Locks up"** means traffic across the whole area falls below half its ordinary speed for
@@ -167,9 +169,26 @@ road speeds; `site/` with the page, `results.csv` and `capacity.csv`; `site/expl
 one Design Explorer case per game day (`case_<1000 x game and network + case>`: `params.in`,
 `results.out`, `images/traffic.gif`, `before.png`, `after.png`); `jobs/` with the case
 scripts. `site/study.json` records, under `code`, a link to the commit of this directory the
-run used, read from `canary` when the run started; the page links to it too. A case that dies
+run used, read when the run started from the branch the YAML checks out; the page links to it too. A case that dies
 keeps the runs it finished, and run again by hand (`sumo/run_batch.py --case <j>`) makes only the
 rest.
+
+## Tests
+
+In `tests/general-sumo/`, with one CSV row per launch (the commit, the result, what was left).
+
+| Test | What it checks |
+|---|---|
+| `unknown-assumption` | A misspelled assumption stops the run in its first step, before a study folder is made |
+| `poc` | 2 cases on the login node: the results, the page, the animated maps and both endpoints |
+| `login-cancel` | A run canceled while SUMO runs on the login node leaves no process and no endpoint, and each case wrote how it ended |
+| `slurm` | 20 cases, each a scheduler job on a compute node, all running at the same time; the commit of the code is recorded |
+| `slurm-cancel` | A run canceled while its jobs run leaves no scheduler job, and no process or endpoint on the login node |
+| `install` | From an install directory that is not there: SUMO and its Python are installed, the model is built, and 2 cases run from them |
+
+The tests look for left processes on the login node only: a compute node's processes end
+with their scheduler job, and nothing here looks at the node itself. PBS and ARM nodes have
+never been run.
 
 ## Report
 
@@ -177,6 +196,6 @@ rest.
 this workflow, in Markdown and PDF, with the files of those runs it was built from
 (`../report/data/`) and the scripts that build it (`../report/analysis/`): `build.py` fills every
 number of `report.template.md` from the data and draws the figures. Its links to the code
-point at the commit the runs used, `e42bc68`, where this code was still in `sumo/` and the workflow
+point at the commit the runs used, `e42bc68`, where this code was still in `app/` and the workflow
 in `yamls/general.yaml`. Its section 2 says what changed in the model
 since the first edition, and why.

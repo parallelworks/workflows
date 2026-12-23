@@ -1,6 +1,25 @@
 {
-  "_test": { "timeout_s": 1800, "endpoint": false, "expect": "error", "leftover_patterns": ["pw endpoints", "bin/sumo", "run_batch.py"] },
+  "_test": {
+    "timeout_s": 1800,
+    "endpoint": false,
+    "expect": "error",
+    "leftover_patterns": [
+      "pw endpoints",
+      "bin/sumo",
+      "run_batch.py"
+    ],
+    "verify": {
+      "stopped_before_the_study": "[ ! -e ~/pw/jobs/$RUN_SLUG/inputs.sh ] && [ ! -e ~/pw/jobs/$RUN_SLUG/study ]"
+    }
+  },
   "resource": "pw://alvaro/bearstraffic",
-  "study": { "scenarios": "monday", "n_cases": 2, "assumptions": "atendance 55000 75000" },
-  "cluster": { "scheduler": false, "max_parallel": 2 }
+  "study": {
+    "scenarios": "monday",
+    "n_cases": 2,
+    "assumptions": "atendance 55000 75000"
+  },
+  "cluster": {
+    "scheduler": false,
+    "max_parallel": 2
+  }
 }

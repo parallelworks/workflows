@@ -1,0 +1,30 @@
+{
+  "_test": {
+    "timeout_s": 2400,
+    "endpoint": false,
+    "leftover_patterns": [
+      "pw endpoints",
+      "org.matsim.run",
+      "roads.py"
+    ],
+    "cancel_when": "ls -d ~/pw/jobs/$RUN_SLUG/study/cases/case_1/output/ITERS/it.20 >/dev/null 2>&1",
+    "verify": {
+      "every_case_wrote_how_it_ended": "d=~/pw/jobs/$RUN_SLUG/study; for c in 1 2; do [ -s $d/jobs/case_$c.exit ] && ! grep -qx 0 $d/jobs/case_$c.exit || exit 1; done"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "scenario": {
+    "config": "config.xml",
+    "iterations": 100000
+  },
+  "study": {
+    "n_cases": 2,
+    "seed": 4711
+  },
+  "cluster": {
+    "scheduler": false,
+    "cores_per_case": 2,
+    "memory_gb": 4,
+    "max_parallel": 2
+  }
+}

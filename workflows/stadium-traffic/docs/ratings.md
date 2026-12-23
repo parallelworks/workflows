@@ -10,7 +10,8 @@ its tables and its Word report from them.
 team. This repository holds only the wrapper in `ratings/`: no code, data or result of the
 tool, and not the address of its repository. The wrapper does name what it must to call the
 tool: its modules and functions, its tables and columns, the folders and files of its
-studies, their scenarios. A run reads the tool from a folder on the cluster and, when the
+studies, their scenarios. The form's defaults and the tests also name its folder, a branch
+and a commit. A run reads the tool from a folder on the cluster and, when the
 folder is missing, clones it there with a token of the person who launches the run. Keep a
 run's results out of any public place.
 
@@ -28,22 +29,32 @@ used. When it is missing, the `fetch_tool` job clones it:
   `study.yaml` and `inputs/` are downloaded. The contents of every other file stay on the
   server. Their names and the repository's history do come, as with any clone, in the
   clone's git folder. The folder is made readable by its owner only.
-- **Pinned.** *Branch or commit of the tool* says what is checked out. The recorded tests
-  name a commit.
+- **Which version.** *Branch or commit of the tool* says what is checked out: a branch gives
+  what it holds on the day of the clone, a commit always the same tool. The wrapper calls the
+  tool's own functions by name, so a later version of the tool can need a change here. The
+  tests name the commit `b714611`; the form's default is a branch, which no test has cloned.
 - **Where from.** *Tool repository*, or when that is empty the account variable
   `RATINGS_TOOL_REPO` (`pw variables -k RATINGS_TOOL_REPO`, which asks for the value): an
   `https://` address with no user name and no token in it. Saved as a secret variable, the
-  address is masked in the run's log.
+  address is masked in the run's log. The token is offered to the host of this address when
+  it asks who is calling, so type only the address of the tool's own repository. While the
+  clone runs the address is an argument of the git command, which other users of the node
+  can see in its list of processes, and it stays in the clone's own git settings.
 - **The token** is the secret account variable `RATINGS_TOOL_TOKEN`
   (`pw variables -k RATINGS_TOOL_TOKEN`, which asks for the value without showing it). Make
   it as narrow as its issuer allows: reading that one repository, and short-lived. A token
   that reaches every repository of its owner is a risk this workflow cannot remove. Once
-  the tool is on a cluster the token is not needed again there: delete it.
-- **Which code gets the token.** A run executes `ratings/fetch-tool.sh` from the branch its
-  YAML checks out. Save the token only while that branch is one whose changes you trust.
+  the tool is on a cluster the token is not needed again there: delete it. A workflow
+  launched from the platform's list, not from a YAML file, also asks to be allowed to read
+  the two variables; one that is not allowed gets them empty.
+- **Which code gets the token.** Of this workflow, only `ratings/fetch-tool.sh`, from the
+  branch its YAML checks out. Save the token only while that branch is one whose changes you
+  trust. Any workflow run with the same account can read a saved variable by declaring it,
+  as this one does: the token is as safe as what that account runs.
 
-Without a token and without the tool, the run stops in `fetch_tool` with a message that names
-the variable. The tool can also be copied to the folder by hand.
+With no tool on the cluster and no token, or no address, the run stops in `fetch_tool`, its
+second job, with a message that names each variable that did not reach it. The tool can also
+be copied to the folder by hand.
 
 ### Where the token goes
 
@@ -53,7 +64,9 @@ the variable. The tool can also be copied to the folder by hand.
   file in the run's directory, readable by the owner only, and removes that file when the
   step ends, whether it completed, failed or was canceled. The step's first command removes
   the file at once. So the token is in a file on the cluster for a moment: a node lost in
-  that moment would leave it there. Seen on a cloud SLURM cluster on 23 December 2026, with
+  that moment would leave it there. Where the home directory is served over NFS, the removed
+  file's content stays, hidden and the owner's alone, until the step ends. Seen on a cloud
+  SLURM cluster whose login node has its home on a local disk, on 23 December 2026, with
   a made-up value; the platform's record of the run kept the expression, not the value,
   and its log masked the value.
 - `ratings/fetch-tool.sh` gives it to git through a helper that reads the environment of the
@@ -61,14 +74,15 @@ the variable. The tool can also be copied to the folder by hand.
   token is in no argument of any program, no git setting, not in the remote's address and
   in no message the script prints. Those git commands start from none of the node's `GIT_`
   variables, read neither the node's nor the user's git settings (which needs git 2.32 or
-  later: the script stops on an older one) and run no hook, so no helper stores it and
+  later: the script stops on an older one) nor a `.netrc` of the user's, and run no hook, so no helper stores it and
   nothing else runs beside it. A node that reaches the internet only through a proxy set in
   its git settings cannot clone this way. The script never runs under `set -x`.
 - The token is in the environment of that step's processes while they run, which the same
   user and the node's administrator can read.
 - The `clone` test checks, after a run that cloned the tool, that no string shaped like a
-  GitHub token is in the run's directory or anywhere in the clone, and that the clone's git
-  settings hold no credential. It would not find a token of another shape or an encoded one.
+  GitHub token is in a text file of the run's directory or of the clone, and that the
+  clone's git settings hold no credential. It would not find a token of another shape or an
+  encoded one, and it reads files, not the platform's log of the step.
 
 ## Running it
 
@@ -87,11 +101,13 @@ cases without a game are quick.
 | Serve the results page, Serve Design Explorer | Two endpoints that outlive the run |
 | Submit cases to the scheduler | All cases at once, each a SLURM or PBS job. Otherwise on the login node, *Cases at a time* |
 | Cores per case | 2 is enough: one for a game day's 15-minute intervals, one for its hours |
-| Walltime per case | Two days by default. A case it stops fails the run; see "A case that stops" |
+| Walltime per case | Two days by default. A case it stops fails the run; see "A case that stops". A time over the partition's own limit leaves the job waiting, with no error |
 | Traffic-Study directory, Branch or commit of the tool, Tool repository | See "How the tool gets onto the cluster" |
 
 The first run on a cluster installs the tool's Python packages (several hundred MB, pinned
-by the tool's `uv.lock`) in `~/pw/software/stadium-ratings`, once for each version of the tool.
+by the tool's `uv.lock`) and a Python 3.12 of their own in `~/pw/software/stadium-ratings`,
+once for each version of the tool. The compute nodes need the login node's kind of
+processor and no Python of their own.
 
 ## What a case is, and why the numbers are the tool's own
 
@@ -119,12 +135,15 @@ Two more things are set from outside the tool:
 `ratings.py whole` runs the tool's own `run`, unchanged, on the same copy of a study, and
 `ratings/compare.py <split run> <one-piece run>` compares every CSV table of the two, cell by
 cell. Compare two runs made on the same kind of computer: last digits can differ between
-processors and math libraries.
+processors and math libraries. This was done in December 2026 for the 1 mile study, with the
+wrapper as it was before it moved to this repository: every table of the split run was the
+same as the tool's in one piece. It has not been repeated since.
 
 ### A case that stops
 
 A case keeps every hour it has solved in `solves/`. When the scheduler starts it again after
-a lost node, it goes on from them. A case stopped by its walltime, or killed, is not started
+a lost node, it goes on from them (not seen on a cluster yet: the one job that was started
+again in the tests had solved nothing). A case stopped by its walltime, or killed, is not started
 again: the run fails, and the page shows the cases that finished. To finish such a run by
 hand, on the cluster:
 
@@ -167,18 +186,26 @@ The tests are in `tests/general-ratings/`. The rows the runner writes for them, 
 logs it keeps of failed launches, are not in this repository (`.gitignore` there): a row
 carries how long a run of the tool took, and a failure log can carry lines of its output.
 
-| Test | What it proves |
+| Test | What it checks |
 |---|---|
-| `login-today` | The scenarios without a game for one demand case, on the login node; the tool writes its tables and report; the page and Design Explorer serve; a tool that is on the cluster is not touched and the job that takes the token is skipped |
+| `login-today` | The scenarios without a game for one demand case, on the login node; the tool writes its tables and report; the page and Design Explorer serve; a tool that was on the cluster before the run is not touched, and the job that takes the token is skipped |
 | `slurm-today` | The same cases, each a scheduler job on a compute node |
 | `login-game-hours` | A Sunday game without the 15-minute intervals, on the login node |
-| `slurm-cancel` | A run canceled while a game day's intervals are being solved leaves no job, process or endpoint |
-| `clone` | From a folder that is not there: the tool is cloned at the pinned commit, only the tool and its studies in a folder of the owner's alone; no string shaped like a GitHub token is in the run's directory or the clone, the repository's address is in no file of the run's directory, and the cases run from the clone |
-| `install` | From an install directory that is not there, with the tool on the cluster: the run builds the tool's Python environment in a folder of the owner's alone, and its cases run in it |
+| `login-cancel` | A run canceled while a game day's intervals are being solved on the login node leaves no process and no endpoint, and each case wrote how it ended |
+| `slurm-cancel` | The same cancel with the cases as scheduler jobs: no job is left, and no process or endpoint on the login node |
+| `clone` | A cluster with nothing: from a tool folder and an install directory that are not there, the tool is cloned at the named commit, only the tool and its studies, in a folder of the owner's alone; its Python environment is built from the clone with a Python of its own, and the cases run from both. No string shaped like a GitHub token is in a text file of the run's directory or of the clone, the repository's address is in no file of the run's directory, and what a killed fetch left is removed |
+| `install` | From an install directory that is not there, with the tool on the cluster: the run builds the tool's Python environment in a folder of the owner's alone, and its cases run in it on compute nodes |
 | `missing-token` | No tool and no token: the run stops in `fetch_tool` with a message that names the variable, and fetches nothing |
 
 `missing-token` has not been run yet: it needs an account that has no `RATINGS_TOOL_TOKEN`.
-No test here runs a game day to the end of its 15-minute intervals: that is a long run.
+
+The cancel tests look for left processes on the login node only: a compute node's processes
+end with their scheduler job, and nothing here looks at the node itself.
+
+Never run: a game day to the end of its 15-minute intervals (a long run); the form's
+default branch as the version to clone; an address typed in the form; a sensitivity file;
+the 3 mile and regional studies and the `one_mile` saved inputs at this commit; a launch
+from the platform's list, where the variables have to be allowed; PBS; an ARM node.
 
 ## Files
 

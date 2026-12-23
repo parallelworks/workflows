@@ -1,5 +1,0 @@
-date,phase,result,cleanup,workflow_tree,submitter_tree,tools_tree,commit,fetched,branch,user,run_slug,duration_s,error
-2026-12-17T23:57:28Z,,pass,ok,,8702bf5,49c8bc3,45cbfe7,45cbfe7,canary,alvaro,promoted-moccasin,22,
-2026-12-18T09:16:00Z,,pass,ok,395c86d,8702bf5,49c8bc3,c106d8f,c106d8f,stadium-traffic,alvaro,discrete-seagull,31,
-2026-12-18T14:26:47Z,,pass,ok,de18104,8702bf5,49c8bc3,7c13342,7c13342,stadium-traffic,alvaro,stable-mustang,22,
-2026-12-18T14:47:01Z,,pass,ok,e0369f1,8702bf5,49c8bc3,3f9067c,3f9067c,stadium-traffic,alvaro,romantic-hagfish,22,

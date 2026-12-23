@@ -1,3 +1,0 @@
-Run square-mako: completed (14m41s)
-
-No failed jobs or steps.

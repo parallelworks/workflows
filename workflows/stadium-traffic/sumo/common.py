@@ -3,6 +3,12 @@ import json, math, os, sys
 
 APP = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(APP, "config.json")))
+# the game day is common to every tool of this folder: where the site is, the games, how long one
+# lasts, the uncertain assumptions and the public report's schedule
+GAME = json.load(open(os.path.join(APP, os.pardir, "common", "game-day.json")))
+CFG["site"]["center"] = GAME["site"]["center"]
+CFG["simulation"]["game_h"] = GAME["game_h"]
+CFG.update({k: GAME[k] for k in ("scenarios", "parameters", "report")})
 
 
 def data(name):

@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://activate.parallel.works/workflow.schema.json
 #
 # Game-day traffic around the proposed stadium at Arlington Park: a Monte Carlo study with the
-# SUMO simulator on public data. workflows/doe samples the uncertain assumptions (attendance,
+# SUMO simulator on public data. One of the three tools of this folder (README.md: when to use
+# which); its code is in sumo/, the game-day assumptions it shares with the others in common/. workflows/doe samples the uncertain assumptions (attendance,
 # share arriving by car, people per car, arrival and departure times, gate speed, ...); every
 # case simulates the same day twice, without and with a game, before and after it, in each
 # scenario asked for; the results page shows the differences on animated maps, and Design
@@ -74,7 +75,8 @@ jobs:
           repo: https://github.com/parallelworks/workflows.git
           branch: stadium-traffic-second-pass
           sparse_checkout:
-            - workflows/stadium-traffic/app
+            - workflows/stadium-traffic/sumo
+            - workflows/stadium-traffic/common
       - name: Create Inputs
         run: |
           set -e -x
@@ -146,7 +148,7 @@ jobs:
           cat > assumptions.txt <<'PW_ASSUMPTIONS_EOF'
           ${{ inputs.study.assumptions }}
           PW_ASSUMPTIONS_EOF
-          python3 - workflows/stadium-traffic/app/config.json assumptions.txt <<'PW_CHECK_EOF'
+          python3 - workflows/stadium-traffic/common/game-day.json assumptions.txt <<'PW_CHECK_EOF'
           import json, sys
           known = json.load(open(sys.argv[1]))["parameters"]
           for n, line in enumerate(open(sys.argv[2]), 1):
@@ -174,7 +176,7 @@ jobs:
           mkdir -p study/jobs
           cat > inputs.sh <<EOF
           export service_parent_install_dir="${install_dir}"
-          export app_dir="${PWD}/workflows/stadium-traffic/app"
+          export app_dir="${PWD}/workflows/stadium-traffic/sumo"
           export study_dir="${PWD}/study"
           export study_env="${PWD}/env.sh"
           export study_scenarios="${scenarios}"

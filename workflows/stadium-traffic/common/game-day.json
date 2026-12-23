@@ -1,0 +1,141 @@
+{
+ "site": {
+  "center": [
+   42.0935,
+   -88.015
+  ]
+ },
+ "game_h": 3.2,
+ "scenarios": {
+  "monday_night": {
+   "label": "Monday night, 7:15 PM kickoff",
+   "dow": 2,
+   "kickoff": 19.25
+  },
+  "thursday_night": {
+   "label": "Thursday night, 7:15 PM kickoff",
+   "dow": 5,
+   "kickoff": 19.25
+  },
+  "sunday_noon": {
+   "label": "Sunday, noon kickoff",
+   "dow": 1,
+   "kickoff": 12.0
+  },
+  "sunday_late": {
+   "label": "Sunday, 3:25 PM kickoff",
+   "dow": 1,
+   "kickoff": 15.4
+  },
+  "sunday_1pm": {
+   "label": "Sunday, 1:00 PM kickoff (the public report's)",
+   "dow": 1,
+   "kickoff": 13.0
+  },
+  "monday_815": {
+   "label": "Monday night, 8:15 PM kickoff (the public report's)",
+   "dow": 2,
+   "kickoff": 20.25
+  }
+ },
+ "parameters": {
+  "attendance": {
+   "default": 62000,
+   "label": "People attending"
+  },
+  "drive_share": {
+   "default": 0.75,
+   "label": "Share arriving by car, ride-hail included"
+  },
+  "people_per_car": {
+   "default": 2.7,
+   "label": "People per car"
+  },
+  "park_offsite_share": {
+   "default": 0.2,
+   "label": "Share of the cars that park off the site"
+  },
+  "ride_hail_share": {
+   "default": 0.1,
+   "label": "Share of the cars that drop off and leave"
+  },
+  "parking_spaces": {
+   "default": 0,
+   "label": "Parking spaces on the site (0: no limit)"
+  },
+  "arrival_lead_h": {
+   "default": 1.6,
+   "label": "Average arrival, hours before kickoff"
+  },
+  "exit_mean_h": {
+   "default": 0.7,
+   "label": "Average departure, hours after the game"
+  },
+  "gate_rate": {
+   "default": 850,
+   "label": "Cars per hour through one gate lane"
+  },
+  "fan_decay_miles": {
+   "default": 40,
+   "label": "How far fans travel (distance decay, miles)"
+  },
+  "nav_share": {
+   "default": 0.3,
+   "label": "Share of other drivers who reroute"
+  },
+  "background": {
+   "default": 1.0,
+   "label": "Everyday traffic relative to the counts"
+  },
+  "report_timing": {
+   "default": 0,
+   "label": "Arrive and leave on the public report's schedule (1: yes)"
+  }
+ },
+ "report": {
+  "arrival_h_before": [
+   [
+    2.0,
+    1.5,
+    0.2
+   ],
+   [
+    1.5,
+    1.0,
+    0.35
+   ],
+   [
+    1.0,
+    0.5,
+    0.3
+   ],
+   [
+    0.5,
+    0.0,
+    0.15
+   ]
+  ],
+  "departure_h_after": [
+   [
+    0.0,
+    0.25,
+    0.15
+   ],
+   [
+    0.25,
+    0.5,
+    0.25
+   ],
+   [
+    0.5,
+    1.0,
+    0.35
+   ],
+   [
+    1.0,
+    2.0,
+    0.25
+   ]
+  ]
+ }
+}

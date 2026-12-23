@@ -8,7 +8,7 @@ env_file="$1"; out="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 root="${service_parent_install_dir:-${HOME}/pw/software}/stadium-traffic"
 # everything the model is made from: change one file and it is built again
-hash="$(cd "${here}" && cat network.py background.py signals.py simulate.py graph.py common.py config.json requirements.txt data/* | sha1sum | cut -c1-12)"
+hash="$(cd "${here}" && cat network.py background.py signals.py simulate.py graph.py common.py config.json ../common/game-day.json requirements.txt data/* | sha1sum | cut -c1-12)"
 model="${root}/model-${hash}"
 mkdir -p "${root}"
 exec 9> "${root}/model.lock"

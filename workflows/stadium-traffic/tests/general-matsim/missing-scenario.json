@@ -1,0 +1,26 @@
+{
+  "_test": {
+    "timeout_s": 1800,
+    "endpoint": false,
+    "expect": "error",
+    "leftover_patterns": [
+      "pw endpoints",
+      "org.matsim.run",
+      "roads.py"
+    ],
+    "verify": {
+      "no_case_written": "[ ! -e ~/pw/jobs/$RUN_SLUG/study/jobs/case_1.sh ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "scenario": {
+    "folder": "~/pw/no-such-matsim-scenario",
+    "config": "config.xml"
+  },
+  "study": {
+    "n_cases": 2
+  },
+  "cluster": {
+    "scheduler": false
+  }
+}

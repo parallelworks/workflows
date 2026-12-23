@@ -1,0 +1,31 @@
+{
+  "_test": {
+    "timeout_s": 2400,
+    "endpoint": false,
+    "scheduler": true,
+    "leftover_patterns": [
+      "pw endpoints",
+      "org.matsim.run",
+      "roads.py"
+    ],
+    "cancel_when": "squeue -h -u $USER -t R | grep -q . && ls -d ~/pw/jobs/$RUN_SLUG/study/cases/case_1/output/ITERS/it.20 >/dev/null 2>&1"
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "scenario": {
+    "config": "config.xml",
+    "iterations": 100000
+  },
+  "study": {
+    "n_cases": 2,
+    "seed": 4711
+  },
+  "cluster": {
+    "scheduler": true,
+    "cores_per_case": 2,
+    "memory_gb": 4,
+    "slurm": {
+      "is_enabled": true,
+      "time": "00:30:00"
+    }
+  }
+}

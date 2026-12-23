@@ -1,0 +1,37 @@
+{
+  "_test": {
+    "timeout_s": 2400,
+    "endpoint": false,
+    "scheduler": true,
+    "leftover_patterns": [
+      "pw endpoints",
+      "org.matsim.run",
+      "roads.py"
+    ],
+    "verify": {
+      "both_cases_have_their_roads": "d=~/pw/jobs/$RUN_SLUG/study; for c in 1 2; do [ $(wc -l < $d/cases/case_$c/roads.csv) -gt 1 ] && [ -s $d/cases/case_$c/case.json ] || exit 1; done",
+      "the_study_table": "d=~/pw/jobs/$RUN_SLUG/study; [ \"$(tail -n +2 $d/results/roads.csv | cut -d, -f1,2 | sort -u | tr '\\n' ' ')\" = '1,4711 2,4712 ' ] && [ $(wc -l < $d/results/cases.csv) -eq 3 ] && head -n 1 $d/results/roads.csv | grep -q 'vehicles,travel_time_s'",
+      "scenario_only_read": "s=~/pw/software/matsim/2026.0/matsim-2026.0/examples/equil; [ ! -e $s/case-config.xml ] && [ ! -e $s/output ] && grep -q 'randomSeed\" value=\"4712\"' ~/pw/jobs/$RUN_SLUG/study/cases/case_2/scenario/case-config.xml",
+      "each_case_a_job_on_a_compute_node": "h=$(hostname); [ $(tail -n +2 ~/pw/jobs/$RUN_SLUG/study/results/cases.csv | cut -d, -f4 | grep -vcx \"$h\") -eq 2 ] && [ $(ls ~/pw/jobs/$RUN_SLUG/subworkflows/cases-*/step_0/run.*.out | wc -l) -eq 2 ]",
+      "iterations_from_the_form": "ls -d ~/pw/jobs/$RUN_SLUG/study/cases/case_1/output/ITERS/it.5 >/dev/null && [ ! -e ~/pw/jobs/$RUN_SLUG/study/cases/case_1/output/ITERS/it.6 ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "scenario": {
+    "config": "config.xml",
+    "iterations": 5
+  },
+  "study": {
+    "n_cases": 2,
+    "seed": 4711
+  },
+  "cluster": {
+    "scheduler": true,
+    "cores_per_case": 2,
+    "memory_gb": 4,
+    "slurm": {
+      "is_enabled": true,
+      "time": "00:30:00"
+    }
+  }
+}

@@ -1,0 +1,341 @@
+# yaml-language-server: $schema=https://activate.parallel.works/workflow.schema.json
+#
+# A MATSim scenario run as a study of cases: the agent-based simulator for regional traffic.
+# One of the three tools of this folder (README.md: when to use which); its code is in matsim/.
+# The scenario is a folder on the cluster with a MATSim config and the files it names; a case
+# runs it once with its own random seed, as one job, and leaves volumes and travel times per
+# road and hour. Nothing here is about the stadium yet: the scenario decides what is simulated.
+#
+#  preprocessing   installs a pinned Java and a pinned MATSim (once per cluster), checks the
+#                  scenario, writes the case scripts
+#  cases           matrix: one job per case
+#  results         if: always() - the tables, from the cases that finished
+permissions:
+  - '*'
+
+# Saved inputs, offered under "Load saved inputs" on the Execute page. None pins a resource.
+configurations:
+  # the equil sample that comes with MATSim, 2 cases on the login node: about a minute
+  quick_look:
+    inputs:
+      scenario:
+        config: config.xml
+      study:
+        n_cases: 2
+      cluster:
+        scheduler: false
+
+jobs:
+  preprocessing:
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Checkout the MATSim App
+        uses: parallelworks/checkout
+        with:
+          repo: https://github.com/parallelworks/workflows.git
+          branch: stadium-traffic-second-pass
+          sparse_checkout:
+            - workflows/stadium-traffic/matsim
+      - name: Create Inputs
+        run: |
+          set -e -x
+          checks=("Number of cases=${{ inputs.study.n_cases }}" "Random seed=${{ inputs.study.seed }}" "Cores per case=${{ inputs.cluster.cores_per_case }}" "Memory per case=${{ inputs.cluster.memory_gb }}")
+          if [ "${{ inputs.cluster.scheduler }}" != "true" ]; then checks+=("Cases at a time=${{ inputs.cluster.max_parallel }}"); fi
+          for v in "${checks[@]}"; do
+            if ! [[ "${v#*=}" =~ ^[0-9]+$ ]] || [ "${v#*=}" -lt 1 ]; then
+              echo "::error::${v%%=*} must be a positive whole number, got '${v#*=}'"; exit 1
+            fi
+          done
+          iterations="${{ inputs.scenario.iterations }}"
+          case "${iterations}" in undefined) iterations="" ;; esac
+          if [ -n "${iterations}" ] && ! [[ "${iterations}" =~ ^[0-9]+$ ]]; then
+            echo "::error::Iterations must be a whole number or empty, got '${iterations}'"; exit 1
+          fi
+          # a path typed with ~ arrives as typed, and inputs.sh would keep the ~ literal
+          expand() {
+            case "$1" in
+              undefined) echo "" ;;
+              "~") echo "${HOME}" ;;
+              "~/"*) echo "${HOME}/${1#\~/}" ;;
+              *) echo "$1" ;;
+            esac
+          }
+          scenario_dir="$(expand "${{ inputs.scenario.folder }}")"
+          install_dir="$(expand "${{ inputs.software.install_dir }}")"
+          for v in "Scenario folder=${scenario_dir}" "Install directory=${install_dir}"; do
+            path="${v#*=}"
+            if [ -n "${path}" ] && [ "${path#/}" = "${path}" ]; then
+              echo "::error::${v%%=*} must be an absolute path or start with ~/, got '${path}'"; exit 1
+            fi
+          done
+          scenario_config="${{ inputs.scenario.config }}"
+          case "${scenario_config}" in
+            ""|undefined|*/*) echo "::error::Config file must be the name of a file in the scenario folder, got '${scenario_config}'"; exit 1 ;;
+          esac
+          mkdir -p study/jobs
+          cat > inputs.sh <<EOF
+          export service_parent_install_dir="${install_dir}"
+          export app_dir="${PWD}/workflows/stadium-traffic/matsim"
+          export study_dir="${PWD}/study"
+          export study_env="${PWD}/env.sh"
+          export scenario_dir="${scenario_dir}"
+          export scenario_config="${scenario_config}"
+          export study_iterations="${iterations}"
+          export study_seed="${{ inputs.study.seed }}"
+          export study_cores="${{ inputs.cluster.cores_per_case }}"
+          export study_memory_gb="${{ inputs.cluster.memory_gb }}"
+          EOF
+          sed -i '/=""$/d; /="undefined"$/d' inputs.sh
+          cat inputs.sh
+      - name: Install Java and MATSim
+        run: |
+          set -e -o pipefail -x
+          source inputs.sh
+          bash "${app_dir}/install.sh" "${study_env}"
+      # the scenario and its config are read before a node is asked for
+      - name: Check the Scenario and Write the Case Scripts
+        run: |
+          set -e -o pipefail -x
+          source inputs.sh; source "${study_env}"
+          if [ -z "${scenario_dir}" ]; then
+            scenario_dir="${MATSIM_HOME}/examples/equil"
+            echo "export scenario_dir=\"${scenario_dir}\"" >> inputs.sh
+            echo "::notice::no scenario folder given: running the equil sample that comes with MATSim, ${scenario_dir}"
+          fi
+          if [ ! -d "${scenario_dir}" ]; then
+            echo "::error::the scenario folder ${scenario_dir} is not on this cluster"; exit 1
+          fi
+          rm -rf study/check
+          python3 "${app_dir}/case_config.py" --scenario "${scenario_dir}" --config "${scenario_config}" \
+            --case-dir study/check --seed "${study_seed}" --threads "${study_cores}" ${study_iterations:+--iterations "${study_iterations}"}
+          rm -rf study/check
+          n=${{ inputs.study.n_cases }}
+          for c in $(seq "${n}"); do
+            rm -f "study/jobs/case_${c}.exit"
+            { cat inputs.sh; echo "case=${c}"; cat "${app_dir}/case.sh"; } > "study/jobs/case_${c}.sh"
+          done
+          if [ "${{ inputs.cluster.scheduler }}" = "true" ]; then
+            echo "::notice::${n} cases of ${scenario_dir}/${scenario_config}, all submitted at once: each one scheduler job of ${study_cores} cores and ${study_memory_gb} GB of Java heap"
+          else
+            echo "::notice::${n} cases of ${scenario_dir}/${scenario_config} on the login node, ${{ inputs.cluster.max_parallel }} at a time: each on ${study_cores} cores with ${study_memory_gb} GB of Java heap"
+          fi
+
+  # one slot per case: with the scheduler all of them at once, on the login node Cases at a time
+  cases:
+    needs: [preprocessing]
+    strategy:
+      fail-fast: false
+      max-parallel: "${{ inputs.cluster.scheduler == true ? inputs.study.n_cases : inputs.cluster.max_parallel }}"
+      matrix:
+        job_id: ${{ 1 range inputs.study.n_cases + 1 }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Run the Case
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/script_submitter/v3.6/general.yaml
+          resource: ${{ inputs.resource }}
+          shebang: '#!/bin/bash'
+          use_existing_script: true
+          script_path: ${PW_PARENT_JOB_DIR}/study/jobs/case_${{ matrix.job_id }}.sh
+          define_cleanup_script: false
+          scheduler: ${{ inputs.cluster.scheduler }}
+          use_scheduler_agent: false
+          submit_and_exit: false
+          slurm:
+            is_enabled: ${{ inputs.cluster.slurm.is_enabled }}
+            partition: ${{ inputs.cluster.slurm.partition }}
+            time: ${{ inputs.cluster.slurm.time }}
+            scheduler_directives: |
+              #SBATCH --nodes=1
+              #SBATCH --ntasks=1
+              #SBATCH --cpus-per-task=${{ inputs.cluster.cores_per_case }}
+              ${{ inputs.cluster.slurm.scheduler_directives }}
+          pbs:
+            is_enabled: ${{ inputs.cluster.pbs.is_enabled }}
+            scheduler_directives: |
+              #PBS -l select=1:ncpus=${{ inputs.cluster.cores_per_case }}
+              ${{ inputs.cluster.pbs.scheduler_directives }}
+      # the submitter never forwards the script's exit status
+      - name: Check the Case
+        run: |
+          f="${PW_PARENT_JOB_DIR%/}/study/jobs/case_${{ matrix.job_id }}.exit"
+          if [ ! -f "${f}" ]; then
+            echo "::error::case ${{ matrix.job_id }} did not run to its end (killed, walltime, lost node)"
+            exit 1
+          fi
+          if [ "$(cat "${f}")" != 0 ]; then
+            echo "::error::case ${{ matrix.job_id }} exited with status $(cat "${f}"): read its log and study/cases/case_${{ matrix.job_id }}/matsim.log"
+            exit 1
+          fi
+
+  # fixed paths, not outputs: a canceled job publishes none
+  results:
+    needs: [preprocessing, cases]
+    if: ${{ always() }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Collect the Results
+        run: |
+          set -e -o pipefail -x
+          cd "${PW_PARENT_JOB_DIR}"
+          if [ ! -f study/jobs/case_1.sh ]; then
+            echo "::error::the study was never set up: read the preprocessing log"
+            exit 1
+          fi
+          source inputs.sh
+          said="$(python3 "${app_dir}/collect.py" --study "${study_dir}" --expected "${{ inputs.study.n_cases }}")"
+          echo "::notice::${said}; volumes and travel times per road and hour are in ${study_dir}/results/roads.csv, one line per case in cases.csv"
+          echo "RESULTS=${study_dir}/results" | tee -a $OUTPUTS
+
+'on':
+  execute:
+    inputs:
+      resource:
+        type: compute-clusters
+        label: Compute resource
+        include-workspace: false
+        description: Needs internet on the login node for the first run, which installs Java and MATSim (about 320 MB).
+      scenario:
+        type: group
+        label: Scenario
+        items:
+          folder:
+            type: string
+            label: Scenario folder
+            description: A folder on the cluster with a MATSim config file and the files it names. Empty runs the equil sample that comes with MATSim.
+            optional: true
+            tooltip: |
+              The folder is only read. Each case works in a folder of its own, with links to
+              the scenario's files, so the files a config names must be inside the scenario
+              folder or be given as absolute paths.
+          config:
+            type: string
+            label: Config file
+            description: Its name inside the scenario folder.
+            default: config.xml
+          iterations:
+            type: number
+            label: Iterations
+            description: The last iteration to run. Empty keeps the config's own.
+            optional: true
+            min: 0
+            step: 1
+      study:
+        type: group
+        label: Cases
+        items:
+          n_cases:
+            type: number
+            label: Number of cases
+            description: Each case runs the scenario once with its own random seed, as one job.
+            default: 2
+            min: 1
+            max: 256
+            step: 1
+          seed:
+            type: number
+            label: Random seed
+            description: Case 1 takes this seed, case 2 the next one, and so on.
+            default: 4711
+            min: 1
+            step: 1
+      cluster:
+        type: group
+        label: Compute cluster settings
+        items:
+          scheduler:
+            type: boolean
+            label: Submit cases to the scheduler
+            description: All cases are submitted at once, each as one SLURM or PBS job. Otherwise they run on the login node.
+            default: false
+            hidden: ${{ inputs.resource.schedulerType == '' }}
+            ignore: ${{ .hidden }}
+          cores_per_case:
+            type: number
+            label: Cores per case
+            description: The threads MATSim uses for a case.
+            default: 2
+            min: 1
+            max: 256
+            step: 1
+          memory_gb:
+            type: number
+            label: Memory per case
+            description: Java heap in GB. A regional scenario needs far more than the sample.
+            default: 4
+            min: 1
+            max: 2048
+            step: 1
+            tooltip: |
+              The workflow passes it to Java as -Xmx. It does not ask the scheduler for memory:
+              add a directive for that when the cluster does not give a job its node's share.
+          max_parallel:
+            type: number
+            label: Cases at a time
+            description: Keep it times Cores per case within the login node's cores.
+            default: 2
+            min: 1
+            max: 256
+            step: 1
+            hidden: ${{ inputs.cluster.scheduler == true }}
+            ignore: ${{ .hidden }}
+          slurm:
+            type: group
+            label: SLURM directives
+            hidden: ${{ inputs.resource.schedulerType != 'slurm' || inputs.cluster.scheduler == false }}
+            ignore: ${{ inputs.resource.schedulerType != 'slurm' || inputs.cluster.scheduler == false }}
+            items:
+              is_enabled:
+                type: boolean
+                hidden: true
+                default: true
+                label: Is SLURM enabled? Yes, unless the slurm section is hidden and ignored
+              partition:
+                type: slurm-partitions
+                label: SLURM partition
+                optional: true
+                resource: ${{ inputs.resource }}
+              time:
+                type: string
+                label: Walltime per case
+                description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
+                default: '01:00:00'
+              scheduler_directives:
+                type: editor
+                label: Scheduler directives
+                optional: true
+                tooltip: |
+                  Extra SLURM directives, one per line, using the #SBATCH prefix. The workflow
+                  already sets --nodes=1, --ntasks=1 and --cpus-per-task to Cores per case.
+          pbs:
+            type: group
+            label: PBS directives
+            hidden: ${{ inputs.resource.schedulerType != 'pbs' || inputs.cluster.scheduler == false }}
+            ignore: ${{ inputs.resource.schedulerType != 'pbs' || inputs.cluster.scheduler == false }}
+            items:
+              is_enabled:
+                type: boolean
+                hidden: true
+                default: true
+                label: Is PBS enabled? Yes, unless the pbs section is hidden and ignored
+              scheduler_directives:
+                type: editor
+                label: Scheduler directives
+                optional: true
+                tooltip: |
+                  Extra PBS directives, one per line, using the #PBS prefix. The workflow already
+                  sets -l select=1:ncpus= to Cores per case.
+      software:
+        type: group
+        label: Software
+        collapsed: true
+        items:
+          install_dir:
+            type: string
+            label: Install directory
+            description: Empty uses ~/pw/software; Java and MATSim are kept and reused there, under matsim/<version>.
+            optional: true

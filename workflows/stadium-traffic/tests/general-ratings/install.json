@@ -1,0 +1,38 @@
+{
+  "_test": {
+    "timeout_s": 2400,
+    "endpoint": false,
+    "leftover_patterns": [
+      "pw endpoints",
+      "ratings.py",
+      "fetch-tool.sh"
+    ],
+    "setup": "rm -rf ~/pw/software/ratings-install-test; if [ -f ~/pw/software/Traffic-Study/trafficstudy/pipeline.py ]; then touch ~/pw/software/.ratings-tool-was-there; else rm -f ~/pw/software/.ratings-tool-was-there; fi",
+    "verify": {
+      "environment_built_by_this_run": "r=~/pw/software/ratings-install-test/stadium-ratings; v=$(ls -d $r/venv-* | head -n 1); [ -f $v/.complete ] && [ $v/.complete -nt ~/pw/jobs/$RUN_SLUG/tool.sh ] && [ -x $v/bin/python ] && [ -z \"$(ls -d $r/build.* $r/uv-cache 2>/dev/null)\" ]",
+      "owner_only": "[ \"$(stat -c %a ~/pw/software/ratings-install-test/stadium-ratings)\" = 700 ]",
+      "cases_ran_in_it": "d=~/pw/jobs/$RUN_SLUG; grep -q 'ratings-install-test/stadium-ratings/venv-' $d/env.sh && n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))[\"units\"]))' $d/study/plan.json) && [ \"$n\" -ge 1 ] && [ $(ls $d/study/cases/case_*.json | wc -l) -eq \"$n\" ] && [ -s $d/study/site/tables/runs.csv ]",
+      "tool_directory_untouched": "m=~/pw/software/.ratings-tool-was-there; [ ! -e $m ] || [ -z \"$(find ~/pw/software/Traffic-Study -newer $m \\( -type f -o -type d \\) | head -n 1)\" ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scale": "1mi",
+    "scenarios": "today",
+    "cases": "center",
+    "variant": "none"
+  },
+  "page": {
+    "serve": false,
+    "explorer": false
+  },
+  "cluster": {
+    "scheduler": false,
+    "max_parallel": 2,
+    "cores_per_case": 4
+  },
+  "software": {
+    "tool_ref": "b714611",
+    "install_dir": "~/pw/software/ratings-install-test"
+  }
+}

@@ -90,6 +90,7 @@ Recorded in `tests/general-matsim/`, one CSV row per launch, on the `equil` samp
 | `slurm-sample` | 2 cases, each a scheduler job on a compute node, with the form's iterations and their own seeds |
 | `slurm-cancel` | A run canceled while MATSim iterates leaves no scheduler job and no process |
 | `missing-scenario` | A scenario folder that is not there stops the run before any case is written |
+| `install` | From an install directory that is not there: the run downloads and checks the pinned Java and MATSim, and its cases run from that install |
 
 ## Files
 

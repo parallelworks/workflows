@@ -174,6 +174,7 @@ carries how long a run of the tool took, and a failure log can carry lines of it
 | `login-game-hours` | A Sunday game without the 15-minute intervals, on the login node |
 | `slurm-cancel` | A run canceled while a game day's intervals are being solved leaves no job, process or endpoint |
 | `clone` | From a folder that is not there: the tool is cloned at the pinned commit, only the tool and its studies in a folder of the owner's alone; no string shaped like a GitHub token is in the run's directory or the clone, the repository's address is in no file of the run's directory, and the cases run from the clone |
+| `install` | From an install directory that is not there, with the tool on the cluster: the run builds the tool's Python environment in a folder of the owner's alone, and its cases run in it |
 | `missing-token` | No tool and no token: the run stops in `fetch_tool` with a message that names the variable, and fetches nothing |
 
 `missing-token` has not been run yet: it needs an account that has no `RATINGS_TOOL_TOKEN`.

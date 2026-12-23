@@ -1,0 +1,21 @@
+{
+  "_test": {
+    "timeout_s": 1800,
+    "endpoint": false,
+    "leftover_patterns": [
+      "pw endpoints",
+      "org.matsim.run",
+      "roads.py"
+    ],
+    "saved_inputs": "quick_look",
+    "setup": "rm -rf ~/pw/software/matsim-install-test",
+    "verify": {
+      "installed_by_this_run": "r=~/pw/software/matsim-install-test/matsim/2026.0; [ $r/.complete -nt ~/pw/jobs/$RUN_SLUG/workflows ] && $r/jre/bin/java -version 2>&1 | grep -q '25.0.5.1' && [ -f $r/matsim-2026.0/matsim-2026.0.jar ] && [ -z \"$(ls -d $r/download.* 2>/dev/null)\" ]",
+      "cases_ran_from_it": "d=~/pw/jobs/$RUN_SLUG; grep -q 'matsim-install-test/matsim/2026.0/jre' $d/env.sh && for c in 1 2; do [ $(wc -l < $d/study/cases/case_$c/roads.csv) -gt 1 ] || exit 1; done; [ $(wc -l < $d/study/results/cases.csv) -eq 3 ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "software": {
+    "install_dir": "~/pw/software/matsim-install-test"
+  }
+}

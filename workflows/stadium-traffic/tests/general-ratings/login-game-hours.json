@@ -1,0 +1,31 @@
+{
+  "_test": {
+    "timeout_s": 5400,
+    "leftover_patterns": [
+      "pw endpoints",
+      "ratings.py",
+      "fetch-tool.sh"
+    ],
+    "verify": {
+      "every_case_finished": "d=~/pw/jobs/$RUN_SLUG/study; n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))[\"units\"]))' $d/plan.json); [ \"$n\" -ge 1 ] && [ $(ls $d/cases/case_*.json | wc -l) -eq \"$n\" ]",
+      "game_hours_in_the_tables": "d=~/pw/jobs/$RUN_SLUG/study; t=$d/site/tables; [ -s $t/report.docx ] && [ -s $t/run.json ] && [ $(tail -n +2 $t/runs.csv | wc -l) -eq $(python3 -c 'import json,sys; print(sum(len(u[\"hours\"]) for u in json.load(open(sys.argv[1]))[\"units\"]))' $d/plan.json) ] && [ $(grep -c '^build_sunday,high_transit' $t/trips.csv) -ge 1 ] && [ ! -e $t/interval_summary.csv ]",
+      "site_traffic_on_the_page": "grep -q '\"build_sunday.high_transit\"' ~/pw/jobs/$RUN_SLUG/study/site/study.json && [ -s ~/pw/jobs/$RUN_SLUG/study/site/data/build_sunday.high_transit.json ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scale": "1mi",
+    "scenarios": "sunday",
+    "cases": "high_transit",
+    "variant": "none",
+    "intervals": false
+  },
+  "cluster": {
+    "scheduler": false,
+    "max_parallel": 3,
+    "cores_per_case": 4
+  },
+  "software": {
+    "tool_ref": "b714611"
+  }
+}

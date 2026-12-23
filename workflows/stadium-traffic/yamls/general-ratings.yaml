@@ -1,0 +1,657 @@
+# yaml-language-server: $schema=https://activate.parallel.works/workflow.schema.json
+#
+# Intersection and ramp ratings around the proposed stadium at Arlington Park, with the
+# traffic-study tool (Highway Capacity Manual formulas). One of the three tools of this folder
+# (README.md: when to use which); its code is in ratings/. The tool solves a study in one
+# process; here a case is one scenario with one demand case, every case is its own job, and the
+# tool's own code assembles its tables and its report from them.
+#
+# The tool and its studies are private and are not in this repository: only this wrapper is. A run
+# reads them from a folder on the cluster (Traffic-Study directory). When the folder is missing,
+# the run clones them into it from the tool's own repository, with the launching user's token.
+#
+#  find_tool       checks this wrapper out and looks for the tool's folder
+#  fetch_tool      only when the folder is missing: a partial, sparse clone of the tool and its
+#                  studies. The one job that is handed the token and the repository's address
+#  preprocessing   builds the tool's Python environment (once per version of the tool), copies the
+#                  study, checks it and lists the cases, starts Design Explorer
+#  cases           matrix: one job per case, its hours and 15-minute intervals on a few cores
+#  results         if: always() - the tool's tables and report from the cases, and the page's files
+#  page            the page as an endpoint, unless the run was canceled; a cancel also removes
+#                  Design Explorer
+permissions:
+  - '*'
+
+# The tool's repository is private. Its address and the token that reads it come from the launching
+# user's account variables (Account -> Variables), not from this file: a secret variable renders
+# empty in ${{ var.NAME }} unless it is declared here
+needs:
+  userVariables:
+    RATINGS_TOOL_TOKEN:
+      hint: A token that can read the private traffic-study repository. Used only when the tool is not on the cluster yet, to clone it
+    RATINGS_TOOL_REPO:
+      hint: The https address of the private traffic-study repository, without a token in it. Used when the form's Tool repository is empty
+
+# Saved inputs, offered under "Load saved inputs" on the Execute page. None pins a resource.
+configurations:
+  # today's roads with no game, every demand case, on the login node: the quickest look
+  quick_look:
+    inputs:
+      study:
+        scale: 1mi
+        scenarios: today
+        cases: all
+        variant: none
+      cluster:
+        scheduler: false
+  # the whole 1 mile study, every case at once: the longest is a game day's 15-minute intervals
+  one_mile:
+    inputs:
+      study:
+        scale: 1mi
+        scenarios: all
+        cases: all
+        variant: none
+      cluster:
+        scheduler: true
+        slurm:
+          is_enabled: true
+          time: '2-00:00:00'
+
+jobs:
+  find_tool:
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Checkout the Stadium Ratings App
+        uses: parallelworks/checkout
+        with:
+          repo: https://github.com/parallelworks/workflows.git
+          branch: stadium-traffic-second-pass
+          sparse_checkout:
+            - workflows/stadium-traffic/ratings
+      # tool.sh is what the next two jobs read: where the tool is or goes, and which version of it.
+      # The repository's address is not handled here: only fetch_tool sees it
+      - name: Find the Tool
+        run: |
+          set -e -x
+          expand() {
+            case "$1" in
+              undefined) echo "" ;;
+              "~") echo "${HOME}" ;;
+              "~/"*) echo "${HOME}/${1#\~/}" ;;
+              *) echo "$1" ;;
+            esac
+          }
+          tool_dir="$(expand "${{ inputs.software.tool_dir }}")"
+          install_dir="$(expand "${{ inputs.software.install_dir }}")"
+          for v in "Traffic-Study directory=${tool_dir}" "Install directory=${install_dir}"; do
+            path="${v#*=}"
+            if [ -n "${path}" ] && [ "${path#/}" = "${path}" ]; then
+              echo "::error::${v%%=*} must be an absolute path or start with ~/, got '${path}'"; exit 1
+            fi
+          done
+          if [ -z "${tool_dir}" ]; then
+            echo "::error::Traffic-Study directory is empty: it is where the tool is on the cluster, or where it is fetched to"; exit 1
+          fi
+          tool_ref="${{ inputs.software.tool_ref }}"
+          if ! [[ "${tool_ref}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+            echo "::error::Branch or commit of the tool must be a branch name or a commit, got '${tool_ref}'"; exit 1
+          fi
+          {
+            printf 'export tool_dir=%q\n' "${tool_dir}"
+            printf 'export tool_ref=%q\n' "${tool_ref}"
+            printf 'export install_dir=%q\n' "${install_dir}"
+          } > tool.sh
+          if [ -f "${tool_dir}/trafficstudy/pipeline.py" ]; then
+            echo "::notice::the traffic-study tool is in ${tool_dir}: it is used as it is, and nothing is fetched"
+            echo "TOOL=present" | tee -a $OUTPUTS
+          else
+            echo "::notice::the traffic-study tool is not in ${tool_dir}: the next job fetches it"
+            echo "TOOL=absent" | tee -a $OUTPUTS
+          fi
+
+  # Skipped when the tool is on the cluster, so the token is handed to no step of an ordinary run.
+  # The platform passes a step its environment at the top of the step's own script file, which it
+  # removes when the step ends: the step removes that file first thing, and runs without set -x.
+  # The address comes the same way, so that no log and no file of the run's directory holds it
+  fetch_tool:
+    needs: [find_tool]
+    if: ${{ needs.find_tool.outputs.TOOL == 'absent' }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Fetch the Tool
+        env:
+          RATINGS_TOOL_TOKEN: ${{ var.RATINGS_TOOL_TOKEN }}
+          RATINGS_TOOL_REPO: ${{ var.RATINGS_TOOL_REPO }}
+          RATINGS_TOOL_REPO_FIELD: ${{ inputs.software.tool_repo }}
+        run: |
+          case "$0" in /*) rm -f -- "$0" ;; esac
+          set -e
+          cd "${PW_PARENT_JOB_DIR}"
+          source tool.sh
+          bash workflows/stadium-traffic/ratings/fetch-tool.sh
+
+  preprocessing:
+    needs: [find_tool, fetch_tool]
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      # umask 077 here and below: the study's copy, its solved hours and the tool's tables are
+      # written readable by their owner only
+      - name: Create Inputs
+        run: |
+          set -e -x
+          umask 077
+          cd "${PW_PARENT_JOB_DIR}"
+          source tool.sh
+          if [ ! -f "${tool_dir}/trafficstudy/pipeline.py" ]; then
+            echo "::error::the traffic-study tool is not in '${tool_dir}' and was not fetched: read the log of the fetch_tool job"
+            exit 1
+          fi
+          checks=("Cores per case=${{ inputs.cluster.cores_per_case }}" "Most cases=${{ inputs.study.max_cases }}")
+          if [ "${{ inputs.cluster.scheduler }}" != "true" ]; then checks+=("Cases at a time=${{ inputs.cluster.max_parallel }}"); fi
+          for v in "${checks[@]}"; do
+            if ! [[ "${v#*=}" =~ ^[0-9]+$ ]] || [ "${v#*=}" -lt 1 ]; then
+              echo "::error::${v%%=*} must be a positive whole number, got '${v#*=}'"; exit 1
+            fi
+          done
+          app_dir="${PWD}/workflows/stadium-traffic/ratings"
+          folder="$(python3 - "${app_dir}/config.json" "${{ inputs.study.scale }}" <<'PW_STUDY_EOF'
+          import json, sys
+          studies = json.load(open(sys.argv[1]))["studies"]
+          if sys.argv[2] not in studies:
+              sys.exit(f"::error::unknown study area '{sys.argv[2]}'; there are {', '.join(studies)}")
+          print(studies[sys.argv[2]]["folder"])
+          PW_STUDY_EOF
+          )"
+          if [ ! -f "${tool_dir}/${folder}/study.yaml" ]; then
+            echo "::error::no study in '${tool_dir}/${folder}': the Traffic-Study directory has the tool but not this study's folder"
+            exit 1
+          fi
+          cores=${{ inputs.cluster.cores_per_case }}
+          node=""
+          if [ "${{ inputs.cluster.scheduler }}" = "true" ]; then
+            partition="${{ inputs.cluster.slurm.partition }}"
+            case "${partition}" in undefined) partition="" ;; esac
+            if [ "${{ inputs.resource.schedulerType }}" = "slurm" ] && command -v sinfo >/dev/null 2>&1; then
+              node=$(sinfo -h -N -o %c ${partition:+-p "${partition}"} | sort -n | head -n 1)
+            fi
+          else
+            node=$(lscpu -p=socket,core 2>/dev/null | grep -v '^#' | sort -u | wc -l | tr -d ' ')
+          fi
+          [[ "${node}" =~ ^[0-9]+$ ]] && [ "${node}" -gt 0 ] || node=""
+          if [ -n "${node}" ] && [ "${cores}" -gt "${node}" ]; then
+            echo "::warning::Cores per case is ${cores}, but a node has ${node}: each case gets ${node}"; cores=${node}
+          fi
+          if [ "${{ inputs.cluster.scheduler }}" != "true" ] && [ -n "${node}" ] && [ $(( ${{ inputs.cluster.max_parallel }} * cores )) -gt "${node}" ]; then
+            echo "::warning::${{ inputs.cluster.max_parallel }} cases at a time x ${cores} cores each exceed the login node's ${node} cores: every case will run slower. Lower Cases at a time, or submit the cases to the scheduler"
+          fi
+          echo "CORES=${cores}" | tee -a $OUTPUTS
+          mkdir -p study/jobs
+          cat > inputs.sh <<EOF
+          export service_parent_install_dir="${install_dir}"
+          export app_dir="${app_dir}"
+          export tool_dir="${tool_dir}"
+          export study_dir="${PWD}/study"
+          export study_env="${PWD}/env.sh"
+          export study_source="${tool_dir}/${folder}"
+          export study_scenarios="${{ inputs.study.scenarios }}"
+          export study_cases="${{ inputs.study.cases }}"
+          export study_variant="${{ inputs.study.variant }}"
+          export study_intervals="$([ "${{ inputs.study.intervals }}" = "false" ] && echo no || echo yes)"
+          export study_cores="${cores}"
+          EOF
+          sed -i '/=""$/d; /="undefined"$/d' inputs.sh
+          cat inputs.sh
+      - name: Install the Tool's Python Environment
+        run: |
+          set -e -o pipefail -x
+          cd "${PW_PARENT_JOB_DIR}"
+          source inputs.sh
+          bash "${app_dir}/install.sh" "${tool_dir}" "${study_env}"
+      # the study is checked as the tool's own run checks it, before a node is asked for
+      - name: Check the Study and Write the Case Scripts
+        run: |
+          set -e -o pipefail -x
+          umask 077
+          cd "${PW_PARENT_JOB_DIR}"
+          source inputs.sh; source "${study_env}"
+          python "${app_dir}/ratings.py" setup --source "${study_source}" --work "${study_dir}" \
+            --variant "${study_variant}" --scenarios "${study_scenarios}" --cases "${study_cases}" \
+            --intervals "${study_intervals}" | tee setup.txt
+          n=$(python -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["units"]))' "${study_dir}/plan.json")
+          # the matrix below was sized at submission from Most cases: it must have room for them
+          if [ "${n}" -gt "${{ inputs.study.max_cases }}" ]; then
+            echo "::error::the study has ${n} cases but the cases matrix has ${{ inputs.study.max_cases }} slots: set the hidden input study.max_cases to at least ${n}"
+            exit 1
+          fi
+          rm -f study/jobs/case_*.exit study/merged.json
+          for c in $(seq "${n}"); do
+            { cat inputs.sh; echo "case=${c}"; cat "${app_dir}/case.sh"; } > "study/jobs/case_${c}.sh"
+          done
+          echo "N_CASES=${n}" >> $OUTPUTS
+          echo "::notice::$(tail -n 1 setup.txt)"
+          if [ "${{ inputs.cluster.scheduler }}" = "true" ]; then
+            echo "::notice::all ${n} cases are submitted at once, each one scheduler job of ${study_cores} cores: $(( n * study_cores )) cores together; with fewer, the rest wait in the queue"
+          else
+            echo "::notice::the cases run on the login node, ${{ inputs.cluster.max_parallel }} at a time, each on ${study_cores} cores"
+          fi
+      # before the work, so the page follows the study: a case shows, with its pictures, as soon
+      # as it has finished. Its own handler removes a server that never answered, and one left
+      # by a canceled run
+      - name: Design Explorer (Serve the Cases)
+        if: ${{ inputs.page.explorer == true }}
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/design-explorer/yamls/general.yaml
+          resource: ${{ inputs.resource }}
+          study:
+            cases_dir: ${PW_PARENT_JOB_DIR}/study/explorer
+            title: Stadium ratings, case by case
+
+  # The guarded matrix: a matrix only expands over values concrete at submission, and the number
+  # of cases is only known once the study is read, so it ranges over Most cases and each slot is
+  # compared with the count preprocessing found. With the scheduler every case is submitted at
+  # once; on the login node Cases at a time.
+  cases:
+    needs: [preprocessing]
+    strategy:
+      fail-fast: false
+      max-parallel: "${{ inputs.cluster.scheduler == true ? inputs.study.max_cases : inputs.cluster.max_parallel }}"
+      matrix:
+        job_id: ${{ 1 range inputs.study.max_cases + 1 }}
+    if: ${{ matrix.job_id <= needs.preprocessing.outputs.N_CASES }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Rate the Case
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/script_submitter/v3.6/general.yaml
+          resource: ${{ inputs.resource }}
+          shebang: '#!/bin/bash'
+          use_existing_script: true
+          script_path: ${PW_PARENT_JOB_DIR}/study/jobs/case_${{ matrix.job_id }}.sh
+          define_cleanup_script: false
+          scheduler: ${{ inputs.cluster.scheduler }}
+          use_scheduler_agent: false
+          submit_and_exit: false
+          slurm:
+            is_enabled: ${{ inputs.cluster.slurm.is_enabled }}
+            partition: ${{ inputs.cluster.slurm.partition }}
+            time: ${{ inputs.cluster.slurm.time }}
+            scheduler_directives: |
+              #SBATCH --nodes=1
+              #SBATCH --ntasks=1
+              #SBATCH --cpus-per-task=${{ needs.preprocessing.outputs.CORES }}
+              ${{ inputs.cluster.slurm.scheduler_directives }}
+          pbs:
+            is_enabled: ${{ inputs.cluster.pbs.is_enabled }}
+            scheduler_directives: |
+              #PBS -l select=1:ncpus=${{ needs.preprocessing.outputs.CORES }}
+              ${{ inputs.cluster.pbs.scheduler_directives }}
+      # the submitter never forwards the script's exit status
+      - name: Check the Case
+        run: |
+          f="${PW_PARENT_JOB_DIR%/}/study/jobs/case_${{ matrix.job_id }}.exit"
+          if [ ! -f "${f}" ]; then
+            echo "::error::case ${{ matrix.job_id }} did not run to its end (killed, walltime, lost node); the hours it solved are kept in study/solves"
+            exit 1
+          fi
+          if [ "$(cat "${f}")" != 0 ]; then
+            echo "::error::case ${{ matrix.job_id }} exited with status $(cat "${f}"): read its log"
+            exit 1
+          fi
+
+  # fixed paths, not outputs: a canceled job publishes none
+  results:
+    needs: [preprocessing, cases]
+    if: ${{ always() }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Assemble the Tool's Tables and the Page
+        run: |
+          set -e -o pipefail -x
+          umask 077
+          cd "${PW_PARENT_JOB_DIR}"
+          if [ ! -f study/plan.json ]; then
+            echo "::error::the study was never set up: read the log of the first job that failed (find_tool, fetch_tool or preprocessing)"
+            exit 1
+          fi
+          source inputs.sh; source "${study_env}"
+          n=$(python -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["units"]))' study/plan.json)
+          done_=$( (ls study/cases/case_*.json 2>/dev/null || true) | wc -l | tr -d ' ')
+          rm -f study/merged.json
+          status=0
+          if [ "${done_}" -ne "${n}" ]; then
+            echo "::warning::$((n - done_)) of ${n} cases did not finish, so the tool cannot assemble its tables: the page shows the cases that did. Read the logs of the cases jobs"
+          elif python "${app_dir}/ratings.py" merge --work "${study_dir}" 2>&1 | tee merge.txt; then
+            echo "::notice::all ${n} cases finished; the tool's tables and its report.docx are in ${study_dir}/site/tables"
+          else
+            status=1
+            echo "::error::every case finished, but the tool could not assemble its tables: $(grep '::error::' merge.txt | tail -n 1 | sed 's/^::error:://')"
+          fi
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          explorer=$(pw endpoints list 2>/dev/null | awk -F'\t' -v n="design-explorer-${PW_RUN_SLUG}" '$1 == n {print $3}' || true)
+          python "${app_dir}/page.py" --work "${study_dir}" --site "${study_dir}/site" --run "${PW_RUN_SLUG}" --explorer "${explorer}"
+          echo "SITE=${study_dir}/site" | tee -a $OUTPUTS
+          exit "${status}"
+
+  # its own job, so a user cancel, which this job sees in its needs, never starts a page; a failed
+  # case still does, over the cases that finished
+  page:
+    needs: [cases, results]
+    if: ${{ !cancelled() && inputs.page.serve == true }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Serve the Results Page
+        run: |
+          set -e -x
+          cd "${PW_PARENT_JOB_DIR}"
+          if [ ! -s study/site/study.json ]; then
+            echo "::error::no results page to serve: the results job wrote none"
+            exit 1
+          fi
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          cat > serve-page.sh <<EOF
+          #!/bin/bash
+          exec pw endpoints serve --name "stadium-ratings-${PW_RUN_SLUG}" "${PWD}/study/site"
+          EOF
+          chmod +x serve-page.sh
+          if command -v setsid >/dev/null 2>&1; then
+            setsid ./serve-page.sh > page.out 2>&1 < /dev/null &
+          else
+            nohup ./serve-page.sh > page.out 2>&1 < /dev/null &
+          fi
+          echo $! > page.pid
+          sleep 8
+          if ! kill -0 "$(cat page.pid)" 2>/dev/null; then
+            echo "::error::the results page did not start"; cat page.out; exit 1
+          fi
+      - name: Wait for the Page
+        uses: github/parallelworks/workflows@canary
+        with:
+          $yaml: workflows/wait_for_endpoint/general.yaml
+          endpoint_name: stadium-ratings-${PW_RUN_SLUG}
+          host: ${{ inputs.resource.ip }}
+          path: /study.json
+          healthy: '2*'
+          budget: 120
+      - name: Publish the Page
+        run: |
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          url=$(pw endpoints list 2>/dev/null | awk -F'\t' -v n="stadium-ratings-${PW_RUN_SLUG}" '$1 == n {print $3}')
+          echo "URL=${url}" | tee -a $OUTPUTS
+          echo "::notice::results page: ${url} - it stays up while the cluster does; remove it with: pw endpoints delete stadium-ratings-${PW_RUN_SLUG}. study/site/stadium-ratings.html is the same page in one file"
+
+  # a canceled run leaves nothing behind, Design Explorer included: its own handler only removes
+  # a server whose endpoint never answered. A run that fails keeps it, over the cases it made
+  stop_explorer_if_canceled:
+    needs: [cases, results]
+    if: ${{ cancelled() }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Stop Design Explorer
+        run: |
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          name="design-explorer-${PW_RUN_SLUG}"
+          if pw endpoints list 2>/dev/null | awk -F'\t' '{print $1}' | grep -qxF "${name}"; then
+            pw endpoints delete "${name}" 2>/dev/null || true
+          fi
+          for pid in $(pgrep -f "[p]w endpoints run --name ${name}( |$)" 2>/dev/null); do
+            kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true
+          done
+
+  stop_page_if_unhealthy:
+    needs: [page]
+    if: ${{ !success() }}
+    ssh:
+      remoteHost: ${{ inputs.resource.ip }}
+    steps:
+      - name: Stop the Page Server
+        run: |
+          command -v pw >/dev/null 2>&1 || export PATH="${PATH}:${HOME}/pw"
+          name="stadium-ratings-${PW_RUN_SLUG}"
+          if pw endpoints list 2>/dev/null | awk -F'\t' '{print $1}' | grep -qxF "${name}"; then
+            pw endpoints delete "${name}" 2>/dev/null || true
+          fi
+          pid=$(cat "${PW_PARENT_JOB_DIR%/}/page.pid" 2>/dev/null || true)
+          if [ -n "${pid}" ]; then kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true; fi
+          # without the pid file, the same server found by its endpoint name
+          for pid in $(pgrep -f "[p]w endpoints serve --name ${name}( |$)" 2>/dev/null); do
+            kill -- "-${pid}" 2>/dev/null || kill "${pid}" 2>/dev/null || true
+          done
+
+'on':
+  execute:
+    inputs:
+      resource:
+        type: compute-clusters
+        label: Compute resource
+        include-workspace: false
+        description: Needs internet on the login node for the first run, which installs the tool's Python packages and, when the traffic-study tool is not on the cluster, clones it.
+      study:
+        type: group
+        label: Study
+        items:
+          scale:
+            type: dropdown
+            label: Study area
+            description: Each area is its own study, with its own street network.
+            default: 1mi
+            options:
+              - label: 1 mile around the site
+                value: 1mi
+              - label: 3 miles around the site
+                value: 3mi
+              - label: The region, 10 miles around
+                value: 10mi
+            tooltip: |
+              Three studies of the same site at growing scales. The larger the area, the longer
+              every case takes.
+          scenarios:
+            type: dropdown
+            label: Scenarios
+            description: A game-day scenario is by far the longest to run; the ones without a game are quick.
+            default: all
+            options:
+              - label: All of the study's scenarios
+                value: all
+              - label: No game (existing and no build)
+                value: today
+              - label: Sunday game, with existing and no build
+                value: sunday
+              - label: Weeknight game, with existing and no build
+                value: weeknight
+              - label: Sunday game and its variations, with existing and no build
+                value: sunday_sensitivity
+            tooltip: |
+              The scenarios without a game are what a game day is compared with. The kickoff
+              times are the public report's.
+          cases:
+            type: dropdown
+            label: Demand cases
+            description: The public report's three cases of how many fans drive; each one multiplies the cases to run.
+            default: all
+            options:
+              - label: All three (high-transit, center, high-drive)
+                value: all
+              - label: Center
+                value: center
+              - label: High-transit
+                value: high_transit
+              - label: High-drive
+                value: high_drive
+          variant:
+            type: dropdown
+            label: Sensitivity file
+            description: Runs the study with one of its sensitivity files in place; the study's own files are not changed.
+            default: none
+            options:
+              - label: None, the study as written
+                value: none
+              - label: link_volumes_peak_direction.csv
+                value: peak_direction
+              - label: gateways_top3_plus25.yaml
+                value: gateways_top3
+              - label: freeway_volumes_interstate_pattern.csv
+                value: interstate_pattern
+            tooltip: |
+              Each is a file in the study's inputs folder. The run's copy of the study takes it
+              in place of the study's own file; the study itself is not changed.
+          intervals:
+            type: boolean
+            label: Run game days in 15-minute intervals
+            description: Solves each game day a second time in 15-minute steps, by far the longest part of a case. Off rates the hours only.
+            default: true
+            tooltip: |
+              With it, a game day is solved a second time in 15-minute steps, each starting from
+              the queues the one before left, which no core can share. Off, a case is as long as
+              its slowest hour when Cores per case gives each busy hour a core, and the run has
+              no interval tables.
+          max_cases:
+            type: number
+            label: Most cases
+            hidden: true
+            default: 32
+            min: 1
+            max: 256
+            step: 1
+      page:
+        type: group
+        label: Results page
+        items:
+          serve:
+            type: boolean
+            label: Serve the results page
+            description: Maps and tables at an endpoint that outlives the run, until it is deleted or the cluster stops.
+            default: true
+          explorer:
+            type: boolean
+            label: Serve Design Explorer
+            description: Every case with its map and its queues, at a second endpoint that fills in as the cases finish and outlives the run.
+            default: true
+            tooltip: |
+              Parallel coordinates over the cases: scenario and demand case (numbered in the
+              study's order), vehicle trips to the site, and what each case found. Remove it with
+              pw endpoints delete design-explorer-<run slug>.
+      cluster:
+        type: group
+        label: Compute cluster settings
+        items:
+          scheduler:
+            type: boolean
+            label: Submit cases to the scheduler
+            description: All cases are submitted at once, each as one SLURM or PBS job. Otherwise they run on the login node.
+            default: false
+            hidden: ${{ inputs.resource.schedulerType == '' }}
+            ignore: ${{ .hidden }}
+            tooltip: |
+              Cases the cluster has no room for wait in the queue and start as cores free up.
+              The first step's log says how many cores all the cases need at once.
+          cores_per_case:
+            type: number
+            label: Cores per case
+            description: With the 15-minute intervals, 2 is enough and more is no faster. Without them, more cores help.
+            default: 2
+            min: 1
+            max: 256
+            step: 1
+            tooltip: |
+              A game-day case solves its 15-minute intervals one after another, each starting
+              from the queues the one before left, so no core can share them: they take one
+              core for the whole case, and its hours are solved meanwhile on the second. With
+              the intervals off, a case is its hours alone, each on a core of its own.
+          max_parallel:
+            type: number
+            label: Cases at a time
+            description: Keep it times Cores per case within the login node's cores.
+            default: 4
+            min: 1
+            max: 256
+            step: 1
+            hidden: ${{ inputs.cluster.scheduler == true }}
+            ignore: ${{ .hidden }}
+          slurm:
+            type: group
+            label: SLURM directives
+            hidden: ${{ inputs.resource.schedulerType != 'slurm' || inputs.cluster.scheduler == false }}
+            ignore: ${{ inputs.resource.schedulerType != 'slurm' || inputs.cluster.scheduler == false }}
+            items:
+              is_enabled:
+                type: boolean
+                hidden: true
+                default: true
+                label: Is SLURM enabled? Yes, unless the slurm section is hidden and ignored
+              partition:
+                type: slurm-partitions
+                label: SLURM partition
+                optional: true
+                resource: ${{ inputs.resource }}
+              time:
+                type: string
+                label: Walltime per case
+                description: HH:MM:SS, or D-HH:MM:SS for runs over a day.
+                default: '2-00:00:00'
+                tooltip: A case stopped by its walltime fails the run and keeps the hours it solved; docs/ratings.md says how to finish it by hand.
+              scheduler_directives:
+                type: editor
+                label: Scheduler directives
+                optional: true
+                tooltip: |
+                  Extra SLURM directives, one per line, using the #SBATCH prefix. The workflow
+                  already sets --nodes=1, --ntasks=1 and --cpus-per-task to the case's cores.
+          pbs:
+            type: group
+            label: PBS directives
+            hidden: ${{ inputs.resource.schedulerType != 'pbs' || inputs.cluster.scheduler == false }}
+            ignore: ${{ inputs.resource.schedulerType != 'pbs' || inputs.cluster.scheduler == false }}
+            items:
+              is_enabled:
+                type: boolean
+                hidden: true
+                default: true
+                label: Is PBS enabled? Yes, unless the pbs section is hidden and ignored
+              scheduler_directives:
+                type: editor
+                label: Scheduler directives
+                optional: true
+                tooltip: |
+                  Extra PBS directives, one per line, using the #PBS prefix. The workflow already
+                  sets -l select=1:ncpus= to the case's cores.
+      software:
+        type: group
+        label: Software
+        items:
+          tool_dir:
+            type: string
+            label: Traffic-Study directory
+            description: Where the private traffic-study tool and its studies are on the cluster. A folder that is there is only read; a missing one is cloned, which needs the account variable RATINGS_TOOL_TOKEN.
+            default: ~/pw/software/Traffic-Study
+          tool_ref:
+            type: string
+            label: Branch or commit of the tool
+            description: Only used when the tool is cloned; a folder that is already there is used as it is.
+            default: study/arlington-heights
+          tool_repo:
+            type: string
+            label: Tool repository
+            description: The https address of the tool's private repository. Never with a token in it. Empty uses the account variable RATINGS_TOOL_REPO.
+            optional: true
+            tooltip: |
+              The clone is partial and sparse: of the repository's files, only the tool and the
+              studies this workflow runs are downloaded. The token that reads the repository is
+              never typed here: save it once as the secret account variable RATINGS_TOOL_TOKEN
+              (Account, Variables, or pw variables -k RATINGS_TOOL_TOKEN). What is typed in a
+              form is kept with the run's record, so an address with a token in it is refused
+              and that token should be replaced.
+          install_dir:
+            type: string
+            label: Install directory
+            description: Empty uses ~/pw/software; the tool's Python environment is kept and reused there.
+            optional: true

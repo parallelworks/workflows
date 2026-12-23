@@ -1,0 +1,31 @@
+{
+  "_test": {
+    "timeout_s": 1800,
+    "endpoint": false,
+    "expect": "error",
+    "leftover_patterns": [
+      "pw endpoints",
+      "ratings.py",
+      "fetch-tool.sh"
+    ],
+    "setup": "rm -rf ~/pw/software/Traffic-Study-missing-token-test",
+    "verify": {
+      "stopped_for_the_token": "grep -q 'RATINGS_TOOL_TOKEN' ~/pw/jobs/$RUN_SLUG/fetch-tool.stop && grep -q 'token that reads its private repository is missing' ~/pw/jobs/$RUN_SLUG/fetch-tool.stop",
+      "nothing_fetched": "[ ! -e ~/pw/software/Traffic-Study-missing-token-test ] && [ -z \"$(ls -A ~/pw/software | grep '^\\.fetch-tool\\.' | grep -v 'lock$')\" ]",
+      "no_study_started": "[ ! -e ~/pw/jobs/$RUN_SLUG/inputs.sh ] && [ ! -e ~/pw/jobs/$RUN_SLUG/study ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scale": "1mi",
+    "scenarios": "today",
+    "cases": "center"
+  },
+  "cluster": {
+    "scheduler": false
+  },
+  "software": {
+    "tool_dir": "~/pw/software/Traffic-Study-missing-token-test",
+    "tool_ref": "b714611"
+  }
+}

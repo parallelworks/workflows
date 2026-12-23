@@ -1,0 +1,4 @@
+# The rows and failure logs of these tests stay out of the repository: a row carries how long a run
+# of the private tool took, and a failure log can carry lines of its output.
+*.csv
+logs/

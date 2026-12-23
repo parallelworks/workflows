@@ -1,0 +1,42 @@
+{
+  "_test": {
+    "timeout_s": 2400,
+    "endpoint": false,
+    "leftover_patterns": [
+      "pw endpoints",
+      "ratings.py",
+      "fetch-tool.sh"
+    ],
+    "setup": "rm -rf ~/pw/software/Traffic-Study-clone-test",
+    "verify": {
+      "tool_fetched": "t=~/pw/software/Traffic-Study-clone-test; [ -f $t/trafficstudy/pipeline.py ] && [ -f $t/pyproject.toml ] && [ -f $t/uv.lock ]",
+      "pinned_commit": "[ \"$(git -C ~/pw/software/Traffic-Study-clone-test rev-parse --short=7 HEAD)\" = b714611 ]",
+      "only_the_tool_and_its_studies": "t=~/pw/software/Traffic-Study-clone-test; [ $(ls -A $t | wc -l) -eq 6 ] && [ -z \"$(cd $t && find . -path ./.git -prune -o -type f -print | sed 's|^\\./||' | grep -vE '^(trafficstudy/|pyproject\\.toml$|uv\\.lock$|README\\.md$)' | grep -vE '/(study\\.yaml$|inputs/)')\" ] && [ $(du -sm $t/.git | cut -f1) -lt 100 ]",
+      "owner_only": "[ \"$(stat -c %a ~/pw/software/Traffic-Study-clone-test)\" = 700 ]",
+      "no_token_shaped_string_left": "t=~/pw/software/Traffic-Study-clone-test; ! grep -rIlE 'gh[a-z]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}' ~/pw/jobs/$RUN_SLUG $t 2>/dev/null | grep -q . && ! git -C $t config --local --get-regexp '^(credential|http|url)\\.' | grep -q . && ! git -C $t remote get-url origin | grep -q @",
+      "address_in_no_file_of_the_run": "t=~/pw/software/Traffic-Study-clone-test; u=$(git -C $t remote get-url origin); [ -n \"$u\" ] && ! grep -rIlF -- \"${u%.git}\" ~/pw/jobs/$RUN_SLUG --exclude-dir=.git 2>/dev/null | grep -q .",
+      "step_script_gone": "[ -z \"$(find ~/pw/jobs/$RUN_SLUG/logs/fetch_tool -name 'script*' 2>/dev/null | head -n 1)\" ]",
+      "cases_ran_from_the_clone": "d=~/pw/jobs/$RUN_SLUG/study; grep -q 'Traffic-Study-clone-test' $d/plan.json && n=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))[\"units\"]))' $d/plan.json) && [ $(ls $d/cases/case_*.json | wc -l) -eq \"$n\" ] && [ -s $d/site/tables/runs.csv ]"
+    }
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scale": "1mi",
+    "scenarios": "today",
+    "cases": "center",
+    "variant": "none"
+  },
+  "page": {
+    "serve": false,
+    "explorer": false
+  },
+  "cluster": {
+    "scheduler": false,
+    "max_parallel": 2,
+    "cores_per_case": 4
+  },
+  "software": {
+    "tool_dir": "~/pw/software/Traffic-Study-clone-test",
+    "tool_ref": "b714611"
+  }
+}

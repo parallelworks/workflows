@@ -1,0 +1,69 @@
+{
+  "studies": {
+    "1mi": {
+      "folder": "Run Models/Arlington Heights"
+    },
+    "3mi": {
+      "folder": "Run Models/Arlington Heights/study_3mi"
+    },
+    "10mi": {
+      "folder": "Run Models/Arlington Heights/study_10mi"
+    }
+  },
+  "variants": {
+    "none": {
+      "label": "The study as written"
+    },
+    "peak_direction": {
+      "label": "link_volumes_peak_direction.csv",
+      "input": "link_volumes",
+      "file": "inputs/link_volumes_peak_direction.csv"
+    },
+    "interstate_pattern": {
+      "label": "freeway_volumes_interstate_pattern.csv",
+      "input": "freeway_volumes",
+      "file": "inputs/freeway_volumes_interstate_pattern.csv"
+    },
+    "gateways_top3": {
+      "label": "gateways_top3_plus25.yaml",
+      "block": "gateways",
+      "file": "inputs/gateways_top3_plus25.yaml"
+    }
+  },
+  "scenario_sets": {
+    "all": null,
+    "today": [
+      "existing",
+      "no_build"
+    ],
+    "sunday": [
+      "existing",
+      "no_build",
+      "build_sunday"
+    ],
+    "weeknight": [
+      "existing",
+      "no_build",
+      "build_weeknight"
+    ],
+    "sunday_sensitivity": [
+      "existing",
+      "no_build",
+      "build_sunday",
+      "build_sunday_coordinated",
+      "build_sunday_fast_departure"
+    ]
+  },
+  "case_sets": {
+    "all": null,
+    "center": [
+      "center"
+    ],
+    "high_transit": [
+      "high_transit"
+    ],
+    "high_drive": [
+      "high_drive"
+    ]
+  }
+}

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stadium ratings</title>
+<script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <h1>Arlington Park stadium: intersection ratings</h1>
+  <span class="muted small" id="stamp"></span>
+  <button class="btn" id="theme" type="button">Theme: device</button>
+</header>
+<main>
+  <p class="lead" id="lead"></p>
+
+  <section class="card" aria-label="Every case">
+    <div class="card-head"><h2>Every case at a glance</h2><a class="btn link" id="explorer" target="_blank" rel="noopener" hidden>Open in Design Explorer</a></div>
+    <p class="small muted" id="matrixnote"></p>
+    <div class="scroll"><table id="matrix"></table></div>
+  </section>
+
+  <section class="filters" aria-label="Choose a case">
+    <label>Scenario <select id="scenario"></select></label>
+    <div class="seg" id="case" role="group" aria-label="Demand case"></div>
+    <label>Hour <select id="hour"></select></label>
+  </section>
+
+  <section class="tiles" id="tiles" aria-label="Main results"></section>
+
+  <section class="split">
+    <div class="card">
+      <div class="card-head"><h2>Where it fails</h2><span class="small muted" id="mapnote"></span></div>
+      <div class="map" id="mapbox"><svg id="map" role="img" aria-label="Map of the study intersections by grade; the table below holds the same results"></svg>
+        <div class="tip" id="tip" hidden></div></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2 id="onename">One intersection</h2></div>
+      <p class="small muted" id="onenote">Pick an intersection on the map or in the table.</p>
+      <div class="scroll"><table id="moves"></table></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Intersections</h2></div>
+    <p class="small muted" id="ratenote"></p>
+    <div class="scroll"><table id="rates"></table></div>
+  </section>
+
+  <section class="stack">
+    <div class="card" id="queuebox">
+      <div class="card-head"><h2>Queues through the game</h2></div>
+      <p class="small muted" id="queuenote"></p>
+      <div id="queuechart" class="chart"></div>
+      <div class="scroll"><table id="queues"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Ramps and freeway segments</h2></div>
+      <p class="small muted" id="rampnote"></p>
+      <div class="scroll"><table id="ramps"></table></div>
+      <div class="scroll"><table id="segments"></table></div>
+    </div>
+  </section>
+
+  <section class="card"><div class="card-head"><h2>Read this before quoting a number</h2></div><ul id="limits"></ul></section>
+
+  <section class="card"><div class="card-head"><h2>The tool's own files</h2></div>
+    <p class="small muted">Written by the traffic-study tool, unchanged.</p>
+    <p class="small" id="files"></p></section>
+  <footer class="small muted">Not checked or sealed by an engineer. <span id="credit"></span></footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

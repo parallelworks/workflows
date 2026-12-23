@@ -1,0 +1,30 @@
+{
+  "_test": {
+    "timeout_s": 3600,
+    "endpoint": false,
+    "scheduler": true,
+    "cancel_when": "ls ~/pw/jobs/$RUN_SLUG/study/solves/*/build_sunday/center/intervals/*.pkl.gz >/dev/null 2>&1",
+    "leftover_patterns": [
+      "pw endpoints",
+      "ratings.py",
+      "fetch-tool.sh"
+    ]
+  },
+  "resource": "pw://alvaro/bearstraffic",
+  "study": {
+    "scale": "1mi",
+    "scenarios": "sunday",
+    "cases": "center",
+    "variant": "none"
+  },
+  "cluster": {
+    "scheduler": true,
+    "slurm": {
+      "is_enabled": true,
+      "time": "04:00:00"
+    }
+  },
+  "software": {
+    "tool_ref": "b714611"
+  }
+}

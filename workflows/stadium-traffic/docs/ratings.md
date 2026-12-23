@@ -176,6 +176,7 @@ carries how long a run of the tool took, and a failure log can carry lines of it
 | `clone` | From a folder that is not there: the tool is cloned at the pinned commit, only the tool and its studies in a folder of the owner's alone; no string shaped like a GitHub token is in the run's directory or the clone, the repository's address is in no file of the run's directory, and the cases run from the clone |
 | `missing-token` | No tool and no token: the run stops in `fetch_tool` with a message that names the variable, and fetches nothing |
 
+`missing-token` has not been run yet: it needs an account that has no `RATINGS_TOOL_TOKEN`.
 No test here runs a game day to the end of its 15-minute intervals: that is a long run.
 
 ## Files
